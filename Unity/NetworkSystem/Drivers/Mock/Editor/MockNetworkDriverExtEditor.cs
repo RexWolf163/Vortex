@@ -74,14 +74,17 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Mock
             var asset = ScriptableObject.CreateInstance<MockNetworkSettings>();
             FillMinimalEnvironment(asset);
             AssetDatabase.CreateAsset(asset, path);
-            Debug.Log($"[{LogTag}] Создан ассет настроек мока: {path}. Окружение «{MinimalEnvironmentKey}»: " +
-                      $"хост «{MinimalHostName}» → {MinimalHostAddress}.");
+            Debug.Log($"[{LogTag}] Создан ассет настроек мока: {path}. Общий список хостов: «{MinimalHostName}»; " +
+                      $"окружение «{MinimalEnvironmentKey}»: «{MinimalHostName}» → {MinimalHostAddress}.");
         }
 
         // Поля общих настроек связи закрыты в базовом ассете: заполняются через сериализацию, как в инспекторе
         private static void FillMinimalEnvironment(MockNetworkSettings asset)
         {
             var serialized = new SerializedObject(asset);
+            var hostNames = serialized.FindProperty("hostNames");
+            hostNames.arraySize = 1;
+            hostNames.GetArrayElementAtIndex(0).stringValue = MinimalHostName;
             var environments = serialized.FindProperty("environments");
             environments.arraySize = 1;
             var environment = environments.GetArrayElementAtIndex(0);

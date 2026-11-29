@@ -42,12 +42,16 @@ Out of scope:
 ### Enabling the driver
 
 1. `Tools/Vortex/Configs/Drivers Config` → for the `Network` system select `UwrNetworkDriver` → **Save Config**.
-2. In the editor the driver registers itself after recompilation. If there is no asset, `Assets/Resources/Settings/UwrNetworkSettings.asset` is created. A new asset has no environments: until you fill them in, the core reports a settings validation error such as "active environment key is empty". This is expected.
+2. In the editor the driver registers itself after recompilation. If there is no asset, `Assets/Resources/Settings/UwrNetworkSettings.asset` is created. A new asset is empty — no hosts, no environments: until you fill them in, the asset's InfoBox shows composition errors, and the core reports a settings validation error when the driver connects, such as "active environment key is empty". This is expected.
 3. Only the selected driver creates its asset. Switching to the mock does not delete it.
 
 ### `UwrNetworkSettings` asset
 
-The common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` README) plus:
+The common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../README.en.md)) plus the transport fields below.
+
+**Hosts.** The production asset defines the host names the game uses: the shared "Host Names" list is the source of truth for requests and for the host dropdown in handlers (`QueryTarget`, `[HostField]`); the mock asset repeats this list. Fill order: names in "Host Names" → environments with keys (e.g. `dev`, `prod`) → "Синхронизировать" (Sync) — every environment gets rows for all names with empty addresses → addresses → the active environment. An example is in the "Asset setup example" section of the `Unity/NetworkSystem` README. The addresses here are real: the driver sends the request to the host address of the active environment; an http address works only if it is allowed in "Защита (Protection) → addresses allowed over http".
+
+Transport fields:
 
 | Group | Field | Default |
 |---|---|---|

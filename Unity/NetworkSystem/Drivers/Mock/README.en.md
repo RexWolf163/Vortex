@@ -44,12 +44,16 @@ Out of scope:
 ### Enabling the mock
 
 1. `Tools/Vortex/Configs/Drivers Config` → for the `Network` system select `MockNetworkDriver` → **Save Config**.
-2. In the editor the driver registers itself after recompilation. If there is no asset, `Assets/Resources/Settings/MockNetworkSettings.asset` is created with a minimal environment: key `mock`, host `api` → `https://mock.local`. Only the selected driver creates its asset.
+2. In the editor the driver registers itself after recompilation. If there is no asset, `Assets/Resources/Settings/MockNetworkSettings.asset` is created with minimal settings: the shared host list is `api`, the `mock` environment has the address `api` → `https://mock.local` and is the active one. Only the selected driver creates its asset.
 3. To return to the production driver, select `UwrNetworkDriver` and **Save Config** again. The mock asset is not deleted.
 
 ### `MockNetworkSettings` asset
 
-Inherits the common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` README) and adds:
+Inherits the common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../README.en.md)) and adds the fields below.
+
+**Hosts.** The mock's shared host list must repeat the list of the production asset (`UwrNetworkSettings`): a request names its host, and a name missing from the mock asset is a fast-fail "unknown host name" while the mock is on. The host dropdown in handlers (`QueryTarget`, `[HostField]`) shows names from all network settings assets at once, so it does not highlight a mismatch between the mock and the production asset. Order: copy the names into the mock's "Host Names" → "Синхронизировать" (Sync) → set the addresses. Mock addresses never reach the network — they are only the string the rule masks are matched against, so any valid https address works, e.g. `https://mock.local` for every host; different addresses are needed only if rules must tell hosts apart.
+
+Mock fields:
 
 | Group | Field | Default |
 |---|---|---|

@@ -18,7 +18,8 @@ namespace Vortex.Unity.NetworkSystem.Config
     /// </summary>
     /// <remarks>
     /// Ассет значения не проверяет и ничего не выбирает: проверку настроек, выбор окружения и поиск по маскам
-    /// выполняет контроллер. Объекты ядра собираются из полей при первом обращении и запоминаются; запомненное
+    /// выполняет контроллер. В редакторе ошибки состава хостов и окружений видны в InfoBox, а кнопка
+    /// «Синхронизировать» дополняет окружения именами из общего списка хостов. Объекты ядра собираются из полей при первом обращении и запоминаются; запомненное
     /// сбрасывается при загрузке ассета и при его правке в инспекторе. В рантайме ассет не меняется.
     /// Неверные значения политики повторов и её условий дают исключение ядра (fast-fail) при чтении
     /// <see cref="DefaultRetryPolicy"/>: их проверяют конструктор политики и фабрики условий.
@@ -33,11 +34,16 @@ namespace Vortex.Unity.NetworkSystem.Config
         #region Куда обращаться
 
         [BoxGroup(EndpointGroup)]
-        [SerializeField, Tooltip("Окружения: у каждого свой ключ и адреса хостов. " +
-                                 "Набор имён хостов у всех окружений одинаковый.")]
-        private EnvironmentEntry[] environments = new EnvironmentEntry[0];
+        [SerializeField, Tooltip("Имена хостов — общий набор для всех окружений: каждое окружение задаёт адрес " +
+                                 "для каждого имени. Из этого списка выбирают поля с атрибутом [HostField].")]
+        private string[] hostNames = new string[0];
 
         [BoxGroup(EndpointGroup)]
+        [InfoBox("$EnvironmentErrors", InfoMessageType.Error, "HasEnvironmentErrors")]
+        [SerializeField, Tooltip("Окружения: у каждого свой ключ и адреса хостов из общего списка.")]
+        private EnvironmentEntry[] environments = new EnvironmentEntry[0];
+
+        [BoxGroup(EndpointGroup), PropertyOrder(2)]
         [SerializeField, ValueDropdown("$EnvironmentKeys")]
         [Tooltip("Ключ окружения, адреса которого используются.")]
         private string activeEnvironmentKey;
@@ -218,6 +224,9 @@ namespace Vortex.Unity.NetworkSystem.Config
         }
 
 #if UNITY_EDITOR
+        /// <summary>Общий список имён хостов — источник выпадающего списка <see cref="Attributes.HostFieldAttribute"/>.</summary>
+        internal IReadOnlyList<string> HostNames => hostNames;
+
         // Источник выпадающего списка активного окружения: ключи окружений этого ассета, пустые пропускаются.
         // Существует только в редакторе: в билде инспектора нет.
         private IEnumerable<string> EnvironmentKeys()
@@ -225,6 +234,68 @@ namespace Vortex.Unity.NetworkSystem.Config
             foreach (var environment in environments)
                 if (!string.IsNullOrEmpty(environment.Key))
                     yield return environment.Key;
+        }
+
+        private bool HasEnvironmentErrors() => EnvironmentErrors() != null;
+
+        // Ошибки общего списка хостов и окружений для InfoBox; null — ошибок нет. Ядро проверяет то же при
+        // подключении драйвера (fast-fail) — здесь ошибка видна сразу при правке.
+        private string EnvironmentErrors()
+        {
+            var errors = new List<string>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in hostNames)
+            {
+                if (string.IsNullOrEmpty(name))
+                    errors.Add("Общий список хостов: пустое имя.");
+                else if (!names.Add(name))
+                    errors.Add($"Общий список хостов: имя «{name}» повторяется.");
+            }
+
+            if (names.Count == 0)
+                errors.Add("Общий список хостов пуст.");
+            if (environments.Length == 0)
+                errors.Add("Нет ни одного окружения.");
+
+            // Невалидные маски сюда не берутся: их совпадение не определено (маска бросает fast-fail),
+            // а саму невалидность отклоняет проверка ядра при подключении драйвера.
+            var allowedHttp = allowedHttpHosts.Where(mask => mask != null && mask.Validate().IsValid).ToArray();
+
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < environments.Length; i++)
+            {
+                var environment = environments[i];
+                var label = string.IsNullOrEmpty(environment.Key)
+                    ? $"Окружение №{i + 1}"
+                    : $"Окружение «{environment.Key}»";
+                if (string.IsNullOrEmpty(environment.Key))
+                    errors.Add($"{label}: пустой ключ.");
+                else if (!keys.Add(environment.Key))
+                    errors.Add($"{label}: ключ повторяется.");
+                environment.CollectHostErrors(names, label, errors);
+                environment.CollectHttpErrors(allowedHttp, label, errors);
+            }
+
+            return errors.Count == 0 ? null : string.Join("\n", errors);
+        }
+
+        /// <summary>
+        /// Добавить в каждое окружение недостающие имена из общего списка хостов с пустым адресом. Лишние имена
+        /// не удаляются — их показывает InfoBox, чтобы адрес не потерялся случайно.
+        /// </summary>
+        [BoxGroup(EndpointGroup), PropertyOrder(1)]
+        [Button("Синхронизировать")]
+        private void SyncEnvironments()
+        {
+            UnityEditor.Undo.RecordObject(this, "Синхронизировать окружения");
+            var changed = false;
+            foreach (var environment in environments)
+                changed |= environment.AddMissingHosts(hostNames);
+            if (!changed)
+                return;
+
+            UnityEditor.EditorUtility.SetDirty(this);
+            ResetCache();
         }
 #endif
     }

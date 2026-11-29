@@ -142,6 +142,14 @@ Completion order: `Result` → `Outcome` → outcome handler → `State = Comple
 
 Writing to a request after launch is a fast-fail.
 
+### Address: host name and environments
+
+- `SetHost(name)` — the address base is taken by host name from the active environment of the network settings; `SetUrl(fullUrl)` — a full address bypassing environments. Each resets the other. The path is joined with exactly one slash; parameters go through `SetParameter`, not inside the path.
+- An environment (`NetworkEnvironment`) is a key and "host name → address" pairs. The active environment is chosen in the settings and does not change at runtime.
+- All environments have the same set of host names, so code and handlers name a host and do not depend on the environment. The core checks this when the driver connects (fast-fail): an empty or duplicate environment key, a duplicate host name, an address that is not absolute `http`/`https` or contains a login and password, a name set that differs from other environments, the active environment not found.
+- The Unity asset (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../Unity/NetworkSystem/README.en.md)) stores the name set as one shared "Host Names" list and only addresses by these names in environments; it gives the core the same "name → address" pairs. For handler fields the same package has `QueryTarget` — a serializable request target (method, host name, path) whose `CreateQuery()` performs `Network.Create(method).SetHost(host).SetPath(path)` — and the `[HostField]` attribute for a standalone name field; both pick the name from the same list.
+- A name missing from the active environment is a fast-fail in `Send`: "unknown host name".
+
 ### Retries and authorization
 
 - Retries are allowed by default only for `GET`; `SetRetry` changes this per request.
@@ -174,3 +182,4 @@ Verbose logs are enabled by a debug settings switch. An unsuccessful outcome is 
 - **The token source hangs.** Requests under that key end by timeout; there is no second call to the source.
 - **An exception in a handler or subscriber.** Logged; the transition is not interrupted.
 - **A repeated parameter name in the chain.** The value is replaced in place, and a warning is logged.
+- **An unknown host name.** `Send` throws, the request stays in building and does not enter the registry.
