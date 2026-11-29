@@ -16,6 +16,7 @@
 - `SystemController<T, TD>` — контроллер с подключаемым драйвером и очередью инициализации
 - `ISystemDriver` — интерфейс платформозависимого драйвера
 - `DriversGenericList` — white-list допустимых пар контроллер → драйвер
+- `DriverInitRegistry` / `DriverInitState` — отметки подключения драйвера по типу системы: запускалось ли и завершилось ли
 - `IProcess` / `ProcessData` — интерфейс и данные асинхронного процесса для `Loader`
 - `DateTimeTimer` — таймер на основе `DateTime`, работает offline
 - `SystemModel` — базовый класс моделей данных
@@ -165,6 +166,7 @@ SystemController<T, TD> : Singleton<T>, ISystemController
 SetDriver(driver)
   ├── driver == null → false
   ├── WhiteList не содержит пару → false
+  ├── DriverInitRegistry.MarkStarted(T)
   ├── Driver уже есть и != driver
   │    ├── Driver.OnInit -= CallOnInit
   │    ├── OnDriverDisconnect()
@@ -173,14 +175,28 @@ SetDriver(driver)
   │    ├── OnDriverConnect()
   │    ├── Driver.OnInit += CallOnInit
   │    ├── Driver.Init()
+  │    ├── DriverInitRegistry.MarkCompleted(T)
   │    └── return false (замена)
   └── Driver пуст
        ├── Driver = driver
        ├── OnDriverConnect()
        ├── Driver.OnInit += CallOnInit
        ├── Driver.Init()
+       ├── DriverInitRegistry.MarkCompleted(T)
        └── return true (первичная установка)
 ```
+
+#### DriverInitRegistry — отметки подключения
+
+Статический реестр по типу системы: `GetState(Type systemType)` → `DriverInitState`.
+
+| Состояние | Когда |
+|-----------|-------|
+| `NotStarted` | `SetDriver` для системы не вызывался или драйвер отклонён белым списком |
+| `Started` | подключение запущено и не завершилось: исключение в `OnDriverConnect`, `Init()` драйвера или обработчиках `OnInit`, вызванных из `Init()` |
+| `Completed` | `Init()` вернул управление |
+
+Пишет только `SetDriver`, читают инструменты (например, плашка DriverConfig). Отметки живут в домене: перезагрузка домена их сбрасывает, в ассеты они не пишутся. Контракт драйверов (`ISystemDriver`) не меняется. `Completed` значит «`Init()` вернул управление»: драйвер, который сигналит готовность позже, асинхронно, получит `Completed` раньше `IsInit`.
 
 #### OnInit — отложенная подписка
 
@@ -290,6 +306,7 @@ DelayedObserver : IDisposable
 | WhiteList-валидация | `SetDriver` отклоняет незарегистрированные драйверы |
 | `OnInit` — safe subscribe | Подписка после инициализации — мгновенный вызов |
 | Замена драйвера | Старый `Destroy()`, новый `Init()` |
+| Отметка подключения | После белого списка — `Started`; после возврата из `Init()` — `Completed`; исключение оставляет `Started` и пробрасывается дальше |
 | `IsInit` устанавливается однократно | После `CallOnInit` — `true` навсегда |
 
 ### Ограничения
@@ -314,6 +331,7 @@ DelayedObserver : IDisposable
 | `SetDriver(null)` | Возвращает `false`, драйвер не меняется |
 | `SetDriver` с типом вне WhiteList | Возвращает `false` |
 | `SetDriver` повторно с тем же экземпляром | `Driver.Equals(driver)` → пропуск замены, `Init()` вызывается |
+| Исключение в `Init()` драйвера | Пробрасывается вызывающему; `DriverInitRegistry.GetState` → `Started` до следующего успешного `SetDriver` |
 | Подписка на `OnInit` после инициализации | Callback вызывается немедленно |
 | `DateTimeTimer` с `end < start` | Отрицательный `Duration`, `IsComplete()` сразу `true` |
 | `DateTimeTimer` — время до `Start` | `GetTimeRemains()` → `Duration`, `GetTimeLeft()` → `Zero` |

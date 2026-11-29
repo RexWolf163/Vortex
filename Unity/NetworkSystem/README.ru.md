@@ -4,7 +4,7 @@
 **Сборка:** `ru.vortex.unity.networksystem`
 **Статус:** экспериментальный
 
-> Пакет собран по ТЗ и проверен сборкой вне Unity. В редакторе он не компилировался и не открывался: вид ассета в инспекторе, выпадающие списки и подсказки не проверены. Транспортного драйвера пока нет.
+> Пакет собран по ТЗ и скомпилирован в редакторе. Вид ассета в инспекторе, выпадающие списки и подсказки не проверялись. Драйверы: UnityWebRequest — в этой сборке (`Drivers/Uwr`, см. [README](Drivers/Uwr/README.ru.md)); мок — отдельная сборка (`Drivers/Mock`, см. [README](Drivers/Mock/README.ru.md)).
 
 ---
 
@@ -29,6 +29,7 @@ Unity-слой сетевого модуля: ассет настроек свя
 ## Зависимости
 
 - `ru.vortex.core.networksystem`, `ru.vortex.core.masksystem`
+- `ru.vortex.system`, `ru.vortex.app` — регистрация драйвера UnityWebRequest и сигнал выхода из приложения
 - Odin Inspector — атрибуты инспектора
 - `com.unity.nuget.newtonsoft-json` — только для сборки `ru.vortex.unity.networksystem.newtonsoft`: она собирается, если пакет установлен (символ `VORTEX_NETWORK_NEWTONSOFT`)
 
@@ -71,7 +72,9 @@ Unity/NetworkSystem/
 ├── Config/      NetworkSettingsAsset и элементы его списков
 ├── Providers/   JsonUtilityBodyProvider
 ├── Newtonsoft/  NewtonsoftBodyProvider — отдельная сборка
-└── Debug/       переключатель логов (partial DebugSettings)
+├── Debug/       переключатель логов (partial DebugSettings)
+└── Drivers/     AttemptState и ResponseFileController (общие для драйверов),
+                 Uwr/ — драйвер UnityWebRequest, Mock/ — мок, отдельная сборка
 ```
 
 Ассет хранит сериализуемые элементы и по требованию собирает из них неизменяемые типы ядра. Собранное кэшируется и сбрасывается при изменении ассета.

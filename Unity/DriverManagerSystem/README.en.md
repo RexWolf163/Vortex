@@ -22,7 +22,7 @@ Out of scope:
 
 | Dependency | Purpose |
 |------------|---------|
-| `Vortex.Core.System` | `ISystemController`, `ISystemDriver` — system and driver interfaces |
+| `Vortex.Core.System` | `ISystemController`, `ISystemDriver` — system and driver interfaces; `DriverInitRegistry` — connection marks for the info box |
 | `Vortex.Unity.CoreAssetsSystem` | `ICoreAsset` — auto-created asset marker |
 | `Vortex.Unity.EditorTools` | `[LabelText]` — Inspector attributes |
 | `Vortex.Unity.Extensions` | `MenuConfigSearchController` — asset navigation |
@@ -75,6 +75,13 @@ Editor operations:
 
 On project load (`InitializeOnLoadMethod`), checks for the presence and validity of `DriversGenericList.cs`.
 
+**Driver load info box** (editor only). A red `InfoBox` appears above the table if some system's driver failed to load in the current domain. Source: the core's `DriverInitRegistry` marks (see the `Core/System` README):
+
+- `Started` — "connection of driver … did not complete — see the exception in the console": an exception in connection, `Init()` or a ready handler;
+- `NotStarted` outside Play Mode, for a driver with editor registration (a static method with `[InitializeOnLoadMethod]` in the driver type or its bases) — "was not connected — registration was probably cut off by another driver's exception".
+
+The info box is computed when the inspector draws; nothing is written to the asset. `[off]`, empty and stale (type not found) records are skipped. Drivers that register only in Play Mode are not checked outside Play Mode.
+
 ### DriverRecord
 
 Serializable table row. Stores `AssemblyQualifiedName` of the system and the selected driver. In Inspector displays:
@@ -119,3 +126,5 @@ Used in `SystemController<T, TD>.SetDriver()` for runtime validation: only the d
 | `SetDriver()` with unauthorized driver | Runtime validation error |
 | `onlyInVortexSearch` flag disabled | Driver search across all project assemblies |
 | System set to `[Switched Off]` | No driver assigned, system not initialized |
+| Exception while connecting a driver in the editor | Info box above the table: the system, "did not complete" |
+| One deferred call's exception cut off other drivers' registration | Info box: systems whose drivers "were not connected"; until the next domain reload |

@@ -4,7 +4,7 @@
 **Assembly:** `ru.vortex.unity.networksystem`
 **Status:** experimental
 
-> The package was built from a spec and checked by compiling outside Unity. It has not been compiled or opened in the editor: the asset's inspector view, dropdowns and tooltips are unverified. There is no transport driver yet.
+> The package was built from a spec and compiled in the editor. The asset's inspector view, dropdowns and tooltips have not been checked. Drivers: UnityWebRequest is in this assembly (`Drivers/Uwr`, see the [README](Drivers/Uwr/README.en.md)); the mock is a separate assembly (`Drivers/Mock`, see the [README](Drivers/Mock/README.en.md)).
 
 ---
 
@@ -29,6 +29,7 @@ Out of scope:
 ## Dependencies
 
 - `ru.vortex.core.networksystem`, `ru.vortex.core.masksystem`
+- `ru.vortex.system`, `ru.vortex.app` — UnityWebRequest driver registration and the application exit signal
 - Odin Inspector — inspector attributes
 - `com.unity.nuget.newtonsoft-json` — only for the `ru.vortex.unity.networksystem.newtonsoft` assembly: it is compiled when the package is installed (the `VORTEX_NETWORK_NEWTONSOFT` symbol)
 
@@ -71,7 +72,9 @@ Unity/NetworkSystem/
 ├── Config/      NetworkSettingsAsset and its list entries
 ├── Providers/   JsonUtilityBodyProvider
 ├── Newtonsoft/  NewtonsoftBodyProvider — a separate assembly
-└── Debug/       the log switch (partial DebugSettings)
+├── Debug/       the log switch (partial DebugSettings)
+└── Drivers/     AttemptState and ResponseFileController (shared by drivers),
+                 Uwr/ — the UnityWebRequest driver, Mock/ — the mock, a separate assembly
 ```
 
 The asset stores serializable entries and builds immutable core types from them on demand. The built values are cached and reset when the asset changes.

@@ -16,6 +16,7 @@ Capabilities:
 - `SystemController<T, TD>` — controller with pluggable driver and initialization queue
 - `ISystemDriver` — interface for platform-dependent drivers
 - `DriversGenericList` — white-list of valid controller → driver pairs
+- `DriverInitRegistry` / `DriverInitState` — per-system driver connection marks: whether connection started and whether it completed
 - `IProcess` / `ProcessData` — interface and data for async processes in `Loader`
 - `DateTimeTimer` — `DateTime`-based timer, works offline
 - `SystemModel` — base class for data models
@@ -165,6 +166,7 @@ Central framework pattern. Each system (Database, Settings, Log, etc.) inherits 
 SetDriver(driver)
   ├── driver == null → false
   ├── WhiteList does not contain pair → false
+  ├── DriverInitRegistry.MarkStarted(T)
   ├── Driver exists and != driver
   │    ├── Driver.OnInit -= CallOnInit
   │    ├── OnDriverDisconnect()
@@ -173,14 +175,28 @@ SetDriver(driver)
   │    ├── OnDriverConnect()
   │    ├── Driver.OnInit += CallOnInit
   │    ├── Driver.Init()
+  │    ├── DriverInitRegistry.MarkCompleted(T)
   │    └── return false (replacement)
   └── Driver is null
        ├── Driver = driver
        ├── OnDriverConnect()
        ├── Driver.OnInit += CallOnInit
        ├── Driver.Init()
+       ├── DriverInitRegistry.MarkCompleted(T)
        └── return true (initial setup)
 ```
+
+#### DriverInitRegistry — connection marks
+
+A static registry keyed by system type: `GetState(Type systemType)` → `DriverInitState`.
+
+| State | When |
+|-------|------|
+| `NotStarted` | `SetDriver` was never called for the system, or the white-list rejected the driver |
+| `Started` | connection started but did not complete: an exception in `OnDriverConnect`, the driver's `Init()`, or `OnInit` handlers invoked from `Init()` |
+| `Completed` | `Init()` returned |
+
+Only `SetDriver` writes; tools read (for example, the DriverConfig info box). Marks live in the domain: a domain reload clears them, and they are never written to assets. The driver contract (`ISystemDriver`) is unchanged. `Completed` means "`Init()` returned": a driver that signals readiness later, asynchronously, reaches `Completed` before `IsInit`.
 
 #### OnInit — Deferred Subscription
 
@@ -290,6 +306,7 @@ Constructor specifics:
 | WhiteList validation | `SetDriver` rejects unregistered drivers |
 | `OnInit` — safe subscribe | Subscribing after initialization triggers immediate invocation |
 | Driver replacement | Old `Destroy()`, new `Init()` |
+| Connection mark | After the white-list — `Started`; after `Init()` returns — `Completed`; an exception leaves `Started` and propagates |
 | `IsInit` set once | After `CallOnInit` — `true` permanently |
 
 ### Constraints
@@ -314,6 +331,7 @@ Constructor specifics:
 | `SetDriver(null)` | Returns `false`, driver unchanged |
 | `SetDriver` with type not in WhiteList | Returns `false` |
 | `SetDriver` again with same instance | `Driver.Equals(driver)` → skip replacement, `Init()` called |
+| Exception in the driver's `Init()` | Propagates to the caller; `DriverInitRegistry.GetState` → `Started` until the next successful `SetDriver` |
 | Subscribe to `OnInit` after initialization | Callback invoked immediately |
 | `DateTimeTimer` with `end < start` | Negative `Duration`, `IsComplete()` immediately `true` |
 | `DateTimeTimer` — time before `Start` | `GetTimeRemains()` → `Duration`, `GetTimeLeft()` → `Zero` |
