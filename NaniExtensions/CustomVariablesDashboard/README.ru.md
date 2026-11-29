@@ -25,6 +25,7 @@
 - Naninovel — `Engine`, `ICustomVariableManager`, `CustomVariablesConfiguration`
 - Редактор Unity — `AssetDatabase`, `SerializedObject`, `ScriptableSingleton`
 - Квесты Vortex — только по имени типа пресета (`t:QuestPreset`) и именам его сериализованных полей; ссылки на сборку квестов нет
+- [DataTestsSystem](../../Unity/DataTestsSystem/README.ru.md) — только проверка «Nani Variables» (`Editor/DataTests`)
 
 ## Использование
 
@@ -64,6 +65,23 @@ string INaniExpressionReference.Expression => expression;   // "Day>=3 || (Flag 
 
 Настройки проекта: `ProjectSettings/CustomVariablesDashboard.asset` (в контроле версий, общий для команды). Запись — имя переменной (с учётом регистра), виды потерь, причина. Исключение убирает переменную только из секций указанных видов; в списке «Связи» и карточке она видна всегда. Добавляются кнопкой «Исключить» в секции потери (дополняет вид существующей записи на это имя) или в секции «Исключения». Двойники по регистру не исключаются.
 
+### Проверка в Data Tests
+
+`Tools/Vortex/Tests/Nani Variables` — анализ вкладок «Потеряшки» и «Проблемы» как проверка [DataTestsSystem](../../Unity/DataTestsSystem/README.ru.md): общий отчёт, экспорт, подтверждённые отклонения, итог в `Project Settings → Vortex/Data Tests`. Запуск пересобирает карту окна (`VariableIndexBuilder.Rebuild`) и переносит её анализ в отчёт; исключения окна продолжают действовать.
+
+| Категория | Тяжесть | Источник |
+|---|---|---|
+| OK | норма | Переменная без видимых потерь |
+| Объявлена, но не используется | предупреждение | `LossAnalysis` с учётом исключений |
+| Используется, но не объявлена | ошибка | то же |
+| Не пишется | предупреждение | то же |
+| Не читается | предупреждение | то же |
+| Двойник по регистру | ошибка | `LossAnalysis.GetCaseTwins` |
+| Исключение без переменной | предупреждение | `LossAnalysis.GetStaleExclusions` |
+| Проблема сборки | предупреждение | `VariableIndex.Problems` |
+
+Место находки — объявление в конфиге переменных, а без объявления — первое употребление (сценарий на строке или пресет квеста). Пояснение перечисляет до трёх мест употребления.
+
 ## Архитектура
 
 ```
@@ -76,10 +94,12 @@ CustomVariablesDashboard/
     │   ├── VariableIndex.cs           ← VariableEntry, VariableIndex (Current — static, память)
     │   ├── LossAnalysis.cs            ← виды потерь, двойники, исключения без переменной
     │   └── DashboardSettings.cs       ← исключения (ScriptableSingleton в ProjectSettings)
-    └── Sources/
-        ├── VariableIndexBuilder.cs    ← сборка и Rebuild: конфиг → .nani → квесты → переменные
-        ├── NaniScriptSource.cs        ← разбор .nani
-        └── QuestSource.cs             ← обход пресетов квестов (USING_VORTEX_QUESTS)
+    ├── Sources/
+    │   ├── VariableIndexBuilder.cs    ← сборка и Rebuild: конфиг → .nani → квесты → переменные
+    │   ├── NaniScriptSource.cs        ← разбор .nani
+    │   └── QuestSource.cs             ← обход пресетов квестов (USING_VORTEX_QUESTS)
+    └── DataTests/
+        └── VariablesCheck.cs          ← проверка Data Tests: сборка карты → находки отчёта
 ```
 
 Зависимости однонаправленные: окно → сборщик и источники → модель. Модель не знает ни сборщика, ни источников. Место связи (`LinkLocation`) полиморфно: `Describe`, `Open` (переход), `Find` (выделить ассет в инспекторе).

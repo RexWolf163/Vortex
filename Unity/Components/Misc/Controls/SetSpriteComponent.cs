@@ -10,7 +10,7 @@ namespace Vortex.Unity.Components.Misc.Controls
     /// Компонент для выставления фиксированного спрайта на UIComponent
     /// </summary>
     [RequireComponent(typeof(UIComponent))]
-    public class SetSpriteComponent : MonoBehaviour
+    public class SetSpriteComponent : MonoBehaviour, IUIComponentControl
     {
         [SerializeField] private Sprite sprite;
 
@@ -18,6 +18,18 @@ namespace Vortex.Unity.Components.Misc.Controls
 
         [SerializeField, UIComponentLink(typeof(UIComponentGraphic), "uiComponent"), TitleGroup("Link")]
         private int position = -1;
+
+        // Имена сериализованных полей для редакторских видов (UiComponentDashboard): nameof держит связь
+        // при переименовании поля.
+        internal const string SpriteField = nameof(sprite);
+        internal const string UiComponentField = nameof(uiComponent);
+        internal const string PositionField = nameof(position);
+
+        /// <inheritdoc />
+        UIComponent IUIComponentControl.Target => uiComponent;
+
+        /// <inheritdoc />
+        void IUIComponentControl.Apply() => RefreshData();
 
         private void OnEnable()
         {

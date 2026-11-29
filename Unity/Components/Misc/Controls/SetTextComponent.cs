@@ -16,7 +16,7 @@ namespace Vortex.Unity.Components.Misc.Controls
     /// Компонент для выставления фиксированного текста на UIComponent с возможностью локализации
     /// </summary>
     [RequireComponent(typeof(UIComponent)), ExecuteInEditMode]
-    public class SetTextComponent : MonoBehaviour
+    public class SetTextComponent : MonoBehaviour, IUIComponentControl
     {
         [SerializeField, LocalizationKey] private string key;
         [SerializeField] private bool useLocalization = true;
@@ -25,6 +25,19 @@ namespace Vortex.Unity.Components.Misc.Controls
 
         [SerializeField, UIComponentLink(typeof(UIComponentText), "uiComponent"), TitleGroup("Link")]
         private int position = -1;
+
+        // Имена сериализованных полей для редакторских видов (UiComponentDashboard): nameof держит связь
+        // при переименовании поля.
+        internal const string KeyField = nameof(key);
+        internal const string UseLocalizationField = nameof(useLocalization);
+        internal const string UiComponentField = nameof(uiComponent);
+        internal const string PositionField = nameof(position);
+
+        /// <inheritdoc />
+        UIComponent IUIComponentControl.Target => uiComponent;
+
+        /// <inheritdoc />
+        void IUIComponentControl.Apply() => RefreshData();
 
         private void OnEnable()
         {

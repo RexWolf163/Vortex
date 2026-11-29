@@ -1,0 +1,21 @@
+{
+    "name": "ru.vortex.unity.networksystem.mock",
+    "rootNamespace": "Vortex.Unity.NetworkSystem.Drivers.Mock",
+    "references": [
+        "GUID:11300803e35d4653895ed7e9869e4665",
+        "GUID:959254ccea9d75748abaa85d0eb31cd1",
+        "GUID:3563a7f429eb47a292e8d60ec683090d",
+        "GUID:826a37b90dd7f8849a995e26104dd48e",
+        "GUID:a00fea34cd87e874eb05688c1583b814",
+        "GUID:27ea219928481af49b58521e89020da5"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

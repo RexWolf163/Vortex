@@ -82,6 +82,9 @@ namespace Vortex.Core.System.Abstractions
                 || driverType != driver.GetType().AssemblyQualifiedName)
                 return false;
 
+            // Отметка снимается после возврата из Init(): исключение подключения или инициализации её оставляет
+            DriverInitRegistry.MarkStarted(typeof(T));
+
             //Страховка от некорректного вызова, который может привести к мультиподписке
             IsInit = false;
             if (Driver != null)
@@ -95,6 +98,7 @@ namespace Vortex.Core.System.Abstractions
                 Instance.OnDriverConnect();
                 Driver.OnInit += CallOnInit;
                 Driver.Init();
+                DriverInitRegistry.MarkCompleted(typeof(T));
                 return false;
             }
 
@@ -102,6 +106,7 @@ namespace Vortex.Core.System.Abstractions
             Instance.OnDriverConnect();
             Driver.OnInit += CallOnInit;
             Driver.Init();
+            DriverInitRegistry.MarkCompleted(typeof(T));
             return true;
         }
 

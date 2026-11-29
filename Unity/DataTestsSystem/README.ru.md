@@ -1,0 +1,369 @@
+# DataTestsSystem
+
+> ⚠️ **Экспериментальный пакет** — не прошёл обкатку в продуктовой эксплуатации. Контракт проверки, модели отчёта, формат журнала отклонений и состав категорий могут измениться без обратной совместимости.
+
+**Namespace:** `Vortex.Unity.DataTestsSystem.*`
+**Сборки (все только Editor):**
+
+| Сборка | Состав | defineConstraints |
+|---|---|---|
+| `ru.vortex.unity.datatests` | Каркас, разбор YAML, проверки Missing Scripts и Broken References | — |
+| `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
+| `ru.vortex.unity.datatests.database` | Database GUIDs | — |
+| `ru.vortex.unity.datatests.audio` | Sound Samples | — |
+
+---
+
+## Назначение
+
+Набор инструментов редактора для поиска типовых поломок данных: потерянных адрессаблов, пустых групп, ошибок локализации и т. п. Это не автотесты: проверка запускается вручную, читает файлы проекта и выдаёт отчёт со статистикой и списком проблем.
+
+- Каркас: контракт проверки, неизменяемая модель отчёта, запуск с отменяемым прогресс-баром, окно отчёта, экспорт в текст.
+- Подтверждённые отклонения: находку можно пометить допустимой («Игнорировать»); журнал общий для команды, отклонения, которые перестали встречаться, помечаются «возможно, устарело».
+- Исправление: категория, которую проверка умеет чинить, получает кнопку «Исправить» — пакетно по всем находкам, кроме подтверждённых отклонений.
+- Готовые проверки — таблица ниже. Доменные проверки живут в своих пакетах и подключаются к каркасу сами.
+
+| Проверка | Меню `Tools/Vortex/Tests/…` | Пакет | Что ловит |
+|---|---|---|---|
+| Addressables | `Addressables` | этот, `Checks/Addressables` | `AssetReference` на неадрессабельный, удалённый ассет или группу не в билде |
+| Addressable Groups | `Addressable Groups` | этот, `Checks/Addressables` | Пустые и потерянные группы |
+| Missing Scripts | `Missing Scripts` | этот, `Checks/Assets` | Компонент или ScriptableObject без скрипта; файл скрипта без класса |
+| Broken References | `Broken References` | этот, `Checks/Assets` | Ссылка на объект, которого нет в файле (Missing); переопределения без цели |
+| Database GUIDs | `Database GUIDs` | этот, `Checks/Database` | Пустые и повторяющиеся GUID пресетов базы |
+| Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
+| Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel, ключи UI, глифы шрифтов |
+| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка или клипа |
+| Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.ru.md) | Сироты, неиспользуемые метки, битые переходы сценариев |
+| Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.ru.md) | Потеряшки переменных Naninovel, двойники по регистру |
+
+Вне ответственности:
+- Автоматическое исправление: прогон только читает проект; данные меняет лишь явная кнопка «Исправить» у категорий, которые проверка умеет чинить.
+- Запуск в билде и CI-раннер: всё — редактор Unity.
+- Хранение отчётов между сессиями: отчёт живёт в памяти до перекомпиляции.
+
+---
+
+## Зависимости
+
+| Зависимость | Назначение |
+|---|---|
+| Редактор Unity | `AssetDatabase`, `TypeCache`, `EditorWindow`, `SettingsProvider`, `ScriptableSingleton` |
+| Odin Inspector (`Sirenix`) | Отрисовка страницы настроек |
+| `Unity.Addressables` + `Unity.Addressables.Editor` | Только сборка проверок Addressables |
+| `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset` |
+| `Vortex.Unity.AudioSystem` | Только Sound Samples: тип `SoundSamplePreset` |
+
+Каркас от Addressables не зависит: без `ENABLE_ADDRESSABLES` сборка проверок Addressables не компилируется, остальное работает.
+
+---
+
+## Использование
+
+### Запуск
+
+| Где | Что |
+|---|---|
+| `Tools/Vortex/Tests/<Проверка>` | Запустить проверку и открыть её отчёт |
+| `Tools/Vortex/Tests/Run All` | Запустить все проверки подряд |
+| `Tools/Vortex/Tests/Window` | Окно Data Tests |
+| `Project Settings → Vortex/Data Tests` | Проверки столбиком: состояние, итог последнего прогона, «Запустить», «Отчёт» |
+| `Project Settings → Vortex/Data Tests/Settings` | Исключённые папки, число подтверждённых отклонений |
+
+Состояние проверки на странице Project Settings: серое — не запускалась в этой сессии; зелёное — нет строк с проблемами (подтверждённые не считаются); жёлтое — только предупреждения; красное — есть ошибки.
+
+### Окно Data Tests
+
+Вкладка **«Отчёт»**:
+- выбор проверки, «Запустить», «Запустить все», «Экспорт», поиск по всем полям, «Настройки»;
+- статистика: найдено, норма, предупреждения, ошибки, подтверждено, файлов (пропущено);
+- «Фильтр категорий» — сворачиваемый столбик галочек с числом строк; «OK» по умолчанию скрыт, подтверждённые — тоже;
+- список сгруппирован по категориям (сворачиваемые группы: ошибки → предупреждения → норма), внутри — по файлу и полю;
+- у заголовка группы, которую проверка умеет исправлять, — кнопка «Исправить» (см. «Исправление»).
+
+Клики по строке:
+
+| Столбец | Клик | Двойной клик |
+|---|---|---|
+| Файл | Подсветить файл, выделить объект | Открыть (префаб, сцену; текст — на строке записи) |
+| Владелец | Скопировать ключ владельца (тип компонента, тег локали…) | — |
+| Поле | Скопировать путь поля / ключ записи | — |
+| Цель | Подсветить ассет цели | — |
+
+Текст, не помещающийся в столбец, обрезается многоточием: пути — с начала, остальное — с конца; полный текст и пояснение — в подсказке.
+
+Вкладка **«Подтверждённые отклонения»** — журнал по проверкам с кнопкой «Проверять» (убрать из журнала); иконка ⚠ — при последнем прогоне находка не встретилась.
+
+**Экспорт** сохраняет видимое (с учётом фильтров и поиска, включая свёрнутые группы) в `.txt` UTF-8 с BOM: шапка со статистикой и фильтром, затем строки через табуляцию — открывается и как текст, и в Excel.
+
+### Подтверждённые отклонения
+
+Кнопка «Игнорировать» у строки с проблемой переносит находку в журнал. Подтверждённая находка не входит в ошибки и предупреждения, а считается отдельно («Подтверждено»). Журнал — `ProjectSettings/DataTestsSettings.asset`, в контроле версий.
+
+Находка опознаётся по ключу: категория + файл + объект в файле + владелец + поле. Текст цели и пояснение в ключ не входят — правка перевода или ссылки отклонение не отвязывает; переименование файла — отвязывает: старая запись станет «возможно, устарело», находка появится заново.
+
+### Исправление
+
+Кнопка «Исправить» у заголовка группы есть, если проверка реализует `IFixableCheck`, умеет чинить эту категорию и в ней есть находки вне журнала отклонений. Перед запуском — диалог: что будет сделано и сколько находок. Исправляются все находки категории (не только видимые по поиску), кроме подтверждённых отклонений; итог — в консоль; после исправления проверка перезапускается. В Play Mode кнопка неактивна.
+
+Сейчас исправляется одна категория — «Переопределение без цели» в Broken References (см. ниже).
+
+### Исключённые папки
+
+`Project Settings → Vortex/Data Tests/Settings` → «Исключённые папки» — папки, которые проверки не просматривают (с подпапками). Список пустой по умолчанию; слот без папки — ошибка при запуске.
+
+### Подключение своей проверки
+
+```csharp
+public sealed class MyCheck : IDataCheck
+{
+    public string Id => "my-check";
+    public string Title => "My Check";
+
+    private static readonly FindingCategory[] Categories =
+    {
+        new("ok", "OK", FindingSeverity.Ok),
+        new("broken", "Сломано", FindingSeverity.Error),
+    };
+
+    public CheckReport Run(DataTestsSettings settings, ICheckProgress progress)
+    {
+        var findings = new List<CheckFinding>();
+        var files = ProjectFiles.Collect(new[] { ".asset" }, settings);
+        for (var i = 0; i < files.Count; i++)
+        {
+            if (progress.Report(files[i], (float)i / files.Count))
+                throw new OperationCanceledException();
+            // ... проверка файла, по находке на каждое проверенное значение:
+            // findings.Add(new CheckFinding(new FindingLocation(path, fileId, owner, field, ownerKey, line),
+            //     target, targetAssetPath, "broken", "пояснение"));
+        }
+
+        return new CheckReport(Id, Title, DateTime.Now, Categories, findings, files.Count, 0);
+    }
+
+    [MenuItem(DataTestsMenu.Root + "My Check", false, DataTestsMenu.ChecksPriority)]
+    private static void RunFromMenu() => DataTestsMenu.RunAndShow<MyCheck>();
+}
+```
+
+- Класс находит `TypeCache`, нужен открытый конструктор без параметров; `Id` уникален.
+- На каждое проверенное значение — находка, в том числе «норма»: из них считается статистика.
+- Доменная проверка — в своём пакете под своим define (как проверка локализации под `USING_NANINOVELL`).
+
+Исправление — реализовать `IFixableCheck` вместо `IDataCheck`:
+
+```csharp
+public bool CanFix(string categoryId) => categoryId == "broken";
+
+public string DescribeFix(string categoryId) => "Что изменится в проекте — текст диалога подтверждения.";
+
+public string Fix(string categoryId, IReadOnlyList<CheckFinding> findings, IReadOnlyList<CheckFinding> ignored,
+    ICheckProgress progress)
+{
+    // findings — к исправлению; ignored — подтверждённые отклонения той же категории, их не трогать.
+    // Отмена — OperationCanceledException; возвращается итог для лога.
+    return $"исправлено {findings.Count}";
+}
+```
+
+---
+
+## Архитектура
+
+```
+DataTestsSystem/
+├── Abstractions/
+│   ├── IDataCheck.cs              ← контракт проверки
+│   ├── IFixableCheck.cs           ← проверка, умеющая исправлять категории
+│   └── ICheckProgress.cs          ← прогресс и отмена
+├── Models/                        ← неизменяемые модели отчёта
+│   ├── CheckReport.cs             ← категории, находки, статистика, объём файлов; самовалидация
+│   ├── CheckFinding.cs            ← место, цель, категория, пояснение; Key
+│   ├── FindingLocation.cs         ← файл, fileID, владелец (+ключ поиска), поле, строка
+│   ├── FindingCategory.cs         ← Id, название, тяжесть
+│   ├── FindingSeverity.cs         ← Ok / Warning / Error
+│   └── CheckStatistics.cs         ← итог с учётом подтверждённых
+├── Config/
+│   ├── DataTestsSettings.cs       ← ScriptableSingleton: исключённые папки, журнал отклонений
+│   └── IgnoredFinding.cs          ← запись журнала (снимок находки, признак «устарело»)
+├── Controllers/
+│   ├── DataTestsController.cs     ← поиск проверок, запуск, исправление, отчёты, журнал отклонений
+│   └── ProjectFiles.cs            ← сбор файлов проекта с учётом исключений
+├── Views/
+│   ├── DataTestsWindow.cs         ← окно: отчёт, отклонения
+│   ├── DataTestsSettingsProvider.cs ← Project Settings: проверки и настройки
+│   ├── DataTestsMenu.cs           ← меню Tools/Vortex/Tests
+│   ├── FindingNavigation.cs       ← подсветка/открытие места
+│   └── ReportTextExporter.cs      ← экспорт в .txt
+├── Yaml/                          ← общий разбор YAML Unity для проверок
+│   ├── UnityYamlReader.cs         ← документы, ссылки {fileID, guid}, скалярные значения, подпись владельца
+│   └── AssetGuidResolver.cs       ← GUID → путь существующего ассета (кэш на прогон)
+└── Checks/
+    ├── Assets/                    ← в сборке каркаса
+    │   ├── MissingScriptsCheck.cs
+    │   ├── BrokenReferencesCheck.cs
+    │   └── UnusedOverridesFixer.cs  ← пакетное Remove Unused Overrides
+    ├── Addressables/              ← сборка ru.vortex.unity.datatests.addressables
+    │   ├── AddressablesCheck.cs
+    │   ├── AddressableGroupsCheck.cs
+    │   ├── YamlAssetReferenceScanner.cs ← разбор AssetReference, SerializeReference и переопределений
+    │   └── AssetReferenceOccurrence.cs
+    ├── Database/                  ← сборка ru.vortex.unity.datatests.database
+    │   └── GuidPresetsCheck.cs
+    └── Audio/                     ← сборка ru.vortex.unity.datatests.audio
+        └── SoundSamplesCheck.cs
+```
+
+Зависимости однонаправленные: окно и страница настроек → контроллер → проверки → модели. Окно только показывает: запуск, исправление и изменение журнала идут через контроллер. Модели неизменяемы, отчёт проверяет себя в конструкторе (уникальность категорий, ссылки находок на объявленные категории).
+
+### Проверка Addressables (`AddressablesCheck`)
+
+Просматривает `.prefab`, `.asset`, `.unity` под `Assets/` текстом YAML, объекты не загружает. Находит каждое значение `m_AssetGUID`:
+
+| Форма | Пример в YAML |
+|---|---|
+| Поле `AssetReference`, в т. ч. в массивах и структурах | `prefabReference:` → `m_AssetGUID: …` |
+| Внутри `[SerializeReference]` | `references.RefIds[i].data.reference.m_AssetGUID`; путь восстанавливается до поля, держащего `rid` |
+| Переопределение в экземпляре префаба | `m_Modifications`: `propertyPath: …m_AssetGUID` + `value` |
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Ассет есть, адрессабл, группа попадает в билд |
+| Не адрессабл | ошибка | `AddressableAssetSettings.FindAssetEntry(guid, includeImplicit: true)` не нашёл запись |
+| Группа не в билде | ошибка | У группы нет `BundledAssetGroupSchema` или выключен Include In Build |
+| Потерян | ошибка | GUID не резолвится в файл |
+| Пустая ссылка | предупреждение | `m_AssetGUID` пустой |
+| Не разобрано | предупреждение | Значение не похоже на GUID, у переопределения нет `value`, `rid` без поля |
+
+Файлы в бинарной сериализации пропускаются (счётчик «пропущено»).
+
+### Проверка групп (`AddressableGroupsCheck`)
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | В группе есть записи |
+| Пустая группа | предупреждение | Ни одной записи |
+| Потерянная группа | ошибка | Настройки Addressables ссылаются на удалённый ассет группы |
+
+### Разбор YAML (`UnityYamlReader`)
+
+Общий для проверок разбор текстового YAML без загрузки объектов: документы (class ID, fileID, `m_Name`, `m_GameObject`, `m_Script`, `m_EditorClassIdentifier`, `m_SourcePrefab`), все ссылки `{fileID, guid, type}` — в полях, элементах списков и переопределениях префабов — с путём поля и строкой, и по запросу скалярные значения (в том числе элементы списков строк и пустые ссылки `{fileID: 0}`). Путь поля восстанавливается по отступам блочного YAML (`list[0].field`). `OwnerLabel` подписывает владельца («`Тип @ GameObject`», «`Тип «имя»`», «Экземпляр префаба X») и даёт ключ для копирования — имя типа.
+
+### Missing Scripts (`MissingScriptsCheck`)
+
+Каждая ссылка `m_Script` в `.prefab`, `.unity`, `.asset`, `.playable`.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Скрипт найден, класс есть |
+| Missing Script | ошибка | GUID скрипта неизвестен проекту или ссылка пустая у MonoBehaviour |
+| Класс не найден | ошибка | Файл скрипта есть, класса нет (имя файла ≠ имя класса, ошибка компиляции, класса нет в DLL) |
+
+Имя бывшего класса в подписи — из `m_EditorClassIdentifier`, если Unity его сохранила.
+
+### Broken References (`BrokenReferencesCheck`)
+
+Каждая ссылка `{fileID, guid, type}` в префабах, сценах, ассетах, материалах, анимациях, контроллерах и т. п., кроме `m_Script`. Категории отражают то, что покажет инспектор:
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Объект есть |
+| Missing | ошибка | Файл цели есть, объекта с этим `fileID` в нём нет — инспектор показывает Missing |
+| Переопределение без цели | предупреждение | Переопределение экземпляра префаба указывает на объект, которого в исходном префабе нет («Remove Unused Overrides») |
+| None (ассета нет) | норма | Ассет удалён: инспектор показывает None — законное пустое значение, в YAML остался GUID |
+| Не разобрано | предупреждение | `guid` не похож на GUID |
+
+Наличие объекта проверяется для целей в текстовом YAML. Не проверяются под-объекты импортированных файлов (спрайты текстуры, меши модели) и файлы с экземплярами префабов: id унаследованных объектов вычисляет Unity, в файле их нет. Встроенные ресурсы Unity считаются целыми.
+
+«Исправить» у «Переопределения без цели» (`UnusedOverridesFixer`): для каждого префаба и сцены из находок — встроенное `PrefabUtility.RemoveUnusedOverrides` на всех внешних экземплярах префабов в файле, затем сохранение файла (закрытая сцена открывается на время). Unity чистит экземпляр целиком и заодно удаляет переопределения свойств, которых нет в исходнике, — чуть шире категории. Пропускаются целиком:
+- файл, где есть подтверждённое отклонение этой категории: отдельное переопределение не адресуется;
+- файл, открытый с несохранёнными изменениями (сцена или режим префаба): сохранение записало бы чужие правки.
+
+Ошибка в одном файле пишется в консоль и не прерывает остальные.
+
+### Database GUIDs (`GuidPresetsCheck`)
+
+Все ассеты-реализации `IRecordPreset` (кроме исключённых папок), не только загружаемые драйвером.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | GUID уникален |
+| Дубль GUID | ошибка | Тот же GUID у другого пресета — обычно копия ассета (GUID задаётся инициализатором поля). При загрузке базы реестр записей держит первый пресет, индекс пресетов — последний |
+| Пустой GUID | ошибка | GUID не задан |
+
+### Sound Samples (`SoundSamplesCheck`)
+
+Пресеты `SoundSamplePreset` и `SoundSampleAddressablePreset` (по YAML, клипы не загружаются).
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Все слоты с клипами |
+| Нет клипов | ошибка | `audioClips` пустой — в рантайме null-клип |
+| Пустой слот | ошибка | Слот без клипа (`{fileID: 0}` или пустой `m_AssetGUID`) |
+| Потерянный клип | ошибка | GUID клипа без файла |
+
+Адрессабельность клипов проверяет «Addressables».
+
+---
+
+## Контракт
+
+### Вход
+- Файлы проекта под `Assets/` (кроме исключённых папок и того, что Unity не импортирует: сегменты с `.` в начале или `~` в конце).
+- Конфигурация Addressables (для проверок Addressables).
+
+### Выход
+- Отчёт в окне и в Project Settings; файл экспорта.
+- Запись — журнал отклонений и исключённые папки (`ProjectSettings/DataTestsSettings.asset`). Ассеты проекта меняет только «Исправить».
+
+### Гарантии
+- Каждое проверенное значение — ровно одна находка на нарушение (или одна «норма»).
+- Отменённый прогон не меняет прежний отчёт.
+- Отчёт с находкой на необъявленную категорию не создаётся (исключение в конструкторе).
+- Исправление не получает подтверждённых отклонений к исправлению; после него проверка перезапускается.
+
+### Ограничения
+- Отчёты не переживают перекомпиляцию и перезапуск редактора.
+- Проверки синхронные; на больших проектах прогон занимает время (прогресс-бар с отменой).
+- Проверки по YAML не видят ссылок, созданных в коде, адресов строками и ассетов в `Packages/`.
+
+---
+
+## Граничные случаи
+
+| Ситуация | Поведение |
+|---|---|
+| Проверка не запускалась | Окно и Project Settings показывают «не запускалась» |
+| Две проверки с одним `Id` | Исключение при поиске проверок |
+| Проверка вернула отчёт с чужим `Id` | Исключение, отчёт не сохраняется |
+| Отмена в прогресс-баре | Прогон прерван, прежний отчёт остаётся; «Запустить все» прерывает и оставшиеся |
+| Слот исключённых папок пуст или не папка | Исключение при запуске |
+| Подтверждённая находка больше не встречается | Запись в журнале помечается «возможно, устарело» с датой прогона |
+| Находка снова встретилась | Пометка «устарело» снимается |
+| Нет `ENABLE_ADDRESSABLES` | Проверки Addressables не компилируются; каркас и остальные проверки работают |
+| Нет Addressable Asset Settings | Проверка Addressables падает с подсказкой, где их создать |
+| Отмена в прогресс-баре исправления | Исправленное остаётся, проверка перезапускается |
+| «Исправить»: в файле есть подтверждённое отклонение категории | Файл пропущен целиком, причина — в итоге в консоли |
+| «Исправить»: файл открыт с несохранёнными изменениями | Файл пропущен, причина — в итоге |
+| Play Mode | Кнопка «Исправить» неактивна |
+
+---
+
+## Публичный API
+
+| Член | Описание |
+|---|---|
+| `IDataCheck.Id`, `Title`, `Run(settings, progress)` | Контракт проверки |
+| `IFixableCheck.CanFix(categoryId)`, `DescribeFix(categoryId)`, `Fix(categoryId, findings, ignored, progress)` | Исправление категории |
+| `ICheckProgress.Report(info, progress)` | Шаг прогона; `true` — отменено |
+| `DataTestsController.GetChecks()` / `GetCheck(id)` | Найденные проверки |
+| `DataTestsController.Run(check)` / `Run<T>()` / `RunAll()` | Запуск; `Run` возвращает отчёт или `null` при отмене |
+| `DataTestsController.GetReport(id)` / `GetStatistics(report)` | Последний отчёт и его итог с учётом подтверждённых |
+| `DataTestsController.CanFix(id, categoryId)` / `CountFixable(id, categoryId)` / `Fix(id, categoryId)` | Исправление категории последнего отчёта и перезапуск проверки |
+| `DataTestsController.Ignore(id, finding)` / `Unignore(id, key)` / `IsIgnored(id, finding)` / `GetIgnored()` | Журнал отклонений |
+| `DataTestsController.OnReportChanged` / `OnIgnoredChanged` | События для окон |
+| `DataTestsMenu.Root`, `ChecksPriority`, `RunAndShow<T>()` | Пункт меню своей проверки |
+| `ProjectFiles.Collect(extensions, settings)` / `IsExcluded(path, settings)` | Файлы проекта с учётом исключений |
+| `UnityYamlReader.Read(text, references, onScalar)` / `IsTextYaml(text)` | Разбор YAML: документы, ссылки, скалярные значения |
+| `UnityYamlReader.OwnerLabel(doc, gameObjects, scriptNames, out ownerKey)` / `GameObjectNames(docs)` / `FormatPropertyPath(path)` | Подпись владельца и путь поля для находки |
+| `AssetGuidResolver.TryResolve(guid, out path)` / `IsGuid(value)` | GUID → путь существующего ассета |

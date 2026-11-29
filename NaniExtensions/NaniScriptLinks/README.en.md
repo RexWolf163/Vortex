@@ -30,6 +30,7 @@ Out of scope:
 - Naninovel — `Script` and its lines (`LabelScriptLine`, `CommandScriptLine`, `GenericTextScriptLine`), `EndpointContextAttribute`, `NamedStringParameter`, `ScriptsConfiguration`, `EditorResources`
 - Unity Editor — `AssetDatabase`, `SerializedObject`, `ScriptableSingleton`
 - Vortex quests — by preset type name only (`t:QuestPreset`); no reference to the quests assembly
+- [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) — only the "Nani Script Links" check (`Editor/DataTests`)
 
 ## Usage
 
@@ -66,6 +67,21 @@ Project settings: `ProjectSettings/NaniScriptLinks.asset` (under version control
 
 An exclusion applies to "Orphans" and "Unused labels"; broken links are never excluded — they are fixed. The "Исключить" / "Исключить папку" buttons move the target into the form on the "Исключения" tab, where the reason is entered. An exclusion that hides nothing (no entry points under it, or all have incoming links) is shown in "Problems" as unneeded.
 
+### Data Tests check
+
+`Tools/Vortex/Tests/Nani Script Links` — the same analysis as a [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) check: shared report, export, confirmed deviations, summary in `Project Settings → Vortex/Data Tests`. A run rebuilds the window map (`LinkIndexBuilder.Rebuild`) and moves its analysis into the report; the window exclusions keep working.
+
+| Category | Severity | Source |
+|---|---|---|
+| OK | ok | A registry script with incoming external links |
+| Orphan | warning | `LinkAnalysis.Orphans` |
+| Unused label | warning | `LinkAnalysis.UnusedLabels` |
+| Broken link | error | `LinkIndex.Broken` (no script, no label, case, duplicate label, deleted asset) |
+| Build problem | warning | `LinkIndex.Problems` |
+| Unneeded exclusion | warning | `LinkAnalysis.StaleExclusions` |
+
+The finding location is a script at a line, a quest preset or settings; a finding without a file is attached to `ProjectSettings/NaniScriptLinks.asset`.
+
 ## Architecture
 
 ```
@@ -78,10 +94,12 @@ NaniScriptLinks/
     │   ├── LinkIndex.cs               ← the map (Current — static, in memory)
     │   ├── LinkAnalysis.cs            ← orphans, unused labels, unneeded exclusions (cached by map and exclusion revision)
     │   └── ScriptLinksSettings.cs     ← exclusions (ScriptableSingleton in ProjectSettings)
-    └── Sources/
-        ├── LinkIndexBuilder.cs        ← build and Rebuild: registry → scripts → quests → settings → link resolution
-        ├── ScriptSource.cs            ← registry and parsing of compiled scripts
-        └── QuestSource.cs             ← quest preset traversal (USING_VORTEX_QUESTS)
+    ├── Sources/
+    │   ├── LinkIndexBuilder.cs        ← build and Rebuild: registry → scripts → quests → settings → link resolution
+    │   ├── ScriptSource.cs            ← registry and parsing of compiled scripts
+    │   └── QuestSource.cs             ← quest preset traversal (USING_VORTEX_QUESTS)
+    └── DataTests/
+        └── ScriptLinksCheck.cs        ← Data Tests check: map build → report findings
 ```
 
 Dependencies are one-way: window → builder and sources → model. The model knows neither the builder nor the sources. The window only displays the map; the builder runs the build, and only settings methods change exclusions. The place of a link or finding (`LinkLocation`) is polymorphic: `Describe` (caption), `Open` (navigate: a script at its line, anything else is selected), `Find` (select the file in the Inspector).

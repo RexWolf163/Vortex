@@ -1,0 +1,176 @@
+# NetworkSystem (Core)
+
+**Namespace:** `Vortex.Core.NetworkSystem`
+**Assembly:** `ru.vortex.core.networksystem`
+**Platform:** .NET Standard 2.1+
+**Status:** experimental
+
+> The package was built from a spec and checked by compiling outside Unity and by code reviews. It has not been compiled or run in the Unity editor, and there is no transport driver yet. The public surface may change.
+
+---
+
+## Purpose
+
+The core of HTTP and HTTPS exchange: building a request, queueing, retries, authorization, progress observation and reading the response. Transport is plugged in as a driver.
+
+Features:
+
+- `Network` — the entry point: request creation, one-line simple methods, the registry of active requests, the network switch, token source registration
+- `Query` — the request model: parameters, observable state, outcome and progress, the response
+- Chained building: address (a host from settings or a full URL, path, parameters), five body kinds, headers, timeout, retries, cancellation, a response file, handlers
+- A queue with a limit on concurrently running requests
+- Policy-based retries with growing delay, jitter and `Retry-After` support
+- Authorization by "address mask → provider" rules: the token comes from a source registered by game code; after a 401 response there is one retry with a new token
+- Reading the response body into an object on demand, through a body provider
+- Logs with masking of header, parameter and form field values
+
+Out of scope:
+
+- Transport (`UnityWebRequest`, mock) — a driver, a separate package
+- The settings asset and JSON providers — `ru.vortex.unity.networksystem`
+- Storing and refreshing the token — the token source in game code
+- Cookies, response caching, certificate pinning — platform transport
+- Validating response content — the consumer
+
+---
+
+## Dependencies
+
+- `ru.vortex.system` — `SystemController`, `Singleton`
+- `ru.vortex.extensions` — reactive values (`EnumData`, `FloatData`), `ActionExt`
+- `ru.vortex.core.masksystem` — address masks in rules
+- `ru.vortex.logger`, `ru.vortex.settings`, `ru.vortex.app` — logs, the verbose log switch, the exit event
+- UniTask — awaiting
+
+---
+
+## Usage
+
+A request with a result:
+
+```csharp
+var query = Network.Create(QueryMethod.Get)
+    .SetHost("api")                 // host name from the network settings
+    .SetPath("profile")
+    .SetParameter("id", 42)
+    .Send();
+
+await query.WaitAsync();            // cancellation, timeout and errors are an outcome, not an exception
+if (query.Outcome.Value == QueryOutcome.Success)
+{
+    var read = query.Read<Profile>();
+    if (read.Status == ReadStatus.Success)
+        Show(read.Value);
+}
+
+query.GetResult();                  // take the request out of the registry; once
+```
+
+A fire-and-forget request and the simple methods:
+
+```csharp
+Network.Create(QueryMethod.Post)
+    .SetHost("api").SetPath("events")
+    .SetObject(new EventDto { name = "start" })
+    .SetAutoRelease(true)           // leaves the registry by itself on completion
+    .OnOutcome(q => Log(q.Outcome.Value))
+    .Send();
+
+Network.Send("api", "events", new EventDto { name = "start" });
+var done = await Network.SendAsync("api", "login", new LoginDto());
+```
+
+A token source (the key is the one named by the authorization provider in settings):
+
+```csharp
+Network.RegisterTokenSource("main", (needNew, exit) => auth.GetTokenAsync(needNew, exit));
+```
+
+---
+
+## Architecture
+
+```
+Core/NetworkSystem/
+├── Bus/            Network — the entry point and request execution (partial files)
+├── Controllers/    request building and operations, address, body, headers, retries, logs
+├── Model/          Query, QueryRegistry, Result, ReadResult, RetryPolicy, UrlData; Body/, Enums/
+├── Config/         network settings interfaces, "mask → provider" rules
+├── Driver/         PreparedAttempt, AttemptResult, INetworkAttempt, BodySegment
+├── Providers/      BodyProvider, AuthProvider — abstractions
+└── INetworkDriver.cs
+```
+
+- **The model is passive.** `Query` holds data; only `Network` writes to it. Reactive fields are locked with an owner key.
+- **A single writer.** Only the request's own execution changes its progress. Consumer operations on an unfinished request leave a request for it.
+- **Write first, notify after.** A transition is written in full, then handlers and subscribers are called.
+- **The driver is thin.** It performs one attempt; the queue, retries, timeout and authorization live in the core.
+
+---
+
+## Contract
+
+### State and outcome
+
+States (`QueryState`): `Building` → `Queued` → `Running` ⇄ `WaitingRetry` → `Completed` → `Released`.
+
+| Outcome (`QueryOutcome`) | When |
+|---|---|
+| `Success` | a 2xx response |
+| `NotModified` | a 304 response |
+| `Redirect` | a 3xx response, the redirect was not followed |
+| `ClientError` | a 4xx response; the token was not obtained |
+| `ServerError` | a 5xx response |
+| `Network` | a transport error; the response file could not be saved; an internal execution error |
+| `Timeout` | an attempt or the wait for a token exceeded the timeout |
+| `SizeExceeded` | the request body or the response is over the limit |
+| `BodyError` | a multipart part file is missing at send time |
+| `Cancelled` | the external cancellation token, `Release` before completion, application exit |
+| `NetworkDisabled` | `Network.IsEnabled == false` |
+
+Completion order: `Result` → `Outcome` → outcome handler → `State = Completed` → state handler.
+
+### Request operations
+
+| Operation | Rule |
+|---|---|
+| `Send` | only for a request being built; a second launch is a fast-fail. Execution starts on the next frame |
+| `WaitAsync` | waits for completion; throws nothing for the request outcome |
+| `GetResult` | available once the outcome is assigned, once; a fast-fail for an auto-release request |
+| `Release` | a completed request is released; for an unfinished one it is a cancel request — outcome `Cancelled` on the nearest frame |
+| `Read<T>` | once `Result` exists; a fast-fail with a response file; the result is returned in `ReadResult<T>` |
+
+Writing to a request after launch is a fast-fail.
+
+### Retries and authorization
+
+- Retries are allowed by default only for `GET`; `SetRetry` changes this per request.
+- Delay: `min(base × multiplier^(n−1), max)` with jitter. `Retry-After` (seconds or an HTTP date) not above the max delay sets the delay; above it, retries stop.
+- A request with authorization gets its token before taking a slot. Calls to one source run one at a time and are shared; the wait for a token is limited by the attempt timeout.
+- After a 401 there is one retry with a new token, outside the policy count.
+- A request with authorization does not follow redirects by default. A token is never sent over http.
+
+### Logs
+
+Verbose logs are enabled by a debug settings switch. An unsuccessful outcome is always logged as a warning, except `Cancelled` and `NetworkDisabled`. Values of masked names and authorization headers are replaced.
+
+### Limitations
+
+- Main thread only. Waits poll once per frame through `UniTask.Yield()` — the Unity player loop is required.
+- `http` and `https` only; `http` only for addresses on the allow list.
+- No driver change at runtime: replacing it with another instance is a fast-fail.
+- Body and response byte arrays are passed by reference, without a copy.
+- Entering Play Mode without a domain reload is not supported: static state survives the run.
+
+---
+
+## Edge Cases
+
+- **`Release` or `GetResult` from a completion handler.** The request is only marked; it leaves the registry after the notifications are sent.
+- **Application exit from a handler.** Processed after the current transition has been fully sent out.
+- **Exit with an untaken request.** `GetResult` on such a request works once even after the exit.
+- **Cancellation on the last frame of an attempt.** Cancellation beats the result: outcome `Cancelled`, the response file is not saved.
+- **The token source returned empty or threw.** Outcome `ClientError`; after a 401 the 401 response stays in `Result`.
+- **The token source hangs.** Requests under that key end by timeout; there is no second call to the source.
+- **An exception in a handler or subscriber.** Logged; the transition is not interrupted.
+- **A repeated parameter name in the chain.** The value is replaced in place, and a warning is logged.

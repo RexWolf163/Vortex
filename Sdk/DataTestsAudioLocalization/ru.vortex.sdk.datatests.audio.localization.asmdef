@@ -1,0 +1,21 @@
+{
+    "name": "ru.vortex.sdk.datatests.audio.localization",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests",
+        "ru.vortex.sdk.localization.audio.v2"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_AUDIO_LOCALIZATION_V2"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

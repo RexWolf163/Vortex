@@ -1,0 +1,25 @@
+{
+    "name": "ru.vortex.nani.datatests.localization",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests",
+        "ru.vortex.nani.localization",
+        "ru.vortex.unity.localization",
+        "Unity.TextMeshPro",
+        "Elringus.Naninovel.Runtime",
+        "Elringus.Naninovel.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_NANINOVELL"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

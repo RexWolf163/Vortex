@@ -12,7 +12,10 @@ namespace Vortex.Unity.Components.UiComponentDashboardSystem.Editor
         /// <summary>Строка-ошибка: ссылка скрипта на целевой компонент пуста.</summary>
         NoTarget = 1,
 
-        /// <summary>Строка-ошибка: ссылка скрипта указывает на компонент другого GameObject.</summary>
+        /// <summary>
+        /// Строка-ошибка: ссылка скрипта указывает не на компонент группы — на <c>UIComponent</c> другого GameObject
+        /// или (ошибка вёрстки) на второй <c>UIComponent</c> того же объекта.
+        /// </summary>
         ForeignTarget = 2,
 
         /// <summary>Строка «тип — вида нет»: для типа скрипта не зарегистрирован вид.</summary>

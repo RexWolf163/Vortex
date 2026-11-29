@@ -14,6 +14,9 @@ namespace Vortex.Sdk.Quests.Conditions
     [Serializable, HideReferenceObjectPicker]
     public abstract class QuestConditionLogic
     {
+        [ShowInInspector, DisplayAsString, PropertyOrder(-100), HideLabel]
+        private string Label => GetType().Name;
+
         /// <summary>
         /// Проверка на отработку условия
         /// </summary>

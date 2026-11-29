@@ -1,0 +1,19 @@
+{
+    "name": "ru.vortex.unity.networksystem",
+    "rootNamespace": "Vortex.Unity.NetworkSystem",
+    "references": [
+        "GUID:11300803e35d4653895ed7e9869e4665",
+        "GUID:959254ccea9d75748abaa85d0eb31cd1",
+        "GUID:a00fea34cd87e874eb05688c1583b814",
+        "GUID:9b629820a0db1ee4ebf4641e8cabb0c8"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

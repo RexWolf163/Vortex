@@ -1,6 +1,7 @@
 using System.Text;
 using UnityEngine;
 using Vortex.Core.System.Abstractions;
+using Vortex.Core.System.Enums;
 using Vortex.Unity.CoreAssetsSystem;
 using Sirenix.Utilities;
 using System;
@@ -10,6 +11,7 @@ using System.Linq;
 using Sirenix.OdinInspector;
 
 #if UNITY_EDITOR
+using System.Reflection;
 using UnityEditor;
 #endif
 
@@ -22,8 +24,21 @@ namespace Vortex.Unity.DriverManagerSystem.Base
     /// </summary>
     public class DriverConfig : ScriptableObject, ICoreAsset
     {
+        [InfoBox("$GetLoadProblems", InfoMessageType.Error, VisibleIf = nameof(HasLoadProblems))]
         [SerializeReference, HideReferenceObjectPicker, ListDrawerSettings(HideAddButton = true, IsReadOnly = true)]
         private DriverRecord[] drivers = new DriverRecord[0];
+
+        // Плашка загрузки драйверов: считается при отрисовке инспектора, в ассет не пишется
+        private bool HasLoadProblems => !string.IsNullOrEmpty(GetLoadProblems());
+
+        private string GetLoadProblems()
+        {
+#if UNITY_EDITOR
+            return CollectLoadProblems();
+#else
+            return string.Empty;
+#endif
+        }
 
         [InfoBox("Искать драйверы только в ru.vortex* пакетах")] [SerializeField]
         private bool onlyInVortexSearch = true;
@@ -115,6 +130,66 @@ namespace Vortex.Unity.DriverManagerSystem.Base
         }
 
         private const string CfgFileName = "DriversGenericList.cs";
+
+        private const string SwitchedOffDriver = "[off]";
+
+        // Есть ли у типа драйвера редакторская регистрация; считается один раз на домен
+        private static readonly Dictionary<Type, bool> EditorRegistrationCache = new();
+
+        /// <summary>
+        /// Пройти по списку и собрать системы с проблемой подключения драйвера: подключение запускалось
+        /// и не завершилось (исключение подключения или инициализации, отметка ядра <see cref="DriverInitRegistry"/>);
+        /// вне Play — ещё и системы, чей выбранный драйвер регистрируется в редакторе (метод с
+        /// <c>[InitializeOnLoadMethod]</c>), но подключение не запускалось. Считается при отрисовке инспектора:
+        /// когда он открыт, загрузка уже закончилась.
+        /// </summary>
+        private string CollectLoadProblems()
+        {
+            var problems = new List<string>();
+            foreach (var record in drivers ?? new DriverRecord[0])
+            {
+                if (record == null || record.DriverType.IsNullOrWhitespace() || record.DriverType == SwitchedOffDriver)
+                    continue;
+
+                // Таблица устарела (типа нет) — об этом предупреждает проверка файла конфигурации
+                var systemType = Type.GetType(record.SystemType);
+                var driverType = Type.GetType(record.DriverType);
+                if (systemType == null || driverType == null)
+                    continue;
+
+                var state = DriverInitRegistry.GetState(systemType);
+                if (state == DriverInitState.Started)
+                    problems.Add($"«{systemType.Name}»: подключение драйвера «{driverType.Name}» не завершилось — " +
+                                 "смотрите исключение в консоли.");
+                else if (state == DriverInitState.NotStarted && !EditorApplication.isPlaying
+                                                             && HasEditorRegistration(driverType))
+                    problems.Add($"«{systemType.Name}»: драйвер «{driverType.Name}» не подключался — регистрацию, " +
+                                 "вероятно, оборвало исключение другого драйвера.");
+            }
+
+            return problems.Count == 0
+                ? string.Empty
+                : "Драйверы не загрузились в этом домене:\n" + string.Join("\n", problems);
+        }
+
+        private static bool HasEditorRegistration(Type driverType)
+        {
+            if (EditorRegistrationCache.TryGetValue(driverType, out var cached))
+                return cached;
+
+            var result = false;
+            for (var type = driverType; type != null && !result; type = type.BaseType)
+                foreach (var method in type.GetMethods(BindingFlags.Static | BindingFlags.Public |
+                                                       BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if (method.IsDefined(typeof(InitializeOnLoadMethodAttribute), false))
+                    {
+                        result = true;
+                        break;
+                    }
+
+            EditorRegistrationCache[driverType] = result;
+            return result;
+        }
 
         [InfoBox("Сохраняет текущий конфиг в файл DriversGenericList.cs в режиме кодогенерации")]
         [Button("Save Config")]

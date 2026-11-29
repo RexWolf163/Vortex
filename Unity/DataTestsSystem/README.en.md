@@ -1,0 +1,369 @@
+# DataTestsSystem
+
+> ⚠️ **Experimental package** — has not been battle-tested in production. The check contract, report models, deviations log format and the set of categories may change without backwards compatibility.
+
+**Namespace:** `Vortex.Unity.DataTestsSystem.*`
+**Assemblies (all Editor only):**
+
+| Assembly | Contents | defineConstraints |
+|---|---|---|
+| `ru.vortex.unity.datatests` | Framework, YAML parsing, Missing Scripts and Broken References checks | — |
+| `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
+| `ru.vortex.unity.datatests.database` | Database GUIDs | — |
+| `ru.vortex.unity.datatests.audio` | Sound Samples | — |
+
+---
+
+## Purpose
+
+A set of editor tools that look for common data breakages: lost addressables, empty groups, localization errors, etc. These are not automated tests: a check is run manually, reads project files and produces a report with statistics and a list of problems.
+
+- Framework: check contract, immutable report model, run with a cancelable progress bar, report window, text export.
+- Confirmed deviations: a finding can be marked as acceptable ("Ignore"); the log is shared by the team, and deviations that no longer occur are marked "possibly stale".
+- Fixing: a category the check knows how to repair gets a "Fix" button — batch over all findings except confirmed deviations.
+- Available checks — see the table below. Domain checks live in their own packages and plug into the framework by themselves.
+
+| Check | Menu `Tools/Vortex/Tests/…` | Package | What it catches |
+|---|---|---|---|
+| Addressables | `Addressables` | this, `Checks/Addressables` | `AssetReference` to a non-addressable or deleted asset, or a group not in the build |
+| Addressable Groups | `Addressable Groups` | this, `Checks/Addressables` | Empty and missing groups |
+| Missing Scripts | `Missing Scripts` | this, `Checks/Assets` | Component or ScriptableObject without a script; script file without a class |
+| Broken References | `Broken References` | this, `Checks/Assets` | Reference to an object missing in its file (Missing); overrides without a target |
+| Database GUIDs | `Database GUIDs` | this, `Checks/Database` | Empty and duplicate database preset GUIDs |
+| Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
+| Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents, UI keys, font glyphs |
+| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language or a clip |
+| Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
+| Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.en.md) | Lost Naninovel variables, case twins |
+
+Out of scope:
+- Automatic fixing: a run only reads the project; data is changed only by the explicit "Fix" button on categories the check knows how to repair.
+- Running in a build or a CI runner: everything is the Unity editor.
+- Keeping reports between sessions: a report lives in memory until recompilation.
+
+---
+
+## Dependencies
+
+| Dependency | Purpose |
+|---|---|
+| Unity editor | `AssetDatabase`, `TypeCache`, `EditorWindow`, `SettingsProvider`, `ScriptableSingleton` |
+| Odin Inspector (`Sirenix`) | Settings page drawing |
+| `Unity.Addressables` + `Unity.Addressables.Editor` | Addressables checks assembly only |
+| `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset` |
+| `Vortex.Unity.AudioSystem` | Sound Samples only: `SoundSamplePreset` type |
+
+The framework does not depend on Addressables: without `ENABLE_ADDRESSABLES` the Addressables checks assembly is not compiled, everything else works.
+
+---
+
+## Usage
+
+### Running
+
+| Where | What |
+|---|---|
+| `Tools/Vortex/Tests/<Check>` | Run the check and open its report |
+| `Tools/Vortex/Tests/Run All` | Run all checks one after another |
+| `Tools/Vortex/Tests/Window` | Data Tests window |
+| `Project Settings → Vortex/Data Tests` | Checks in a column: state, last run summary, "Run", "Report" |
+| `Project Settings → Vortex/Data Tests/Settings` | Excluded folders, number of confirmed deviations |
+
+Check state on the Project Settings page: gray — not run in this session; green — no problem rows (confirmed ones are not counted); yellow — warnings only; red — there are errors.
+
+### Data Tests window
+
+**"Report"** tab:
+- check selector, "Run", "Run all", "Export", search across all fields, "Settings";
+- statistics: found, OK, warnings, errors, confirmed, files (skipped);
+- "Category filter" — a collapsible column of toggles with row counts; "OK" is hidden by default, confirmed rows too;
+- the list is grouped by category (collapsible groups: errors → warnings → OK), sorted by file and field inside;
+- a group the check knows how to repair has a "Fix" button on its header (see "Fixing").
+
+Row clicks:
+
+| Column | Click | Double click |
+|---|---|---|
+| File | Ping the file, select the object | Open (prefab, scene; text — at the record line) |
+| Owner | Copy the owner key (component type, locale tag…) | — |
+| Field | Copy the field path / record key | — |
+| Target | Ping the target asset | — |
+
+Text that does not fit a column is cut with an ellipsis: paths — at the start, the rest — at the end; the full text and the details are in the tooltip.
+
+**"Confirmed deviations"** tab — the log grouped by check with a "Check again" button (remove from the log); the ⚠ icon — the finding did not occur in the last run.
+
+**Export** saves what is visible (with filters and search, including collapsed groups) to a UTF-8 `.txt` with BOM: a header with statistics and the filter, then tab-separated rows — opens both as text and in Excel.
+
+### Confirmed deviations
+
+The "Ignore" button on a problem row moves the finding to the log. A confirmed finding is not counted as an error or warning, it is counted separately ("Confirmed"). The log is `ProjectSettings/DataTestsSettings.asset`, under version control.
+
+A finding is identified by its key: category + file + object in the file + owner + field. The target text and details are not part of the key — editing a translation or a link does not detach the deviation; renaming the file does: the old entry becomes "possibly stale" and the finding shows up again.
+
+### Fixing
+
+The "Fix" button on a group header appears when the check implements `IFixableCheck`, can repair this category, and the category has findings outside the deviations log. A dialog comes first: what will be done and how many findings. All findings of the category are fixed (not only those matching the search), except confirmed deviations; the summary goes to the console; the check is rerun afterwards. The button is disabled in Play Mode.
+
+One category is fixable now — "Override without target" in Broken References (see below).
+
+### Excluded folders
+
+`Project Settings → Vortex/Data Tests/Settings` → "Excluded folders" — folders the checks do not scan (with subfolders). The list is empty by default; a slot without a folder is an error on run.
+
+### Adding your own check
+
+```csharp
+public sealed class MyCheck : IDataCheck
+{
+    public string Id => "my-check";
+    public string Title => "My Check";
+
+    private static readonly FindingCategory[] Categories =
+    {
+        new("ok", "OK", FindingSeverity.Ok),
+        new("broken", "Broken", FindingSeverity.Error),
+    };
+
+    public CheckReport Run(DataTestsSettings settings, ICheckProgress progress)
+    {
+        var findings = new List<CheckFinding>();
+        var files = ProjectFiles.Collect(new[] { ".asset" }, settings);
+        for (var i = 0; i < files.Count; i++)
+        {
+            if (progress.Report(files[i], (float)i / files.Count))
+                throw new OperationCanceledException();
+            // ... check the file, one finding per checked value:
+            // findings.Add(new CheckFinding(new FindingLocation(path, fileId, owner, field, ownerKey, line),
+            //     target, targetAssetPath, "broken", "details"));
+        }
+
+        return new CheckReport(Id, Title, DateTime.Now, Categories, findings, files.Count, 0);
+    }
+
+    [MenuItem(DataTestsMenu.Root + "My Check", false, DataTestsMenu.ChecksPriority)]
+    private static void RunFromMenu() => DataTestsMenu.RunAndShow<MyCheck>();
+}
+```
+
+- The class is found via `TypeCache`, a public parameterless constructor is required; `Id` is unique.
+- One finding per checked value, including "OK": statistics are computed from them.
+- A domain check lives in its own package under its own define (like the localization check under `USING_NANINOVELL`).
+
+Fixing — implement `IFixableCheck` instead of `IDataCheck`:
+
+```csharp
+public bool CanFix(string categoryId) => categoryId == "broken";
+
+public string DescribeFix(string categoryId) => "What will change in the project — the confirmation dialog text.";
+
+public string Fix(string categoryId, IReadOnlyList<CheckFinding> findings, IReadOnlyList<CheckFinding> ignored,
+    ICheckProgress progress)
+{
+    // findings — to fix; ignored — confirmed deviations of the same category, leave them untouched.
+    // Cancellation — OperationCanceledException; returns a summary for the log.
+    return $"fixed {findings.Count}";
+}
+```
+
+---
+
+## Architecture
+
+```
+DataTestsSystem/
+├── Abstractions/
+│   ├── IDataCheck.cs              ← check contract
+│   ├── IFixableCheck.cs           ← a check that can repair categories
+│   └── ICheckProgress.cs          ← progress and cancellation
+├── Models/                        ← immutable report models
+│   ├── CheckReport.cs             ← categories, findings, statistics, file counts; self-validation
+│   ├── CheckFinding.cs            ← location, target, category, details; Key
+│   ├── FindingLocation.cs         ← file, fileID, owner (+search key), field, line
+│   ├── FindingCategory.cs         ← Id, title, severity
+│   ├── FindingSeverity.cs         ← Ok / Warning / Error
+│   └── CheckStatistics.cs         ← summary with confirmed deviations
+├── Config/
+│   ├── DataTestsSettings.cs       ← ScriptableSingleton: excluded folders, deviations log
+│   └── IgnoredFinding.cs          ← log entry (finding snapshot, "stale" flag)
+├── Controllers/
+│   ├── DataTestsController.cs     ← check discovery, runs, fixing, reports, deviations log
+│   └── ProjectFiles.cs            ← project file collection with exclusions
+├── Views/
+│   ├── DataTestsWindow.cs         ← window: report, deviations
+│   ├── DataTestsSettingsProvider.cs ← Project Settings: checks and settings
+│   ├── DataTestsMenu.cs           ← Tools/Vortex/Tests menu
+│   ├── FindingNavigation.cs       ← ping/open a location
+│   └── ReportTextExporter.cs      ← .txt export
+├── Yaml/                          ← shared Unity YAML parsing for checks
+│   ├── UnityYamlReader.cs         ← documents, {fileID, guid} references, scalar values, owner label
+│   └── AssetGuidResolver.cs       ← GUID → existing asset path (per-run cache)
+└── Checks/
+    ├── Assets/                    ← in the framework assembly
+    │   ├── MissingScriptsCheck.cs
+    │   ├── BrokenReferencesCheck.cs
+    │   └── UnusedOverridesFixer.cs  ← batch Remove Unused Overrides
+    ├── Addressables/              ← assembly ru.vortex.unity.datatests.addressables
+    │   ├── AddressablesCheck.cs
+    │   ├── AddressableGroupsCheck.cs
+    │   ├── YamlAssetReferenceScanner.cs ← AssetReference, SerializeReference and override parsing
+    │   └── AssetReferenceOccurrence.cs
+    ├── Database/                  ← assembly ru.vortex.unity.datatests.database
+    │   └── GuidPresetsCheck.cs
+    └── Audio/                     ← assembly ru.vortex.unity.datatests.audio
+        └── SoundSamplesCheck.cs
+```
+
+Dependencies are one-way: window and settings page → controller → checks → models. The window only displays: runs, fixes and log changes go through the controller. Models are immutable, a report validates itself in the constructor (unique categories, findings refer to declared categories).
+
+### Addressables check (`AddressablesCheck`)
+
+Scans `.prefab`, `.asset`, `.unity` under `Assets/` as YAML text, without loading objects. Finds every `m_AssetGUID` value:
+
+| Form | YAML example |
+|---|---|
+| `AssetReference` field, including arrays and structs | `prefabReference:` → `m_AssetGUID: …` |
+| Inside `[SerializeReference]` | `references.RefIds[i].data.reference.m_AssetGUID`; the path is resolved up to the field holding the `rid` |
+| Prefab instance override | `m_Modifications`: `propertyPath: …m_AssetGUID` + `value` |
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The asset exists, is addressable, its group is included in the build |
+| Not addressable | error | `AddressableAssetSettings.FindAssetEntry(guid, includeImplicit: true)` found no entry |
+| Group not in build | error | The group has no `BundledAssetGroupSchema` or Include In Build is off |
+| Missing | error | The GUID does not resolve to a file |
+| Empty reference | warning | `m_AssetGUID` is empty |
+| Unparsed | warning | The value does not look like a GUID, an override has no `value`, a `rid` without a field |
+
+Binary-serialized files are skipped ("skipped" counter).
+
+### Groups check (`AddressableGroupsCheck`)
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The group has entries |
+| Empty group | warning | No entries |
+| Missing group | error | Addressables settings refer to a deleted group asset |
+
+### YAML parsing (`UnityYamlReader`)
+
+Shared text YAML parsing without loading objects: documents (class ID, fileID, `m_Name`, `m_GameObject`, `m_Script`, `m_EditorClassIdentifier`, `m_SourcePrefab`), every `{fileID, guid, type}` reference — in fields, list items and prefab overrides — with its field path and line, and on request scalar values (including string list items and empty `{fileID: 0}` references). The field path is rebuilt from block YAML indentation (`list[0].field`). `OwnerLabel` labels the owner ("`Type @ GameObject`", "`Type «name»`", "Prefab instance X") and gives a key to copy — the type name.
+
+### Missing Scripts (`MissingScriptsCheck`)
+
+Every `m_Script` reference in `.prefab`, `.unity`, `.asset`, `.playable`.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | Script found, class exists |
+| Missing Script | error | The script GUID is unknown to the project or the reference is empty on a MonoBehaviour |
+| Class not found | error | The script file exists, the class does not (file name ≠ class name, compile error, class missing in a DLL) |
+
+The former class name in the label comes from `m_EditorClassIdentifier` when Unity kept it.
+
+### Broken References (`BrokenReferencesCheck`)
+
+Every `{fileID, guid, type}` reference in prefabs, scenes, assets, materials, animations, controllers etc., except `m_Script`. Categories reflect what the inspector shows:
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The object exists |
+| Missing | error | The target file exists, but has no object with this `fileID` — the inspector shows Missing |
+| Override without target | warning | A prefab instance override points to an object the source prefab no longer has ("Remove Unused Overrides") |
+| None (no asset) | ok | The asset was deleted: the inspector shows None — a legitimate empty value, only the GUID is left in YAML |
+| Unparsed | warning | `guid` does not look like a GUID |
+
+The object presence is checked for targets in text YAML. Not checked: sub-objects of imported files (texture sprites, model meshes) and files with prefab instances — Unity computes ids of inherited objects, they are not in the file. Unity built-in resources are considered present.
+
+"Fix" on "Override without target" (`UnusedOverridesFixer`): for every prefab and scene among the findings — the built-in `PrefabUtility.RemoveUnusedOverrides` on all outermost prefab instances in the file, then the file is saved (a closed scene is opened temporarily). Unity cleans an instance as a whole and also removes overrides of properties the source no longer has — slightly wider than the category. Skipped entirely:
+- a file with a confirmed deviation of this category: a single override cannot be addressed;
+- a file open with unsaved changes (a scene or Prefab Mode): saving would write someone else's edits.
+
+An error in one file is logged to the console and does not stop the others.
+
+### Database GUIDs (`GuidPresetsCheck`)
+
+All asset implementations of `IRecordPreset` (except excluded folders), not only those loaded by the driver.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The GUID is unique |
+| Duplicate GUID | error | Another preset has the same GUID — usually an asset copy (the GUID comes from a field initializer). On database load the record registry keeps the first preset, the preset index — the last one |
+| Empty GUID | error | The GUID is not set |
+
+### Sound Samples (`SoundSamplesCheck`)
+
+`SoundSamplePreset` and `SoundSampleAddressablePreset` presets (via YAML, clips are not loaded).
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | All slots have clips |
+| No clips | error | `audioClips` is empty — a null clip at runtime |
+| Empty slot | error | A slot without a clip (`{fileID: 0}` or empty `m_AssetGUID`) |
+| Missing clip | error | The clip GUID has no file |
+
+Clip addressability is checked by "Addressables".
+
+---
+
+## Contract
+
+### Input
+- Project files under `Assets/` (except excluded folders and what Unity does not import: segments starting with `.` or ending with `~`).
+- Addressables configuration (for the Addressables checks).
+
+### Output
+- The report in the window and in Project Settings; the export file.
+- Writes the deviations log and excluded folders (`ProjectSettings/DataTestsSettings.asset`). Project assets are changed only by "Fix".
+
+### Guarantees
+- Every checked value gives exactly one finding per violation (or one "OK").
+- A canceled run does not change the previous report.
+- A report with a finding on an undeclared category is not created (exception in the constructor).
+- Fixing never receives confirmed deviations to fix; the check is rerun afterwards.
+
+### Limitations
+- Reports do not survive recompilation or editor restart.
+- Checks are synchronous; on large projects a run takes time (progress bar with cancel).
+- YAML-based checks do not see references created in code, string addresses or assets in `Packages/`.
+
+---
+
+## Edge cases
+
+| Situation | Behavior |
+|---|---|
+| The check has not been run | The window and Project Settings show "not run" |
+| Two checks with the same `Id` | Exception during check discovery |
+| A check returned a report with another `Id` | Exception, the report is not stored |
+| Cancel in the progress bar | The run stops, the previous report stays; "Run all" also stops the remaining checks |
+| Excluded folders slot is empty or not a folder | Exception on run |
+| A confirmed finding no longer occurs | The log entry is marked "possibly stale" with the run date |
+| The finding occurs again | The "stale" mark is removed |
+| No `ENABLE_ADDRESSABLES` | Addressables checks are not compiled; the framework and other checks work |
+| No Addressable Asset Settings | The Addressables check fails with a hint where to create them |
+| Cancel in the fix progress bar | What was fixed stays, the check is rerun |
+| "Fix": the file has a confirmed deviation of the category | The file is skipped entirely, the reason is in the console summary |
+| "Fix": the file is open with unsaved changes | The file is skipped, the reason is in the summary |
+| Play Mode | The "Fix" button is disabled |
+
+---
+
+## Public API
+
+| Member | Description |
+|---|---|
+| `IDataCheck.Id`, `Title`, `Run(settings, progress)` | Check contract |
+| `IFixableCheck.CanFix(categoryId)`, `DescribeFix(categoryId)`, `Fix(categoryId, findings, ignored, progress)` | Category fixing |
+| `ICheckProgress.Report(info, progress)` | Run step; `true` — canceled |
+| `DataTestsController.GetChecks()` / `GetCheck(id)` | Discovered checks |
+| `DataTestsController.Run(check)` / `Run<T>()` / `RunAll()` | Run; `Run` returns the report or `null` on cancel |
+| `DataTestsController.GetReport(id)` / `GetStatistics(report)` | Last report and its summary with confirmed deviations |
+| `DataTestsController.CanFix(id, categoryId)` / `CountFixable(id, categoryId)` / `Fix(id, categoryId)` | Fix a category of the last report and rerun the check |
+| `DataTestsController.Ignore(id, finding)` / `Unignore(id, key)` / `IsIgnored(id, finding)` / `GetIgnored()` | Deviations log |
+| `DataTestsController.OnReportChanged` / `OnIgnoredChanged` | Events for windows |
+| `DataTestsMenu.Root`, `ChecksPriority`, `RunAndShow<T>()` | Menu item for your own check |
+| `ProjectFiles.Collect(extensions, settings)` / `IsExcluded(path, settings)` | Project files with exclusions |
+| `UnityYamlReader.Read(text, references, onScalar)` / `IsTextYaml(text)` | YAML parsing: documents, references, scalar values |
+| `UnityYamlReader.OwnerLabel(doc, gameObjects, scriptNames, out ownerKey)` / `GameObjectNames(docs)` / `FormatPropertyPath(path)` | Owner label and field path for a finding |
+| `AssetGuidResolver.TryResolve(guid, out path)` / `IsGuid(value)` | GUID → existing asset path |

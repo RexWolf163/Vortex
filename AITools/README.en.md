@@ -5,14 +5,14 @@
 
 ## Purpose
 
-Toolkit for interacting with external code analysis systems (LLM). Aggregates source code and documentation from a specified directory into text artifacts suitable for passing to a language model. Includes ready-made prompts for common tasks.
+Toolkit for interacting with external code analysis systems (LLM). Aggregates source code and documentation from a specified directory into text artifacts suitable for passing to a language model. Includes a ready-made prompt for documentation generation.
 
 Capabilities:
 - Aggregation of all `.cs` and `.md` files from the selected folder into a single text file
 - Recursive subdirectory traversal preserving relative paths
 - Separate artifacts for code and documentation
 - Results placed outside the project tree (excluded from VCS and build)
-- Ready-made prompts for code quality evaluation and documentation generation
+- Ready-made prompt for documentation generation
 
 Out of scope:
 - Interaction with language model APIs
@@ -29,7 +29,6 @@ Out of scope:
 ```
 AITools/
 ├── AIContextCreator.cs                  # Editor-only aggregation utility
-├── Prompt code quality analysis.md      # Prompt: code quality evaluation
 ├── Prompt create docs.md               # Prompt: documentation generation
 ├── ClaudeCodeSkills/                    # Skills for Claude Code (+ its own README)
 └── ZCodeSkills/                         # The same skills adapted for ZCode (+ its own README)
@@ -58,34 +57,9 @@ Format of each file in the artifact:
 <file contents>
 ```
 
-## Ready-Made Prompts
+## Ready-Made Prompt
 
-The package includes two prompt files for use with language models.
-
-### Prompt code quality analysis.md
-
-Methodology for quantitative code quality evaluation on a 10-point scale across four categories:
-
-| Category | What it evaluates |
-|----------|------------------|
-| **Documentability** | Documentation-to-systems ratio, comments, contracts |
-| **Scalability** | Neutral classes, atomicity, pattern purity, inheritance depth, cyclomatic complexity |
-| **Maintainability** | Class size, constants, duplication, magic numbers |
-| **Performance** | Hot path allocations, `GetComponent` caching, string operations in loops |
-
-Contains formulas for each metric, evaluation scales, architectural problem markers, and the final quality formula.
-
-**Applicability criteria:**
-
-| Code volume | Applicability | Reason |
-|------------|--------------|--------|
-| 1 system / package (up to ~3000 LOC) | Full | Every file is read in its entirety |
-| 2–5 systems (up to ~10,000 LOC) | Partial | Quantitative metrics work, problem markers are missed |
-| Entire framework (10,000+ LOC) | Not applicable | LLM switches to cataloging instead of line-by-line analysis |
-
-The prompt requires deep reading: checking every interface for ISP, every `as ConcreteType` for false extensibility, every `async void`, counting fields across the entire inheritance hierarchy. With large context, the LLM replaces this analysis with folder and namespace overviews — formally completing the task while missing all real problems.
-
-**Rule:** if the code doesn't fit in context such that every file can be read in full — split into packages and analyze one at a time.
+The package includes a prompt file for use with language models.
 
 ### Prompt create docs.md
 

@@ -1,0 +1,26 @@
+{
+    "name": "ru.vortex.unity.networksystem.newtonsoft",
+    "rootNamespace": "Vortex.Unity.NetworkSystem.Providers",
+    "references": [
+        "GUID:11300803e35d4653895ed7e9869e4665"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "VORTEX_NETWORK_NEWTONSOFT"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.nuget.newtonsoft-json",
+            "expression": "",
+            "define": "VORTEX_NETWORK_NEWTONSOFT"
+        }
+    ],
+    "noEngineReferences": false
+}

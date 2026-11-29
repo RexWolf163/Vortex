@@ -8,26 +8,27 @@ using Vortex.Unity.UI.UIComponents;
 
 namespace Vortex.Unity.Components.Misc.Controls
 {
-    public class SetLocaleHandler : MonoBehaviour
+    public class SetLocaleHandler : MonoBehaviour, IUIComponentControl
     {
         [SerializeField] private UIComponent uiComponent;
+
+        // Имена сериализованных полей для редакторских видов (UiComponentDashboard): nameof держит связь
+        // при переименовании поля.
+        internal const string UiComponentField = nameof(uiComponent);
+        internal const string LanguageField = nameof(language);
+        internal const string UseSwitchField = nameof(useSwitch);
+
+        /// <inheritdoc />
+        UIComponent IUIComponentControl.Target => uiComponent;
+
+        /// <inheritdoc />
+        void IUIComponentControl.Apply() => Refresh();
 
         [SerializeField, Language] private string language;
 
         [SerializeField] private bool useSwitch;
 
-        private void Awake()
-        {
-            uiComponent.SetAction(Run);
-            Localization.OnInit += Refresh;
-            Localization.OnLocalizationChanged += Refresh;
-        }
-
-        private void OnDestroy()
-        {
-            Localization.OnInit -= Refresh;
-            Localization.OnLocalizationChanged -= Refresh;
-        }
+        private void Awake() => uiComponent.SetAction(Run);
 
         public void Run()
         {
@@ -48,8 +49,23 @@ namespace Vortex.Unity.Components.Misc.Controls
                 Localization.GetCurrentLanguage() == language ? SwitcherState.On : SwitcherState.Off);
         }
 
-        private void OnEnable() => Localization.OnLocalizationChanged += Refresh;
+        /// <summary>
+        /// Подписка на смену языка — только пока объект включён (выключенный не обновляется). При включении подпись
+        /// выставляется сразу, если локализация готова; иначе — по её инициализации.
+        /// </summary>
+        private void OnEnable()
+        {
+            Localization.OnLocalizationChanged += Refresh;
+            if (Localization.IsInit)
+                Refresh();
+            else
+                Localization.OnInit += Refresh;
+        }
 
-        private void OnDisable() => Localization.OnLocalizationChanged -= Refresh;
+        private void OnDisable()
+        {
+            Localization.OnLocalizationChanged -= Refresh;
+            Localization.OnInit -= Refresh;
+        }
     }
 }

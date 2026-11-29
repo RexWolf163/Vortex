@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "ru.vortex.nani.script.links",
+        "ru.vortex.unity.datatests",
         "Elringus.Naninovel.Runtime",
         "Elringus.Naninovel.Editor"
     ],

@@ -1,0 +1,19 @@
+{
+    "name": "ru.vortex.unity.datatests.audio",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.audio"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -12,7 +12,7 @@ namespace Vortex.Unity.Components.Misc.Controls
     /// Компонент для линковки методов внешних классов
     /// </summary>
     [RequireComponent(typeof(UIComponent))]
-    public class SetActionComponent : MonoBehaviour
+    public class SetActionComponent : MonoBehaviour, IUIComponentControl
     {
         /// <summary>
         /// Линки на onClick
@@ -23,6 +23,23 @@ namespace Vortex.Unity.Components.Misc.Controls
 
         [SerializeField, UIComponentLink(typeof(UIComponentButton), "uiComponent"), TitleGroup("Link")]
         private int position = -1;
+
+        // Имена сериализованных полей для редакторских видов (UiComponentDashboard): nameof держит связь
+        // при переименовании поля.
+        internal const string EventsField = nameof(events);
+        internal const string UiComponentField = nameof(uiComponent);
+        internal const string PositionField = nameof(position);
+
+        /// <inheritdoc />
+        UIComponent IUIComponentControl.Target => uiComponent;
+
+        /// <summary>
+        /// Пусто: эффект скрипта — привязка обработчика при запуске (<c>OnEnable</c>); в edit-mode обработчик
+        /// не сохраняется, выставлять нечего.
+        /// </summary>
+        void IUIComponentControl.Apply()
+        {
+        }
 
         private void OnEnable()
         {

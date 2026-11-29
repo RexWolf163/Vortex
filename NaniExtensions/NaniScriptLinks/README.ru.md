@@ -30,6 +30,7 @@
 - Naninovel — `Script` и его строки (`LabelScriptLine`, `CommandScriptLine`, `GenericTextScriptLine`), `EndpointContextAttribute`, `NamedStringParameter`, `ScriptsConfiguration`, `EditorResources`
 - Редактор Unity — `AssetDatabase`, `SerializedObject`, `ScriptableSingleton`
 - Квесты Vortex — только по имени типа пресета (`t:QuestPreset`); ссылки на сборку квестов нет
+- [DataTestsSystem](../../Unity/DataTestsSystem/README.ru.md) — только проверка «Nani Script Links» (`Editor/DataTests`)
 
 ## Использование
 
@@ -66,6 +67,21 @@ public class RunNaniScript : QuestLogic, INaniScriptLaunch
 
 Исключение действует на «Сироты» и «Неиспользуемые метки»; битые ссылки не исключаются — их исправляют. Кнопки «Исключить» и «Исключить папку» переносят цель в форму вкладки «Исключения», где вводится причина. Исключение, которое ничего не скрывает (под ним нет точек входа или у всех есть входящие связи), показывается в «Проблемах» как ненужное.
 
+### Проверка в Data Tests
+
+`Tools/Vortex/Tests/Nani Script Links` — тот же анализ как проверка [DataTestsSystem](../../Unity/DataTestsSystem/README.ru.md): общий отчёт, экспорт, подтверждённые отклонения, итог в `Project Settings → Vortex/Data Tests`. Запуск пересобирает карту окна (`LinkIndexBuilder.Rebuild`) и переносит её анализ в отчёт; исключения окна продолжают действовать.
+
+| Категория | Тяжесть | Источник |
+|---|---|---|
+| OK | норма | Сценарий реестра с входящими связями извне |
+| Сирота | предупреждение | `LinkAnalysis.Orphans` |
+| Неиспользуемая метка | предупреждение | `LinkAnalysis.UnusedLabels` |
+| Битая ссылка | ошибка | `LinkIndex.Broken` (нет сценария, нет метки, регистр, дубль метки, удалён ассет) |
+| Проблема сборки | предупреждение | `LinkIndex.Problems` |
+| Ненужное исключение | предупреждение | `LinkAnalysis.StaleExclusions` |
+
+Место находки — сценарий на строке, пресет квеста или настройки; находка без файла привязывается к `ProjectSettings/NaniScriptLinks.asset`.
+
 ## Архитектура
 
 ```
@@ -78,10 +94,12 @@ NaniScriptLinks/
     │   ├── LinkIndex.cs               ← карта (Current — static, память)
     │   ├── LinkAnalysis.cs            ← сироты, неиспользуемые метки, ненужные исключения (кэш по карте и ревизии исключений)
     │   └── ScriptLinksSettings.cs     ← исключения (ScriptableSingleton в ProjectSettings)
-    └── Sources/
-        ├── LinkIndexBuilder.cs        ← сборка и Rebuild: реестр → сценарии → квесты → настройки → разрешение связей
-        ├── ScriptSource.cs            ← реестр и разбор скомпилированных сценариев
-        └── QuestSource.cs             ← обход пресетов квестов (USING_VORTEX_QUESTS)
+    ├── Sources/
+    │   ├── LinkIndexBuilder.cs        ← сборка и Rebuild: реестр → сценарии → квесты → настройки → разрешение связей
+    │   ├── ScriptSource.cs            ← реестр и разбор скомпилированных сценариев
+    │   └── QuestSource.cs             ← обход пресетов квестов (USING_VORTEX_QUESTS)
+    └── DataTests/
+        └── ScriptLinksCheck.cs        ← проверка Data Tests: сборка карты → находки отчёта
 ```
 
 Зависимости однонаправленные: окно → сборщик и источники → модель. Модель не знает ни сборщика, ни источников. Окно только показывает карту; сборку запускает сборщик, исключения меняют только методы настроек. Место связи или находки (`LinkLocation`) полиморфно: `Describe` (подпись), `Open` (переход: сценарий — на строке, остальное — выделить), `Find` (выделить файл в инспекторе).

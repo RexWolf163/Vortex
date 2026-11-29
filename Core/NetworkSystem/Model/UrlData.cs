@@ -30,5 +30,9 @@ namespace Vortex.Core.NetworkSystem.Model
         /// <summary>Добавить параметр в конец списка.</summary>
         internal void AddParameter(string name, object value) =>
             _parameters.Add(new KeyValuePair<string, object>(name, value));
+
+        /// <summary>Заменить значение параметра на его месте в списке; имя сохраняется.</summary>
+        internal void SetParameter(int index, object value) =>
+            _parameters[index] = new KeyValuePair<string, object>(_parameters[index].Key, value);
     }
 }

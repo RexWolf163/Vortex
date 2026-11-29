@@ -25,6 +25,7 @@ Out of scope:
 - Naninovel — `Engine`, `ICustomVariableManager`, `CustomVariablesConfiguration`
 - Unity Editor — `AssetDatabase`, `SerializedObject`, `ScriptableSingleton`
 - Vortex quests — only via the preset type name (`t:QuestPreset`) and its serialized field names; no reference to the quests assembly
+- [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) — only the "Nani Variables" check (`Editor/DataTests`)
 
 ## Usage
 
@@ -64,6 +65,23 @@ An object may implement both contracts — they are processed independently.
 
 Project settings: `ProjectSettings/CustomVariablesDashboard.asset` (version-controlled, shared by the team). An entry is a variable name (case-sensitive), loss kinds and a reason. An exclusion hides the variable only from the sections of the listed kinds; in the "Links" list and the card it is always visible. Added with the "Exclude" button in a loss section (extends the kinds of an existing entry for that name) or in the "Exclusions" section. Case twins cannot be excluded.
 
+### Data Tests check
+
+`Tools/Vortex/Tests/Nani Variables` — the analysis of the "Losses" and "Problems" tabs as a [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) check: shared report, export, confirmed deviations, summary in `Project Settings → Vortex/Data Tests`. A run rebuilds the window map (`VariableIndexBuilder.Rebuild`) and moves its analysis into the report; the window exclusions keep working.
+
+| Category | Severity | Source |
+|---|---|---|
+| OK | ok | A variable without visible losses |
+| Declared but unused | warning | `LossAnalysis` with exclusions |
+| Used but undeclared | error | same |
+| Never written | warning | same |
+| Never read | warning | same |
+| Case twin | error | `LossAnalysis.GetCaseTwins` |
+| Exclusion without a variable | warning | `LossAnalysis.GetStaleExclusions` |
+| Build problem | warning | `VariableIndex.Problems` |
+
+The finding location is the declaration in the variables config, or without a declaration — the first usage (a script at a line or a quest preset). The details list up to three usage places.
+
 ## Architecture
 
 ```
@@ -76,10 +94,12 @@ CustomVariablesDashboard/
     │   ├── VariableIndex.cs           ← VariableEntry, VariableIndex (Current — static, memory)
     │   ├── LossAnalysis.cs            ← loss kinds, twins, exclusions without a variable
     │   └── DashboardSettings.cs       ← exclusions (ScriptableSingleton in ProjectSettings)
-    └── Sources/
-        ├── VariableIndexBuilder.cs    ← build and Rebuild: config → .nani → quests → variables
-        ├── NaniScriptSource.cs        ← .nani parsing
-        └── QuestSource.cs             ← quest preset traversal (USING_VORTEX_QUESTS)
+    ├── Sources/
+    │   ├── VariableIndexBuilder.cs    ← build and Rebuild: config → .nani → quests → variables
+    │   ├── NaniScriptSource.cs        ← .nani parsing
+    │   └── QuestSource.cs             ← quest preset traversal (USING_VORTEX_QUESTS)
+    └── DataTests/
+        └── VariablesCheck.cs          ← Data Tests check: map build → report findings
 ```
 
 Dependencies are one-directional: window → builder and sources → model. The model knows neither the builder nor the sources. A link location (`LinkLocation`) is polymorphic: `Describe`, `Open` (navigate), `Find` (select the asset in the Inspector).

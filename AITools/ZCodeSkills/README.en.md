@@ -8,7 +8,7 @@ Three skills for code evaluation and TZ (technical specification) design in Vort
 
 | Skill | Purpose | Triggers |
 |-------|---------|----------|
-| [code-quality](code-quality/SKILL.md) | Evaluation of the **form** of Unity code using canonical formulas with an architectural multiplier. Branches by size: detailed (≤3000 LOC), by subgroups (3000–12000), partial, subjective review (>12000) | "evaluate code quality", "run the evaluation criteria", "evaluate the package architecture" |
+| [code-quality](code-quality/SKILL.md) | Evaluation of the **form** of Unity code using canonical formulas with an architectural multiplier. Branches by size: detailed (≤3000 LOC), by subgroups (3000–10000), partial, subjective review (>10000) | "evaluate code quality", "run the evaluation criteria", "evaluate the package architecture" |
 | [applied-quality](applied-quality/SKILL.md) | Evaluation of code **behavior** using the "Scenario robustness" canon: input→output threads, re-entry, tangling, recursion. Branches: mono (≤2000 LOC), sharding with graph reconstruction (2000–10000), partial | "evaluate package correctness", "check for logic / adequacy", "what breaks at runtime" |
 | [tz-design](tz-design/SKILL.md) | Writing a TZ for a feature or subsystem and self-audit of a finished TZ. For systems with external input or a guarding role — a threat model and a hardening boundary (TZ section 6a) | "make a TZ", "format as a TZ", "analyze the TZ", "check the TZ for completeness" |
 
