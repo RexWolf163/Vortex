@@ -1,6 +1,6 @@
 {
   "name": "ru.tottenhurt.vortex",
-  "version": "1.1.261115",
+  "version": "1.1.261130",
   "displayName": "Vortex Framework",
   "description": "Strict architectural framework for Unity (C#): modular systems, data/logic separation, data bus instead of DI, custom serializer, batched async initialization. Requires Odin Inspector and UniTask (not installed automatically).",
   "unity": "6000.3",
