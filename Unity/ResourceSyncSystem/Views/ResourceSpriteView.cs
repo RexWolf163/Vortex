@@ -25,6 +25,10 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
     /// Запись не декодировалась — спрайт по умолчанию и предупреждение в лог. То же значение повторно не
     /// декодируется. Неудача запуска ничего не меняет. При выключенном пакете — спрайт по умолчанию.
     /// </para>
+    /// <para>
+    /// Исключение при показе — ошибка в лог и прерывание этого обновления: показ и владение прежние, подписка
+    /// на итоги остаётся.
+    /// </para>
     /// </remarks>
     [RequireComponent(typeof(UIComponent))]
     public sealed class ResourceSpriteView : MonoBehaviour
@@ -57,10 +61,11 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
 
         private void OnDestroy() => ReleaseOwn();
 
+        // Подписка — до первого показа: сбой показа не должен оставить вьюшку без обновлений
         private void OnCacheReady()
         {
-            Show(ResourceSync.TryGet(key, out var value) ? value : null);
             ResourceSync.OnResult += HandleResult;
+            Show(ResourceSync.TryGet(key, out var value) ? value : null);
         }
 
         private void HandleResult(ResourceResult result)
@@ -69,7 +74,23 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
                 Show(result.Value);
         }
 
+        // Одно обновление показа. Исключение — ошибка в лог и прерывание обновления: показ и состояние прежние,
+        // подписка цела
         private void Show(string value)
+        {
+            try
+            {
+                ShowValue(value);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[ResourceSync] «{key}»: обновление спрайта прервано исключением — {exception}",
+                    this);
+            }
+        }
+
+        // Состояние (_texture, _sprite, _shownValue) меняется только после удачного Apply
+        private void ShowValue(string value)
         {
             if (value == null)
             {
@@ -83,29 +104,37 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
                 return;
             }
 
-            _shownValue = value;
             if (!TryDecode(value, out var texture, out var sprite))
             {
                 Debug.LogWarning($"[ResourceSync] «{key}»: запись ({value.Length} символов) не декодировалась — " +
                                  "спрайт по умолчанию.", this);
                 Apply(defaultSprite);
                 ReleaseOwn();
+                _shownValue = value;
                 return;
             }
 
-            var oldTexture = _texture;
-            var oldSprite = _sprite;
+            try
+            {
+                Apply(sprite);
+            }
+            catch
+            {
+                Release(texture, sprite);
+                throw;
+            }
+
+            Release(_texture, _sprite);
             _texture = texture;
             _sprite = sprite;
-            Apply(sprite);
-            Release(oldTexture, oldSprite);
+            _shownValue = value;
         }
 
         private void ShowDefault()
         {
-            _shownValue = null;
             Apply(defaultSprite);
             ReleaseOwn();
+            _shownValue = null;
         }
 
         private void Apply(Sprite sprite)
@@ -147,10 +176,20 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
                 return false;
             }
 
-            candidate.wrapMode = TextureWrapMode.Clamp;
+            // Исключение после загрузки — не «не декодировалось», а сбой: текстуру освободить и пробросить
+            try
+            {
+                candidate.wrapMode = TextureWrapMode.Clamp;
+                sprite = Sprite.Create(candidate, new Rect(0, 0, candidate.width, candidate.height),
+                    new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            }
+            catch
+            {
+                Object.Destroy(candidate);
+                throw;
+            }
+
             texture = candidate;
-            sprite = Sprite.Create(candidate, new Rect(0, 0, candidate.width, candidate.height),
-                new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
             return true;
         }
 
