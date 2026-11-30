@@ -5,7 +5,7 @@
 **Platform:** .NET Standard 2.1+
 **Status:** experimental
 
-> The package was built from a spec, checked by code reviews and compiled in the Unity editor. Drivers — UnityWebRequest and the mock (the `Unity/NetworkSystem` README). End-to-end request runs in Play Mode and requests to a real server have not been done. The public surface may change.
+> The package was built from a spec and checked by code reviews. Drivers — UnityWebRequest and the mock (the `Unity/NetworkSystem` README). End-to-end request runs in Play Mode and requests to a real server have not been done. The public surface may change.
 
 ---
 

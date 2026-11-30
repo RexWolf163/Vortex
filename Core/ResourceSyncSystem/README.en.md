@@ -5,7 +5,7 @@
 **Platform:** .NET Standard 2.1+
 **Status:** experimental
 
-> The package was built from a spec and checked by code reviews. It has not yet been compiled in the Unity editor, run through the acceptance scenarios, or tested against a real server. The public surface may change.
+> The package was built from a spec and checked by code reviews. It has not yet been run through the acceptance scenarios or tested against a real server. The public surface may change.
 
 ---
 

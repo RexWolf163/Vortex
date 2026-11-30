@@ -4,7 +4,7 @@
 **Assembly:** `ru.vortex.unity.networksystem`
 **Status:** experimental
 
-> Built from a spec and compiled in the editor. Requests to a real server and platform builds, including WebGL, have not been tested. The WebGL capabilities in the table below are assumptions verified by acceptance.
+> Built from a spec. Requests to a real server and platform builds, including WebGL, have not been tested. The WebGL capabilities in the table below are assumptions verified by acceptance.
 
 ---
 

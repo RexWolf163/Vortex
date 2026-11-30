@@ -4,7 +4,7 @@
 **Assembly:** `ru.vortex.unity.networksystem`
 **Status:** experimental
 
-> The package was built from a spec and compiled in the editor. The asset's inspector view, dropdowns and tooltips have not been checked. Drivers: UnityWebRequest is in this assembly (`Drivers/Uwr`, see its README); the mock is a separate assembly (`Drivers/Mock`, see its README).
+> The package was built from a spec. The asset's inspector view, dropdowns and tooltips have not been checked. Drivers: UnityWebRequest is in this assembly (`Drivers/Uwr`, see its README); the mock is a separate assembly (`Drivers/Mock`, see its README).
 
 ---
 

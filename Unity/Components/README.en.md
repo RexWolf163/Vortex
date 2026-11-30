@@ -189,7 +189,7 @@ Async scene unloading by name.
 
 ## UiComponentDashboard (experimental)
 
-> **Experimental:** the panel is built and compiles; acceptance in Unity against the spec scenarios has not been completed yet.
+> **Experimental:** the panel is built; acceptance in Unity against the spec scenarios has not been completed yet.
 
 A component on the root of a complex UI element. It collects child `UIComponent`s into an index and shows them on its inspector panel as collapsible groups named after the layer. Each group lists the `Misc/Controls` control scripts of that layer with their current settings: an edit on the panel is written straight into the script, and an external edit of the script shows up on the panel right away. The goal is to configure the element during layout without crawling the tree. At runtime the component does nothing.
 

@@ -4,7 +4,7 @@
 **Assembly:** `ru.vortex.unity.networksystem.mock`
 **Status:** experimental
 
-> Built from a spec and compiled in the editor. The settings asset is created automatically and passes the driver's validation. An end-to-end run of requests in Play Mode and the acceptance scenarios have not been done.
+> Built from a spec. The settings asset is created automatically and passes the driver's validation. An end-to-end run of requests in Play Mode and the acceptance scenarios have not been done.
 
 ---
 
