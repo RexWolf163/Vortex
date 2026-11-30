@@ -224,8 +224,11 @@ namespace Vortex.Unity.NetworkSystem.Config
         }
 
 #if UNITY_EDITOR
-        /// <summary>Общий список имён хостов — источник выпадающего списка <see cref="Attributes.HostFieldAttribute"/>.</summary>
-        internal IReadOnlyList<string> HostNames => hostNames;
+        /// <summary>
+        /// Общий список имён хостов — источник выпадающего списка <see cref="Attributes.HostFieldAttribute"/>
+        /// и ответа самопроверки драйвера. Только редактор.
+        /// </summary>
+        public IReadOnlyList<string> HostNames => hostNames;
 
         // Источник выпадающего списка активного окружения: ключи окружений этого ассета, пустые пропускаются.
         // Существует только в редакторе: в билде инспектора нет.
@@ -238,9 +241,13 @@ namespace Vortex.Unity.NetworkSystem.Config
 
         private bool HasEnvironmentErrors() => EnvironmentErrors() != null;
 
-        // Ошибки общего списка хостов и окружений для InfoBox; null — ошибок нет. Ядро проверяет то же при
-        // подключении драйвера (fast-fail) — здесь ошибка видна сразу при правке.
-        private string EnvironmentErrors()
+        /// <summary>
+        /// Ошибки общего списка хостов и окружений (текст InfoBox), по одной на строку; <c>null</c> — ошибок нет.
+        /// Ядро проверяет часть этого при подключении драйвера (fast-fail) — здесь ошибка видна сразу при правке.
+        /// Покрытие http-адресов разрешёнными масками ядро проверяет только при отправке, поэтому эту часть
+        /// берёт самопроверка драйвера. Только редактор.
+        /// </summary>
+        public string EnvironmentErrors()
         {
             var errors = new List<string>();
             var names = new HashSet<string>(StringComparer.Ordinal);
@@ -257,9 +264,9 @@ namespace Vortex.Unity.NetworkSystem.Config
             if (environments.Length == 0)
                 errors.Add("Нет ни одного окружения.");
 
-            // Невалидные маски сюда не берутся: их совпадение не определено (маска бросает fast-fail),
-            // а саму невалидность отклоняет проверка ядра при подключении драйвера.
-            var allowedHttp = allowedHttpHosts.Where(mask => mask != null && mask.Validate().IsValid).ToArray();
+            // Пустые слоты пропускаются; валидность масок проверяет сама сверка хостов — без кэша маски,
+            // а невалидность отклоняет проверка ядра при подключении драйвера.
+            var allowedHttp = allowedHttpHosts.Where(mask => mask != null).ToArray();
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < environments.Length; i++)

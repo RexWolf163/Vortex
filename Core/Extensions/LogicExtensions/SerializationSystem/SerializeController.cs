@@ -160,6 +160,19 @@ namespace Vortex.Core.Extensions.LogicExtensions.SerializationSystem
         private static string JsonDecode(string s) => s.Replace("\\\"", "\"").Replace("\\\\", "\\");
 
         /// <summary>
+        /// Экранирована ли кавычка в позиции <paramref name="index"/>: перед ней нечётное число обратных косых черт.
+        /// <see cref="JsonEncode"/> удваивает каждую черту, поэтому перед кавычкой внутри строки их всегда нечётно,
+        /// а перед закрывающей — чётно (строка, оканчивающаяся на <c>\</c>, даёт <c>\\"</c>).
+        /// </summary>
+        private static bool IsEscapedQuote(string text, int index)
+        {
+            var count = 0;
+            for (var i = index - 1; i >= 0 && text[i] == '\\'; i--)
+                count++;
+            return count % 2 == 1;
+        }
+
+        /// <summary>
         /// Разделитель текста по блокам.
         /// Считает закрывающие и открывающие скобки, а так же кавычки
         /// </summary>
@@ -177,7 +190,7 @@ namespace Vortex.Core.Extensions.LogicExtensions.SerializationSystem
                     case false when data[i] == '"':
                         inQuotes = true;
                         continue;
-                    case true when data[i] == '"' && data[i - 1] != '\\':
+                    case true when data[i] == '"' && !IsEscapedQuote(data, i):
                         inQuotes = false;
                         continue;
                     case true:
@@ -242,7 +255,7 @@ namespace Vortex.Core.Extensions.LogicExtensions.SerializationSystem
                     break;
                 }
 
-                if (c != '"' || text[i - 1] == '\\')
+                if (c != '"' || IsEscapedQuote(text, i))
                     continue;
                 if (end == l)
                     end = i;

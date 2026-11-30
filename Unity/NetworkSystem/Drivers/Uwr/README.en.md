@@ -47,9 +47,9 @@ Out of scope:
 
 ### `UwrNetworkSettings` asset
 
-The common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../README.en.md)) plus the transport fields below.
+The common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` README) plus the transport fields below.
 
-**Hosts.** The production asset defines the host names the game uses: the shared "Host Names" list is the source of truth for requests and for the host dropdown in handlers (`QueryTarget`, `[HostField]`); the mock asset repeats this list. Fill order: names in "Host Names" → environments with keys (e.g. `dev`, `prod`) → "Синхронизировать" (Sync) — every environment gets rows for all names with empty addresses → addresses → the active environment. An example is in the "Asset setup example" section of the `Unity/NetworkSystem` README. The addresses here are real: the driver sends the request to the host address of the active environment; an http address works only if it is allowed in "Защита (Protection) → addresses allowed over http".
+**Hosts.** The production asset defines the host names the game uses; the mock asset repeats this list. How to fill hosts and environments and what the InfoBox checks — the `Unity/NetworkSystem` README, "Settings asset" section. The addresses here are real: the request goes to the host address of the active environment, http — only for addresses from "Защита (Protection) → addresses allowed over http".
 
 Transport fields:
 
@@ -97,6 +97,8 @@ Registration has two entry points: `[RuntimeInitializeOnLoadMethod]` at applicat
 
 Initialization: asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate the redirect limit → run folder (first initialization only) → in Play Mode delete foreign folders → ready signal to the core. Re-initializing the same instance re-reads the asset. It does not touch the run folder or running attempts.
 
+The self-check (`SelfCheckConfiguration`) is the second wave after the core check (the `Core/NetworkSystem` README, "Configuration self-check"), without side effects: the asset is not created, the run folder is not touched. It checks: exactly one asset in `Resources`, the redirect limit, whether this is the asset the driver was initialized with (otherwise a "reinitialization required" error), in the editor — the asset's InfoBox errors (host composition, http address coverage). Result: `null` on an error (the text is in the log); in the editor — the shared host name list, outside the editor — an empty list.
+
 ### Run folder
 
 `temporaryCachePath/VortexNetwork/<run id>/`. The directory appears on disk with the first temporary file. Files get unique names, so the editor, a build and a project clone on one machine do not interfere. On application exit (`App.OnExit`) the folder is deleted as far as possible. On initialization in Play Mode, foreign subfolders not written to for more than 24 hours are deleted. Busy files are skipped, and an inaccessible folder does not stop the cleanup of the others.
@@ -136,7 +138,6 @@ The driver never logs addresses, headers or bodies: the core does that, masking 
 - `User-Agent` is taken from `Application.productName` as is, including spaces and non-ASCII characters. The request's header wins: if the request sets its own `User-Agent`, the driver does not set one.
 - The asset is loaded with `Resources.LoadAll<UwrNetworkSettings>("")`, which loads every asset in every `Resources` folder.
 - The limit is checked only when the core polls: while the main loop is stalled (for example, a minimized application), the overrun is bounded by the pause, not by a frame.
-- Editing the asset in Play Mode is not supported.
 
 ---
 
@@ -145,6 +146,5 @@ The driver never logs addresses, headers or bodies: the core does that, masking 
 - **No asset in Play Mode or in a build.** Fast-fail on initialization.
 - **More than one asset in `Resources`.** Fast-fail with the list of names.
 - **A negative redirect limit.** Fast-fail on initialization: in Unity a negative value means "unlimited".
-- **A fresh asset without environments.** A core settings validation error when the driver connects in the editor. Visible in the console and in the DriverConfig info box.
 - **Another instance deleted the run folder.** The directory is recreated before the next temporary file. Races between instances over the temporary folder are outside the threat model.
 - **Exit while the core releases attempts later.** The folder is deleted as far as possible; a leftover empty directory is picked up by the next run's cleanup.

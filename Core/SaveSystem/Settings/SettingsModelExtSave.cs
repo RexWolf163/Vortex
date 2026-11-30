@@ -8,6 +8,13 @@ namespace Vortex.Core.SettingsSystem.Model
         /// <summary>Сколько резервных копий глобального хранилища держать. 0 — копий нет.</summary>
         public int GlobalSaveBackups { get; private set; }
 
+        /// <summary>
+        /// Источник отката модуля, данные которого не записываются в контейнер глобального хранилища:
+        /// <c>false</c> — файл хранилища с резервом сбойных модулей на время сбоев (по умолчанию), <c>true</c> —
+        /// последние пригодные данные модуля в памяти (новее файла, если прошлая запись сорвалась на драйвере).
+        /// </summary>
+        public bool GlobalSaveRollbackFromMemory { get; private set; }
+
         /// <summary>Папка файла глобального хранилища относительно корня данных приложения (файловый драйвер).</summary>
         public string GlobalSaveFolder { get; private set; }
 

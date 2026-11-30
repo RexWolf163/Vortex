@@ -11,6 +11,7 @@
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
+| `ru.vortex.unity.datatests.network` | Network Hosts | — |
 
 ---
 
@@ -31,6 +32,7 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Broken References | `Broken References` | this, `Checks/Assets` | Reference to an object missing in its file (Missing); overrides without a target |
 | Database GUIDs | `Database GUIDs` | this, `Checks/Database` | Empty and duplicate database preset GUIDs |
 | Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
+| Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; `QueryTarget` fields with an unknown or empty host |
 | Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents, UI keys, font glyphs |
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language or a clip |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
@@ -52,6 +54,7 @@ Out of scope:
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Addressables checks assembly only |
 | `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset` |
 | `Vortex.Unity.AudioSystem` | Sound Samples only: `SoundSamplePreset` type |
+| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` type |
 
 The framework does not depend on Addressables: without `ENABLE_ADDRESSABLES` the Addressables checks assembly is not compiled, everything else works.
 
@@ -210,8 +213,13 @@ DataTestsSystem/
     │   └── AssetReferenceOccurrence.cs
     ├── Database/                  ← assembly ru.vortex.unity.datatests.database
     │   └── GuidPresetsCheck.cs
-    └── Audio/                     ← assembly ru.vortex.unity.datatests.audio
-        └── SoundSamplesCheck.cs
+    ├── Audio/                     ← assembly ru.vortex.unity.datatests.audio
+    │   └── SoundSamplesCheck.cs
+    └── Network/                   ← assembly ru.vortex.unity.datatests.network
+        ├── NetworkHostsCheck.cs
+        ├── QueryTargetScanner.cs  ← QueryTarget parsing: fields, SerializeReference, overrides
+        ├── QueryTargetPaths.cs    ← QueryTarget field paths in a type (reflection by serialization rules)
+        └── QueryTargetOccurrence.cs
 ```
 
 Dependencies are one-way: window and settings page → controller → checks → models. The window only displays: runs, fixes and log changes go through the controller. Models are immutable, a report validates itself in the constructor (unique categories, findings refer to declared categories).
@@ -304,6 +312,29 @@ All asset implementations of `IRecordPreset` (except excluded folders), not only
 
 Clip addressability is checked by "Addressables".
 
+### Network Hosts (`NetworkHostsCheck`)
+
+First — the self-check of the active network driver's connection configuration (`Network.SelfCheckConfiguration`, the `Core/NetworkSystem` README): the core check, then the driver's. The error text is taken from the log: during the call the check listens to `Application.logMessageReceived`. Settings with an error give one finding, `QueryTarget` fields are not checked: there is nothing to compare the hosts with.
+
+Then — every `QueryTarget` field in `.prefab`, `.asset`, `.unity` via YAML, without loading objects:
+
+| Form | How it is found |
+|---|---|
+| A field in a component or ScriptableObject, including arrays, lists and nested classes | `QueryTarget` field paths — by reflection over the script type, following Unity serialization rules |
+| Inside `[SerializeReference]` | The type — from `references.RefIds[i].type`; the path is resolved up to the field holding the `rid` |
+| A `…host` override in a prefab instance | The field type — from the source prefab object (`SerializedObject`); if it cannot be determined (an element added in the instance) — by the path matching a `QueryTarget` field of any project type, with a note |
+
+Unity writes an empty host without a value, so a target is detected by its `method` field.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The settings self-check passed (one finding with the host list); the field's host is in the shared host list |
+| Connection settings errors | error | The self-check returned an error or no driver is connected; the details hold the errors from the log |
+| Unknown host | error | The host is not in the shared list — the request fails on launch |
+| Empty host | warning | No host selected |
+
+The settings finding is attached to the driver selection asset (`DriverConfig`): the check does not know which settings asset the driver uses — its name is in the error text. Fields serialized by Odin and auto-property fields with `[field: SerializeField]` are not seen.
+
 ---
 
 ## Contract
@@ -346,6 +377,8 @@ Clip addressability is checked by "Addressables".
 | "Fix": the file has a confirmed deviation of the category | The file is skipped entirely, the reason is in the console summary |
 | "Fix": the file is open with unsaved changes | The file is skipped, the reason is in the summary |
 | Play Mode | The "Fix" button is disabled |
+| Network Hosts: no network driver connected or the settings have an error | One "Connection settings errors" finding, `QueryTarget` fields are not checked |
+| Network Hosts: the settings asset was fixed after a failed driver initialization | Error "reinitialization required": the driver rereads the asset only on initialization (script recompilation) |
 
 ---
 

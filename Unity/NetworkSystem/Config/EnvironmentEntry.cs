@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Core.MaskSystem;
 using Vortex.Core.NetworkSystem.Model;
+using Vortex.Unity.MaskSystem;
 
 namespace Vortex.Unity.NetworkSystem.Config
 {
@@ -68,10 +68,16 @@ namespace Vortex.Unity.NetworkSystem.Config
         }
 
         /// <summary>
-        /// Ошибки http-адресов: адрес хоста со схемой http, который не покрывает ни одна маска из списка
-        /// разрешённых http-хостов. Запросы к такому хосту ядро отклонит при запуске. Адрес сверяется в том же
-        /// нормализованном виде, что и в ядре (<c>UrlBuildController.Resolve</c>): схема, хост строчными, порт не
-        /// по умолчанию, путь без параметров. Неразобранные адреса пропускаются — их отклонит проверка ядра.
+        /// Ошибки http-адресов: хост со схемой http, к которому ни одна маска из списка разрешённых http-хостов
+        /// не пропустит ни одного запроса. Ошибка выдаётся, только когда это доказано:
+        /// <list type="bullet">
+        /// <item><see cref="UrlMask"/> сверяется по схеме, хосту и порту адреса хоста. Путь не сверяется: путь
+        /// задаёт запрос, и маска с путём (например, префикс <c>/test</c>) пропускает часть запросов к хосту —
+        /// какие именно, решается при запуске запроса;</item>
+        /// <item>маска другого вида (регулярное выражение, сравнение строк) по частям адреса не разбирается и
+        /// считается возможно покрывающей.</item>
+        /// </list>
+        /// Неразобранные адреса пропускаются — их отклонит проверка ядра.
         /// </summary>
         /// <param name="allowedHttpHosts">Валидные маски разрешённых http-хостов.</param>
         /// <param name="label">Подпись окружения в сообщениях.</param>
@@ -84,12 +90,35 @@ namespace Vortex.Unity.NetworkSystem.Config
                                                        || uri.Scheme != Uri.UriSchemeHttp)
                     continue;
 
-                var port = uri.IsDefaultPort ? string.Empty : ":" + uri.Port.ToString(CultureInfo.InvariantCulture);
-                var maskInput = uri.Scheme + "://" + uri.Host.ToLowerInvariant() + port + uri.AbsolutePath;
-                if (!allowedHttpHosts.Any(mask => mask.IsMatch(maskInput)))
+                if (!allowedHttpHosts.Any(mask => MayCover(mask, uri)))
                     errors.Add($"{label}: http-адрес хоста «{host.Name}» ({host.Address}) не покрыт ни одной " +
-                               "записью «Защита → разрешённые http-хосты» — запросы к нему упадут при запуске.");
+                               "записью «Защита → разрешённые http-хосты» по схеме, хосту и порту — " +
+                               "запросы к нему упадут при запуске.");
             }
+        }
+
+        // Может ли маска пропустить хоть один запрос к хосту: у маски адреса — совпадение схемы, хоста и порта
+        // (путь задаёт запрос); маску другого вида по частям адреса не разобрать — считается возможно покрывающей.
+        // Настройка маски адреса проверяется здесь заново, а не через Validate(): маска запоминает результат
+        // проверки до OnValueChanged инспектора, и после Undo он может быть устаревшим. Невалидная маска не
+        // покрывает — её отклонит проверка ядра при подключении драйвера.
+        private static bool MayCover(Mask mask, Uri hostUri)
+        {
+            if (mask is not UrlMask url)
+                return true;
+
+            var validation = UrlController.FirstInvalid(
+                UrlController.ValidateScheme(url.SchemeMode, url.Schemes),
+                UrlController.ValidateHost(url.HostMode, url.Host),
+                UrlController.ValidatePort(url.PortMode, url.Port),
+                UrlController.ValidatePath(url.PathMode, url.Path));
+            if (!validation.IsValid)
+                return false;
+
+            return UrlController.IsSchemeMatch(hostUri, url.SchemeMode, url.Schemes)
+                   && UrlController.IsHostMatch(hostUri, url.HostMode,
+                       url.HostMode == HostCheckMode.Any ? null : UrlController.ToIdnHost(url.Host))
+                   && UrlController.IsPortMatch(hostUri, url.PortMode, url.Port);
         }
 
         /// <summary>

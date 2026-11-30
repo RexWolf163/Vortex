@@ -125,6 +125,37 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Uwr
         public INetworkSettings GetSettings() => _settings;
 
         /// <inheritdoc/>
+        /// <remarks>
+        /// Ровно один ассет в папках Resources (без создания), лимит редиректов, тот же ассет, с которым драйвер
+        /// инициализирован; в редакторе — ещё ошибки InfoBox ассета (состав хостов, покрытие http-адресов).
+        /// </remarks>
+        public IReadOnlyList<string> SelfCheckConfiguration()
+        {
+            try
+            {
+                var settings = LoadSettings();
+                if (settings.RedirectLimit < 0)
+                    throw Fail($"лимит редиректов {settings.RedirectLimit} в «{settings.name}» недопустим — нужно не меньше 0.");
+                if (!ReferenceEquals(settings, _settings))
+                    throw Fail($"драйвер инициализирован не с ассетом «{settings.name}» — нужна переинициализация " +
+                               "(перекомпиляция скриптов).");
+#if UNITY_EDITOR
+                var errors = settings.EnvironmentErrors();
+                if (errors != null)
+                    throw Fail($"ошибки ассета «{settings.name}»:\n{errors}");
+                return settings.HostNames;
+#else
+                return Array.Empty<string>();
+#endif
+            }
+            catch (InvalidOperationException)
+            {
+                // Ошибка уже в логе (Fail, LoadSettings): контракт самопроверки — null
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
         public INetworkAttempt CreateAttempt(PreparedAttempt attempt) =>
             new UwrAttempt(attempt, _folder, IsBrowserTransport ? (int?)null : _settings.RedirectLimit, _userAgent);
 

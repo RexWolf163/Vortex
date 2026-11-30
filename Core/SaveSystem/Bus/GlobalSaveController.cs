@@ -161,6 +161,10 @@ namespace Vortex.Core.SaveSystem.Bus
             _copyDone = false;
             Pending.Clear();
             Stored.Clear();
+            LastValid.Clear();
+            Reserve.Clear();
+            RolledBack.Clear();
+            _lastWriteFailed = false;
 
             BuildIndex();
 
@@ -186,9 +190,13 @@ namespace Vortex.Core.SaveSystem.Bus
                 return UniTask.CompletedTask;
             }
 
-            // Испорченный основной контейнер заменяется поднятой копией сразу, не дожидаясь фиксаций
+            // Испорченный основной контейнер заменяется поднятой копией сразу, не дожидаясь фиксаций.
+            // Откат модуля здесь не уведомляется: до OnInit потребители данных ещё не читали
             if (restored)
+            {
                 WriteMain();
+                RolledBack.Clear();
+            }
 
             App.OnStateChanged -= OnAppStateChanged;
             App.OnStateChanged += OnAppStateChanged;
@@ -260,7 +268,11 @@ namespace Vortex.Core.SaveSystem.Bus
                 if (ByKey.TryGetValue(pair.Key, out var module))
                 {
                     if (TryUpload(module, pair.Value))
+                    {
                         Stored.Add(module.GetType());
+                        if (RollbackFromMemory)
+                            LastValid[pair.Key] = pair.Value;
+                    }
                     else
                         ReportError($"Данные модуля «{pair.Key}» ({module.GetType().Name}) нечитаемы — " +
                                     "модуль со значениями по умолчанию, при следующей записи данные будут заменены.");
@@ -344,12 +356,17 @@ namespace Vortex.Core.SaveSystem.Bus
 
         private static void Flush()
         {
-            if (Pending.Count == 0 || !IsInit)
+            // Фиксация из сеттера модуля при откате (сборка контейнера идёт): запись не запускается повторно,
+            // откатанные данные и так попадают в текущий контейнер
+            if (Pending.Count == 0 || !IsInit || _isEncoding)
                 return;
 
             var changed = new List<Type>(Pending);
             Pending.Clear();
             WriteMain();
+            foreach (var type in TakeRolledBack())
+                if (!changed.Contains(type))
+                    changed.Add(type);
             OnChanged?.Invoke(changed);
         }
 

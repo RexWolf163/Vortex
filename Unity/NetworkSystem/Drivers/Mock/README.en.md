@@ -49,9 +49,9 @@ Out of scope:
 
 ### `MockNetworkSettings` asset
 
-Inherits the common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../README.en.md)) and adds the fields below.
+Inherits the common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` README) and adds the fields below.
 
-**Hosts.** The mock's shared host list must repeat the list of the production asset (`UwrNetworkSettings`): a request names its host, and a name missing from the mock asset is a fast-fail "unknown host name" while the mock is on. The host dropdown in handlers (`QueryTarget`, `[HostField]`) shows names from all network settings assets at once, so it does not highlight a mismatch between the mock and the production asset. Order: copy the names into the mock's "Host Names" → "Синхронизировать" (Sync) → set the addresses. Mock addresses never reach the network — they are only the string the rule masks are matched against, so any valid https address works, e.g. `https://mock.local` for every host; different addresses are needed only if rules must tell hosts apart.
+**Hosts.** The mock's shared host list repeats the list of the production asset (`UwrNetworkSettings`): a name missing from the mock asset is a fast-fail "unknown host name" while the mock is on. The host dropdown in handlers shows names from all settings assets at once and does not highlight such a mismatch. Filling — as in the `Unity/NetworkSystem` README. Mock addresses never reach the network, rule masks are only matched against them: `https://mock.local` for every host works, different addresses — if rules must tell hosts apart. The http ban applies under the mock too, so keeping mock addresses on https is simpler.
 
 Mock fields:
 
@@ -172,6 +172,17 @@ Fast-fail on initialization, at the first error. The message names the asset, ru
 - a "response" reaction has a code of 100…599 and non-empty header names.
 
 The code of other reaction kinds and the method under the "any" filter are not checked: those fields are hidden and have no effect.
+
+### Configuration self-check
+
+`SelfCheckConfiguration()` — the second wave of the self-check after the core check (the `Core/NetworkSystem` README, "Configuration self-check"). No side effects: the asset is not created, tweaks and the panel slot are not touched. Checked:
+
+- exactly one asset in the `Resources` folders;
+- the mock settings — as on initialization (above);
+- the found asset is the one the driver was initialized with; otherwise a "reinitialization required" error;
+- in the editor — the asset's InfoBox errors (host composition, http address coverage).
+
+Result: `null` on an error (the text is in the log); in the editor — the shared host name list, in a development build — an empty list. The capabilities and forbidden headers snapshot is not compared with the asset: after editing them a reinitialization is required.
 
 ---
 

@@ -11,6 +11,7 @@
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
+| `ru.vortex.unity.datatests.network` | Network Hosts | — |
 
 ---
 
@@ -31,6 +32,7 @@
 | Broken References | `Broken References` | этот, `Checks/Assets` | Ссылка на объект, которого нет в файле (Missing); переопределения без цели |
 | Database GUIDs | `Database GUIDs` | этот, `Checks/Database` | Пустые и повторяющиеся GUID пресетов базы |
 | Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
+| Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; поля `QueryTarget` с неизвестным или пустым хостом |
 | Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel, ключи UI, глифы шрифтов |
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка или клипа |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.ru.md) | Сироты, неиспользуемые метки, битые переходы сценариев |
@@ -52,6 +54,7 @@
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Только сборка проверок Addressables |
 | `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset` |
 | `Vortex.Unity.AudioSystem` | Только Sound Samples: тип `SoundSamplePreset` |
+| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, тип `QueryTarget` |
 
 Каркас от Addressables не зависит: без `ENABLE_ADDRESSABLES` сборка проверок Addressables не компилируется, остальное работает.
 
@@ -210,8 +213,13 @@ DataTestsSystem/
     │   └── AssetReferenceOccurrence.cs
     ├── Database/                  ← сборка ru.vortex.unity.datatests.database
     │   └── GuidPresetsCheck.cs
-    └── Audio/                     ← сборка ru.vortex.unity.datatests.audio
-        └── SoundSamplesCheck.cs
+    ├── Audio/                     ← сборка ru.vortex.unity.datatests.audio
+    │   └── SoundSamplesCheck.cs
+    └── Network/                   ← сборка ru.vortex.unity.datatests.network
+        ├── NetworkHostsCheck.cs
+        ├── QueryTargetScanner.cs  ← разбор полей QueryTarget: поля, SerializeReference, переопределения
+        ├── QueryTargetPaths.cs    ← пути полей QueryTarget в типе (рефлексия по правилам сериализации)
+        └── QueryTargetOccurrence.cs
 ```
 
 Зависимости однонаправленные: окно и страница настроек → контроллер → проверки → модели. Окно только показывает: запуск, исправление и изменение журнала идут через контроллер. Модели неизменяемы, отчёт проверяет себя в конструкторе (уникальность категорий, ссылки находок на объявленные категории).
@@ -304,6 +312,29 @@ DataTestsSystem/
 
 Адрессабельность клипов проверяет «Addressables».
 
+### Network Hosts (`NetworkHostsCheck`)
+
+Сначала — самопроверка конфигурации связи активного сетевого драйвера (`Network.SelfCheckConfiguration`, README `Core/NetworkSystem`): проверка ядра, затем драйвера. Текст ошибок проверка берёт из лога: на время вызова слушает `Application.logMessageReceived`. Настройки с ошибкой — одна находка, поля `QueryTarget` не проверяются: хосты не с чем сверить.
+
+Затем — каждое поле `QueryTarget` в `.prefab`, `.asset`, `.unity` по YAML, без загрузки объектов:
+
+| Форма | Как находится |
+|---|---|
+| Поле в компоненте или ScriptableObject, в т. ч. в массивах, списках и вложенных классах | Пути полей `QueryTarget` — рефлексией по типу скрипта, по правилам сериализации Unity |
+| Внутри `[SerializeReference]` | Тип — из `references.RefIds[i].type`; путь восстанавливается до поля, держащего `rid` |
+| Переопределение `…host` в экземпляре префаба | Тип поля — по объекту исходного префаба (`SerializedObject`); не определился (элемент, добавленный в экземпляре) — по совпадению пути с полем `QueryTarget` любого типа проекта, с пометкой |
+
+Пустой хост Unity пишет без значения, поэтому присутствие цели определяется по полю `method`.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Самопроверка настроек прошла (одна находка со списком хостов); хост поля есть в общем списке хостов |
+| Настройки связи с ошибками | ошибка | Самопроверка вернула ошибку или драйвер не подключён; в пояснении — ошибки из лога |
+| Неизвестный хост | ошибка | Хоста нет в общем списке — запрос упадёт при запуске |
+| Пустой хост | предупреждение | Хост не выбран |
+
+Находка по настройкам привязана к ассету выбора драйверов (`DriverConfig`): какой ассет настроек у драйвера, проверка не знает — его имя есть в тексте ошибки. Не видны поля, которые сериализует Odin, и поля автосвойств с `[field: SerializeField]`.
+
 ---
 
 ## Контракт
@@ -346,6 +377,8 @@ DataTestsSystem/
 | «Исправить»: в файле есть подтверждённое отклонение категории | Файл пропущен целиком, причина — в итоге в консоли |
 | «Исправить»: файл открыт с несохранёнными изменениями | Файл пропущен, причина — в итоге |
 | Play Mode | Кнопка «Исправить» неактивна |
+| Network Hosts: сетевой драйвер не подключён или настройки с ошибкой | Одна находка «Настройки связи с ошибками», поля `QueryTarget` не проверяются |
+| Network Hosts: ассет настроек исправлен после неудачной инициализации драйвера | Ошибка «нужна переинициализация»: драйвер перечитывает ассет только при инициализации (перекомпиляция скриптов) |
 
 ---
 

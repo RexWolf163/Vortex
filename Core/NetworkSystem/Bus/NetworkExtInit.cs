@@ -63,6 +63,46 @@ namespace Vortex.Core.NetworkSystem.Bus
             App.OnExit += OnAppExit;
         }
 
+        /// <summary>
+        /// Самопроверка конфигурации связи в две волны — для проверок данных. Первая волна: ядро проверяет
+        /// настройки, которые отдаёт драйвер, так же, как при подключении. Вторая — только если первая прошла:
+        /// драйвер дополняет своими проверками (<see cref="INetworkDriver.SelfCheckConfiguration"/>).
+        /// Если драйвер настроек не отдал (его инициализация не прошла), волна ядра пропускается, а волна
+        /// драйвера запускается ради причины в логе. Состояние сети не меняется; ошибки пишутся в лог.
+        /// </summary>
+        /// <returns><c>null</c> — драйвер не подключён или конфигурация с ошибкой; иначе ответ драйвера.</returns>
+        public static IReadOnlyList<string> SelfCheckConfiguration()
+        {
+            if (Driver == null)
+            {
+                Fail("Самопроверка: сетевой драйвер не подключён.");
+                return null;
+            }
+
+            var settings = Driver.GetSettings();
+            if (settings == null)
+            {
+                // Причину знает драйвер: его волна пишет её в лог. Нет и её — значит, драйвер не
+                // инициализирован с нынешней конфигурацией.
+                if (Driver.SelfCheckConfiguration() != null)
+                    Fail("Самопроверка: драйвер не отдал настройки связи — его инициализация не прошла; " +
+                         "после исправления нужна переинициализация (перекомпиляция скриптов).");
+                return null;
+            }
+
+            try
+            {
+                SettingsController.Validate(settings, Driver.ForbiddenHeaders);
+            }
+            catch (Exception)
+            {
+                // Проверка ядра уже записала ошибку в лог (fast-fail): здесь только итог самопроверки
+                return null;
+            }
+
+            return Driver.SelfCheckConfiguration();
+        }
+
         /// <summary>Начало перехода запроса или оповещения потребителя.</summary>
         private static void BeginTransition() => _transitionDepth++;
 

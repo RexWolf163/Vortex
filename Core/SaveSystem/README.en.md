@@ -393,7 +393,9 @@ GlobalSaveController : SystemController<GlobalSaveController, IGlobalSaveDriver>
   │
   ├── Commit<T>()  → write at end of frame (Driver.ScheduleFlush); Unfocused/Stopping — immediately
   ├── Reset<T>() / Reset(Type) / ResetAll()  → defaults in place → immediate write
-  ├── OnChanged(IReadOnlyList<Type>)          ← one notification per write
+  ├── write: full serialization
+  │    └── error → per module: the failing module is rolled back, the rest are written (until the first clean cycle)
+  ├── OnChanged(IReadOnlyList<Type>)          ← one notification per write (rolled-back modules included)
   └── Stopping → write pending changes + backup copy (one per launch)
 
 IGlobalData  [POCO]
@@ -422,6 +424,24 @@ Readiness is announced by the controller when reading completes; the driver does
 4. **Commit.** A module changes its data and calls `Commit<T>()`. All commits in a frame — one write and one `OnChanged`. On `Unfocused` and `Stopping` the write and notification happen immediately: there may be no more frames after these transitions, and the order of `Stopping` handlers is undefined.
 5. **Shutdown.** Pending changes are written immediately; with backups > 0 one copy per launch is made, the oldest are deleted.
 
+### Failing module rollback
+
+The container is one XML for all modules. If one module's data does not fit into it (an exception while serializing the module, a character invalid in XML 1.0), without protection the whole container would not be written — on every commit, until the module fixes its data.
+
+1. A write starts with full serialization, as usual. No errors — no extra work.
+2. On error — a per-module check: each module is serialized separately with the same container serializer.
+3. A failing module — an error in the log (key, type, reason) and a rollback in the same instance: defaults, then the previous version is uploaded, as on load. No previous version — defaults remain.
+4. The container is built from valid data and written: the other modules are written as usual.
+5. An error flag is raised: the following writes go straight to the per-module path until the first cycle without failures.
+6. Rolled-back modules are included in that write's `OnChanged` — subscribers reread the data. A rollback during the backup copy (`Stopping`) raises a separate `OnChanged`.
+
+The source of the previous version is the `GlobalSaveRollbackFromMemory` setting:
+
+- **File** (default). On a module's first failure the storage file is read (at most once per write) and the module's data goes to a reserve; a repeated failure takes it from the reserve without reading the file. The module is not in the file — the reserve holds a "defaults" mark. A module that is written without errors again is removed from the reserve: on a new failure the rollback takes the data already written, not the old data. Clearing the error flag clears the reserve. The file could not be read — rollback to defaults, nothing goes to the reserve.
+- **Memory.** The last valid data of each module (read on load or built on write) — a copy of all modules' data in memory. Newer than the file if the previous write failed in the driver. The cost is x2 memory for the storage data: a serialized copy is kept alongside the modules.
+
+A commit from a module setter during a rollback does not start a write: the rolled-back data goes into the current container anyway.
+
 ### Settings
 
 | Where | Parameter | Default |
@@ -429,6 +449,7 @@ Readiness is announced by the controller when reading completes; the driver does
 | `DriverConfig`, `GlobalSaveController` row | Driver: file or PlayerPrefs | — (without a driver the storage does not load) |
 | `SaveSettings` (Unity) → `SettingsModel.GlobalSaveBackups` | Number of backup copies | 0 — no copies |
 | `SaveSettings` (Unity) → `SettingsModel.GlobalSaveFolder` | File folder (file driver) | `Global` |
+| `SaveSettings` (Unity) → `SettingsModel.GlobalSaveRollbackFromMemory` | Failing module rollback source: file with reserve or memory | off — file |
 | `DebugSettings` (Unity) → `SettingsModel.GlobalSaveFailFast` | Fail-fast for read errors, duplicate and empty keys; editor only, independent of `DebugMode` | on |
 
 Fail-fast: loading stops (`App.Exit()`), the gate does not open, writing is blocked — a corrupted file is not overwritten. In builds fail-fast is always off: defaults and a log entry.
@@ -443,7 +464,7 @@ Fail-fast: loading stops (`App.Exit()`), the gate does not open, writing is bloc
 | `Reset<T>()` / `Reset(Type)` | Module → defaults in the same instance, immediate write, notification |
 | `ResetAll()` | Same for all modules |
 | `OnInit` / `IsInit` | Readiness gate and flag (storage has been read) |
-| `OnChanged` | Changes written: module types. Fires regardless of write success |
+| `OnChanged` | Changes written: module types, rolled-back ones included. Fires regardless of write success |
 | `Modules` | Modules by key — for tooling |
 
 ### Data module: guide for authors
@@ -482,7 +503,8 @@ Rules:
 - **Format changes** are the module's responsibility: missing properties take defaults, extra ones are ignored; dictionaries are merged with the current ones, lists and arrays are replaced.
 - **Migrations** — via `HasStoredData<T>()`. Example: `AppTimeData` in SDK GameCore migrates from `PlayerPrefs`; the old key is deleted once the next launch has read the migrated value.
 - **Encryption is the module's job.** `Crypto.SetCryptoPack` runs PBKDF2 on every call (hundreds of milliseconds), so encrypt only when the data changes.
-- **Holding a module reference is fine:** loading and reset change values in the same instance.
+- **Holding a module reference is fine:** loading, reset and rollback change values in the same instance.
+- **Validate external strings before committing.** A character invalid in XML 1.0 (control characters other than tab and line breaks) rolls the module back to its previous version — together with all its changes since the last write.
 - **Checking a module** — the `Tools/Vortex/SaveData/Global Index` window (Unity SaveSystem): outside Play Mode it shows the module, its key and problems that make the storage skip it; in Play Mode — current values with live editing.
 
 ### Limitations
@@ -493,6 +515,7 @@ Rules:
 | With 0 backups a corrupted container is not restored | The developer opted out of the safety net |
 | Data of disabled packages is dropped on the next write | Package settings are structural: disabling is considered final |
 | A copy is made only on `Stopping` | A process killed without `Stopping` leaves no copy for that launch |
+| Rolling back a failing module loses all its changes since the last write, not only the failing value | The serializer does not tell which property failed; the module is restored as a whole |
 | Cloud sync does not merge data across devices | Outside the package's scope |
 
 ### Edge cases
@@ -509,5 +532,8 @@ Rules:
 | Container data without a module | Warning; not read, dropped on the next write |
 | Commit or reset before loading | Error logged, operation rejected |
 | Several commits in one frame | One write, one `OnChanged` |
-| Write error | Error logged; data stays in memory, the next commit retries; `OnChanged` still fires |
+| Module data does not fit into the container | Error logged, the module is rolled back to its previous version, the rest are written; the module type is in `OnChanged` |
+| Failure on every write (a source keeps sending a bad string) | Every write — an error in the log and a rollback; the storage is written, the log names the culprit |
+| Module does not fit into the container even with defaults | Error logged; the module is left out of the container, its data in the file is lost on this write |
+| Driver write or container packing error | Error logged; data stays in memory, the next commit retries; `OnChanged` still fires |
 | Restart without domain reload | Module instances are kept, values are reset to defaults before reading |

@@ -21,7 +21,6 @@ Capabilities:
 Out of scope:
 
 - Matching logic — static controllers of the Core package
-- Mask lists and "first match" — the list holder
 
 Where masks should and should not be used (including: not for player input control) — Core package README, "Applicability" section.
 
@@ -140,14 +139,13 @@ public class PrefixMask : UnityMask
 - In a build settings cannot be changed: fields are `private`, outward read-only.
 - In the editor (Play Mode included) a settings change revalidates the mask on the fly.
 - Matching on invalid settings — `Debug.LogError` + `InvalidOperationException`; `null` input — `Debug.LogError` + `ArgumentNullException`.
-- Input data that cannot be matched (not a URL, invalid Unicode) — "no match".
 
 ### Constraints
 
+Matching constraints (URL input, the form of hosts and paths in settings) — Core package README, "Settings validation" and "Constraints" sections.
+
 | Constraint | Reason |
 |---|---|
-| A URL input must be `scheme://…` without `\`, control characters or edge spaces | `System.Uri` is more lenient than an HTTP stack; such input could be read differently |
-| Hosts and paths in settings must be in the form `System.Uri` gives them | Otherwise a valid-looking setting would never match; validation suggests the form |
 | The test string field is serialized in builds too | The serialization layout must be the same in the editor and in a build |
 
 ---

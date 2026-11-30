@@ -54,7 +54,6 @@ Typical cases: "URL mask → provider" rules, allowed host lists, selecting reco
 | Content protection: HTML/SQL sanitizing, address reachability, DNS, certificates | The URL kind only knows URL syntax | Dedicated networking and security tools |
 | Bulk matching every frame | The URL kind parses the address on every call (allocations) | Result cache in the consumer |
 | A mask created by code at runtime | Settings are inspector-only | The kind's controller directly with parameters |
-| Matching off the main thread | No synchronization | — |
 
 ---
 
@@ -69,20 +68,7 @@ Typical cases: "URL mask → provider" rules, allowed host lists, selecting reco
 
 ## Usage
 
-Masks are configured in the inspector through the Unity package. The consumer validates its masks during its own initialization and fails fast on an invalid one:
-
-```csharp
-[SerializeReference] private Mask hostRule;
-
-private void Init()
-{
-    var validation = hostRule.Validate();
-    if (!validation.IsValid)
-        throw new InvalidOperationException(validation.Message);
-}
-
-public bool IsPartnerHost(string url) => hostRule.IsMatch(url);
-```
+Masks are configured in the inspector through the Unity package. The consumer validates its masks during its own initialization (`Validate`) and fails fast on an invalid one; an example of a mask field with validation — Unity package README, "Usage" section.
 
 Captures (regex kind):
 

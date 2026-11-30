@@ -4,7 +4,7 @@
 **Assembly:** `ru.vortex.unity.networksystem`
 **Status:** experimental
 
-> The package was built from a spec and compiled in the editor. The asset's inspector view, dropdowns and tooltips have not been checked. Drivers: UnityWebRequest is in this assembly (`Drivers/Uwr`, see the [README](Drivers/Uwr/README.en.md)); the mock is a separate assembly (`Drivers/Mock`, see the [README](Drivers/Mock/README.en.md)).
+> The package was built from a spec and compiled in the editor. The asset's inspector view, dropdowns and tooltips have not been checked. Drivers: UnityWebRequest is in this assembly (`Drivers/Uwr`, see its README); the mock is a separate assembly (`Drivers/Mock`, see its README).
 
 ---
 
@@ -33,6 +33,7 @@ Out of scope:
 - `ru.vortex.core.networksystem`, `ru.vortex.core.masksystem`
 - `ru.vortex.system`, `ru.vortex.app` — UnityWebRequest driver registration and the application exit signal
 - `ru.vortex.unity.editortools` — the searchable dropdown for `[HostField]` (editor only)
+- `ru.vortex.unity.masksystem` — `UrlMask` for the http host check in the asset's InfoBox (editor only)
 - Odin Inspector — inspector attributes
 - `com.unity.nuget.newtonsoft-json` — only for the `ru.vortex.unity.networksystem.newtonsoft` assembly: it is compiled when the package is installed (the `VORTEX_NETWORK_NEWTONSOFT` symbol)
 
@@ -63,7 +64,7 @@ Out of scope:
 
 Rules are checked top to bottom until the first match. All environments must have the same set of host names — it is defined by the shared list. An error in the settings is a fast-fail when the driver connects.
 
-In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address, no address for a name from the list, an http host address not covered by any mask in "Protection → addresses allowed over http" (the address is matched in the same normalized form as in the core; invalid masks are not counted). The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed.
+In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address, no address for a name from the list, an http host address for which no mask in "Protection → addresses allowed over http" lets any request through. An address mask (`UrlMask`) is matched by the scheme, host and port; the path is not matched — the request sets it, and a mask with a path (e.g. the `/test` prefix) lets part of the requests to the host through, which ones is decided at launch. Masks of other kinds are not split into address parts and count as possibly covering; invalid masks are not counted. The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed. The same errors are part of the driver self-check (`SelfCheckConfiguration`), so the Network Hosts check shows them too (the `Unity/DataTestsSystem` README).
 
 ### Asset setup example
 
@@ -189,7 +190,7 @@ events.CreateQuery()
     .Send();
 ```
 
-Without a target the request is built with the same core chain: `Network.Create(method).SetHost(host).SetPath(path)` — `CreateQuery()` does exactly this. Retries, timeout, headers and authorization come from the network settings unless the request sets its own. More on requests — in the [core README](../../Core/NetworkSystem/README.en.md).
+Without a target the request is built with the same core chain: `Network.Create(method).SetHost(host).SetPath(path)` — `CreateQuery()` does exactly this. Retries, timeout, headers and authorization come from the network settings unless the request sets its own. More on requests — in the `Core/NetworkSystem` README.
 
 ### Verbose logs
 
@@ -241,5 +242,4 @@ Both skip the UTF-8 byte order mark when parsing and return the read result in `
 ## Edge Cases
 
 - **The Newtonsoft package was removed.** The provider assembly is not compiled; the reference to it in the asset becomes empty, and settings validation fails fast.
-- **The active environment is not in the list.** A fast-fail when the driver connects.
 - **The body provider cannot flatten.** `GET` or `HEAD` with an object is a fast-fail when the request is launched.

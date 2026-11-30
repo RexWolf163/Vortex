@@ -5,7 +5,7 @@
 **Platform:** .NET Standard 2.1+
 **Status:** experimental
 
-> The package was built from a spec and checked by compiling outside Unity and by code reviews. It has not been compiled or run in the Unity editor, and there is no transport driver yet. The public surface may change.
+> The package was built from a spec, checked by code reviews and compiled in the Unity editor. Drivers — UnityWebRequest and the mock (the `Unity/NetworkSystem` README). End-to-end request runs in Play Mode and requests to a real server have not been done. The public surface may change.
 
 ---
 
@@ -23,6 +23,7 @@ Features:
 - Authorization by "address mask → provider" rules: the token comes from a source registered by game code; after a 401 response there is one retry with a new token
 - Reading the response body into an object on demand, through a body provider
 - Logs with masking of header, parameter and form field values
+- A connection configuration self-check for editor data checks: the core check, then the driver's
 
 Out of scope:
 
@@ -147,7 +148,7 @@ Writing to a request after launch is a fast-fail.
 - `SetHost(name)` — the address base is taken by host name from the active environment of the network settings; `SetUrl(fullUrl)` — a full address bypassing environments. Each resets the other. The path is joined with exactly one slash; parameters go through `SetParameter`, not inside the path.
 - An environment (`NetworkEnvironment`) is a key and "host name → address" pairs. The active environment is chosen in the settings and does not change at runtime.
 - All environments have the same set of host names, so code and handlers name a host and do not depend on the environment. The core checks this when the driver connects (fast-fail): an empty or duplicate environment key, a duplicate host name, an address that is not absolute `http`/`https` or contains a login and password, a name set that differs from other environments, the active environment not found.
-- The Unity asset (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` [README](../../Unity/NetworkSystem/README.en.md)) stores the name set as one shared "Host Names" list and only addresses by these names in environments; it gives the core the same "name → address" pairs. For handler fields the same package has `QueryTarget` — a serializable request target (method, host name, path) whose `CreateQuery()` performs `Network.Create(method).SetHost(host).SetPath(path)` — and the `[HostField]` attribute for a standalone name field; both pick the name from the same list.
+- How host names and environments are set in the asset and how to pick a host in a handler field — the `Unity/NetworkSystem` README.
 - A name missing from the active environment is a fast-fail in `Send`: "unknown host name".
 
 ### Retries and authorization
@@ -161,6 +162,21 @@ Writing to a request after launch is a fast-fail.
 ### Logs
 
 Verbose logs are enabled by a debug settings switch. An unsuccessful outcome is always logged as a warning, except `Cancelled` and `NetworkDisabled`. Values of masked names and authorization headers are replaced.
+
+### Configuration self-check
+
+`Network.SelfCheckConfiguration()` — for editor data checks (the Network Hosts check in the `Unity/DataTestsSystem` README). Two waves:
+
+1. The core checks the settings the driver provides, the same way as on connection.
+2. Only if the first one passed — `INetworkDriver.SelfCheckConfiguration()`: the driver adds what the core cannot see — its own settings source, transport parameters, and that the source provides the same settings object the core has checked.
+
+| Result | When |
+|---|---|
+| `null` | No driver is connected or an error was found; the text is in the log |
+| Host names | No errors, editor |
+| Empty list | No errors, outside the editor: host names are not exposed at runtime |
+
+If the driver provided no settings (its initialization failed), the core wave is skipped and the driver wave runs to put the reason into the log; if the driver finds no error either, the result is still `null` with a "reinitialization required" error. The driver method alone is not a full check. The state of the network and the driver does not change.
 
 ### Limitations
 

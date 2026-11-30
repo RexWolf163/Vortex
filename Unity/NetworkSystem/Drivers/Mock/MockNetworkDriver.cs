@@ -107,6 +107,37 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Mock
         public INetworkSettings GetSettings() => _settings;
 
         /// <inheritdoc/>
+        /// <remarks>
+        /// Ровно один ассет в папках Resources (без создания), настройки мока (правила и реакции), тот же ассет,
+        /// с которым драйвер инициализирован; в редакторе — ещё ошибки InfoBox ассета (состав хостов, покрытие
+        /// http-адресов). Снимок возможностей и запрещённых заголовков не сверяется с ассетом.
+        /// </remarks>
+        public IReadOnlyList<string> SelfCheckConfiguration()
+        {
+            try
+            {
+                var settings = LoadSettings();
+                MockSettingsController.Validate(settings);
+                if (!ReferenceEquals(settings, _settings))
+                    throw Fail($"драйвер инициализирован не с ассетом «{settings.name}» — нужна переинициализация " +
+                               "(перекомпиляция скриптов).");
+#if UNITY_EDITOR
+                var errors = settings.EnvironmentErrors();
+                if (errors != null)
+                    throw Fail($"ошибки ассета «{settings.name}»:\n{errors}");
+                return settings.HostNames;
+#else
+                return Array.Empty<string>();
+#endif
+            }
+            catch (InvalidOperationException)
+            {
+                // Ошибка уже в логе (Fail, LoadSettings, проверка мока): контракт самопроверки — null
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
         public INetworkAttempt CreateAttempt(PreparedAttempt attempt)
         {
             var plan = MockReactionController.Select(attempt, _settings, _tweaks, _random, out var isRuleMissing);
@@ -135,6 +166,13 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Mock
 
         // Редактор вне Play: создать ассет, если его нет. В сборке вызов исчезает
         static partial void EnsureSettingsAsset();
+
+        private static Exception Fail(string message)
+        {
+            var text = $"[{LogTag}] {message}";
+            Debug.LogError(text);
+            return new InvalidOperationException(text);
+        }
     }
 }
 #endif
