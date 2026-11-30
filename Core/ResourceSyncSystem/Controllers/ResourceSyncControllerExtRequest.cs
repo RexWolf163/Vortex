@@ -50,6 +50,9 @@ namespace Vortex.Core.ResourceSyncSystem.Controllers
             if (query == null || query.AutoRelease || query.State.Value != QueryState.Building)
             {
                 LogError(key, ContractError);
+                // Запрос, уже запущенный провайдером без автоосвобождения, иначе остался бы в реестре сети до выхода
+                if (query != null && !query.AutoRelease && query.State.Value != QueryState.Building)
+                    ReleaseSafe(query);
                 Defer(ResourceResult.NotSent(key, data, ContractError));
                 return;
             }
