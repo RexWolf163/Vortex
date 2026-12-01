@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Model;
 using Vortex.Unity.EditorTools.Attributes;
@@ -149,39 +150,13 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
         {
             texture = null;
             sprite = null;
-            byte[] bytes;
-            try
-            {
-                bytes = Convert.FromBase64String(value);
-            }
-            catch (FormatException)
-            {
+            if (!value.TryGetTexture(out var candidate, out _))
                 return false;
-            }
-
-            var candidate = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            bool loaded;
-            try
-            {
-                loaded = candidate.LoadImage(bytes, true);
-            }
-            catch (Exception)
-            {
-                loaded = false;
-            }
-
-            if (!loaded)
-            {
-                Object.Destroy(candidate);
-                return false;
-            }
 
             // Исключение после загрузки — не «не декодировалось», а сбой: текстуру освободить и пробросить
             try
             {
-                candidate.wrapMode = TextureWrapMode.Clamp;
-                sprite = Sprite.Create(candidate, new Rect(0, 0, candidate.width, candidate.height),
-                    new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                sprite = candidate.CreateSprite();
             }
             catch
             {

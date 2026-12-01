@@ -95,7 +95,7 @@ Drivers/
 
 Registration has two entry points: `[RuntimeInitializeOnLoadMethod]` at application start, and a deferred editor call after import and compilation. The core accepts the driver only if it is selected in DriverConfig.
 
-Initialization: asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate the redirect limit → run folder (first initialization only) → in Play Mode delete foreign folders → ready signal to the core. Re-initializing the same instance re-reads the asset. It does not touch the run folder or running attempts.
+Initialization: asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate the redirect limit → run folder (first initialization only) → in Play Mode delete foreign folders → write the settings into the core cell through the link (`SetSettingsLink`) → ready signal; on it the core validates the settings, a validation error aborts initialization and the network stays not ready. Re-initializing the same instance re-reads the asset. It does not touch the run folder or running attempts.
 
 The self-check (`SelfCheckConfiguration`) is the second wave after the core check (the `Core/NetworkSystem` README, "Configuration self-check"), without side effects: the asset is not created, the run folder is not touched. It checks: exactly one asset in `Resources`, the redirect limit, whether this is the asset the driver was initialized with (otherwise a "reinitialization required" error), in the editor — the asset's InfoBox errors (host and environment composition). Result: `null` on an error (the text is in the log); in the editor — the shared host name list, outside the editor — an empty list.
 

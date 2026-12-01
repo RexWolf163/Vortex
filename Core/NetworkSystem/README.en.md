@@ -122,12 +122,14 @@ States (`QueryState`): `Building` → `Queued` → `Running` ⇄ `WaitingRetry` 
 | `Redirect` | a 3xx response, the redirect was not followed |
 | `ClientError` | a 4xx response; the token was not obtained |
 | `ServerError` | a 5xx response |
-| `Network` | a transport error; the response file could not be saved; an internal execution error |
+| `Network` | a transport error; an internal execution error |
 | `Timeout` | an attempt or the wait for a token exceeded the timeout |
 | `SizeExceeded` | the request body or the response is over the limit |
 | `BodyError` | a multipart part file is missing at send time |
+| `ResponseFileError` | a 2xx response was received but could not be saved to the target path (no directory, file locked, no space); a local failure — never retried, the response status and headers stay in `Result` |
 | `Cancelled` | the external cancellation token, `Release` before completion, application exit |
 | `NetworkDisabled` | `Network.IsEnabled == false` |
+| `HostDisabled` | the request host is disabled in the active environment: nothing was sent, no response, no retries |
 
 Completion order: `Result` → `Outcome` → outcome handler → `State = Completed` → state handler.
 
@@ -145,9 +147,10 @@ Writing to a request after launch is a fast-fail.
 
 ### Address: host name and environments
 
-- `SetHost(name)` — the address base is taken by host name from the active environment of the network settings; `SetUrl(fullUrl)` — a full address bypassing environments. Each resets the other. The path is joined with exactly one slash; parameters go through `SetParameter`, not inside the path.
-- An environment (`NetworkEnvironment`) is a key and "host name → address" pairs. The active environment is chosen in the settings and does not change at runtime.
-- All environments have the same set of host names, so code and handlers name a host and do not depend on the environment. The core checks this when the driver connects (fast-fail): an empty or duplicate environment key, a duplicate host name, an address that is not absolute `http`/`https` or contains a login and password, a name set that differs from other environments, the active environment not found.
+- `SetHost(name)` — the address base is taken by host name from the active environment of the network settings; `SetUrl(fullUrl)` — a full address bypassing environments. Each resets the other. The path is joined with exactly one slash; parameters go through `SetParameter`, not inside the path. A path joined to a full address with `?` parameters is a fast-fail in `Send`: the path would end up inside a parameter value.
+- An environment (`NetworkEnvironment`) is a key, "host name → address" pairs and the names of hosts disabled in it (`DisabledHosts`). The active environment is chosen in the settings and does not change at runtime.
+- **Disabled host.** A request to a host disabled in the active environment (`SetHost`) is not sent: the address is not built or checked, there is no body or rules, and on the next frame the request completes with `HostDisabled`, without retries. It is not an error — only the verbose log mentions it; the consumer decides what to do without data. This turns a host off for environments where the site does not work or must not interfere. A request by full address (`SetUrl`) is not affected by environments.
+- All environments have the same set of host names, so code and handlers name a host and do not depend on the environment. The core checks this when the driver connects (fast-fail): an empty or duplicate environment key, a duplicate host name, an address of a non-disabled host that is not absolute `http`/`https` or contains a login and password, `?` parameters or a `#` fragment, a disabled host missing from the environment's hosts, a name set that differs from other environments, the active environment not found.
 - How host names and environments are set in the asset and how to pick a host in a handler field — the `Unity/NetworkSystem` README.
 - A name missing from the active environment is a fast-fail in `Send`: "unknown host name".
 
@@ -161,22 +164,22 @@ Writing to a request after launch is a fast-fail.
 
 ### Logs
 
-Verbose logs are enabled by a debug settings switch. An unsuccessful outcome is always logged as a warning, except `Cancelled` and `NetworkDisabled`. Values of masked names and authorization headers are replaced.
+Verbose logs are enabled by a debug settings switch. An unsuccessful outcome is always logged as a warning, except `Cancelled`, `NetworkDisabled` and `HostDisabled`. Values of masked names and authorization headers are replaced.
 
 ### Configuration self-check
 
-`Network.SelfCheckConfiguration()` — for editor data checks (the Network Hosts check in the `Unity/DataTestsSystem` README). Two waves:
+`Network.SelfCheckConfiguration()` — for editor data checks (the Network Hosts check in the `Unity/DataTestsSystem` README). If a driver is connected but the network is not initialized (`IsInit == false`), the result is `null` with a driver connection error: the reason was logged on connection, and after the fix a reinitialization (script recompilation) is required; the waves do not run. Otherwise there are two waves:
 
 1. The core checks the settings the driver provides, the same way as on connection.
 2. Only if the first one passed — `INetworkDriver.SelfCheckConfiguration()`: the driver adds what the core cannot see — its own settings source, transport parameters, and that the source provides the same settings object the core has checked.
 
 | Result | When |
 |---|---|
-| `null` | No driver is connected or an error was found; the text is in the log |
+| `null` | No driver is connected, its connection failed, or an error was found; the text is in the log |
 | Host names | No errors, editor |
 | Empty list | No errors, outside the editor: host names are not exposed at runtime |
 
-If the driver provided no settings (its initialization failed), the core wave is skipped and the driver wave runs to put the reason into the log; if the driver finds no error either, the result is still `null` with a "reinitialization required" error. The driver method alone is not a full check. The state of the network and the driver does not change.
+The driver method alone is not a full check. The state of the network and the driver does not change.
 
 ### Limitations
 
@@ -199,3 +202,6 @@ If the driver provided no settings (its initialization failed), the core wave is
 - **An exception in a handler or subscriber.** Logged; the transition is not interrupted.
 - **A repeated parameter name in the chain.** The value is replaced in place, and a warning is logged.
 - **An unknown host name.** `Send` throws, the request stays in building and does not enter the registry.
+- **Subscribing to `Network.OnInit`.** On connection the core gives the driver a link to its settings cell (`INetworkDriver.SetSettingsLink`, like the database index) and subscribes to the driver's own ready signal before the base does. During initialization the driver writes its settings through the link and reports readiness; the core validates them before the base declares the system ready. So the network is ready for `Send` in any `Network.OnInit` handler, whatever the subscription order. An error in the settings aborts the driver initialization: `OnInit` does not fire.
+- **Network not initialized.** While `Network.IsInit == false` (no driver connected, its initialization in progress or failed), any call into the network is a fast-fail "network not ready". Reconnecting resets the settings first: changing the driver suspends the package.
+- **Response file path.** An empty path, one with invalid characters or one pointing to a directory is a fast-fail in `Send`. The disk state is not checked at launch: a missing directory, a locked file or no space gives the `ResponseFileError` outcome after the response, without a retry.

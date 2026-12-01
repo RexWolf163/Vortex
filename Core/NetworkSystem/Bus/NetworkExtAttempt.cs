@@ -33,6 +33,13 @@ namespace Vortex.Core.NetworkSystem.Bus
                 if (ShouldStop(run))
                     return;
 
+                if (run.IsHostDisabled)
+                {
+                    Complete(run, QueryOutcome.HostDisabled, null,
+                        $"Хост «{run.Query.Url.HostName}» выключен в активном окружении — запрос не отправлен.");
+                    return;
+                }
+
                 if (!IsEnabled)
                 {
                     Complete(run, QueryOutcome.NetworkDisabled, null, "Сеть выключена.");
@@ -207,7 +214,8 @@ namespace Vortex.Core.NetworkSystem.Bus
             if (outcome == QueryOutcome.Success && query.ResponseFilePath != null
                                                 && !attempt.SaveResponseFile(out var saveError))
             {
-                outcome = QueryOutcome.Network;
+                // Сбой локальный: отдельная категория, политика повторов её не повторяет
+                outcome = QueryOutcome.ResponseFileError;
                 message = "Не удалось сохранить файл ответа: " + saveError;
             }
 

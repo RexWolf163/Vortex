@@ -15,8 +15,13 @@ namespace Vortex.Unity.NetworkSystem.Config
         [SerializeField, HorizontalGroup, LabelText("Хост"), HostField]
         private string name;
 
-        [SerializeField, HorizontalGroup, HideLabel]
+        [SerializeField, HorizontalGroup, HideLabel, DisableIf(nameof(disabled))]
         private string address;
+
+        [SerializeField, HorizontalGroup(Width = 60), LabelText("Выкл"), LabelWidth(30),
+         Tooltip("Хост выключен в этом окружении: запросы к нему не отправляются и сразу завершаются итогом " +
+                 "HostDisabled. Адрес не используется и не проверяется.")]
+        private bool disabled;
 
         /// <summary>Пустая пара: значения задаются в инспекторе.</summary>
         public HostEntry()
@@ -31,5 +36,8 @@ namespace Vortex.Unity.NetworkSystem.Config
 
         /// <summary>Адрес хоста в этом окружении.</summary>
         public string Address => address;
+
+        /// <summary>Хост выключен в этом окружении: запросы к нему не отправляются.</summary>
+        public bool Disabled => disabled;
     }
 }

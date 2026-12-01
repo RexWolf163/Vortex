@@ -173,6 +173,9 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Network
             foreach (var environment in asset.Environments)
             foreach (var host in environment.Hosts)
             {
+                // Выключенный хост запросов не получает — его адрес не важен
+                if (environment.IsHostDisabled(host.Key))
+                    continue;
                 if (!Uri.TryCreate(host.Value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
                     continue;
 

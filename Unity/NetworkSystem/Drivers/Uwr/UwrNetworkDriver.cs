@@ -53,6 +53,7 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Uwr
             PlayerForbiddenHeaders.Concat(new[] { "Cookie", "Cookie2", "User-Agent" }).ToArray();
 
         private UwrNetworkSettings _settings;
+        private Action<INetworkSettings> _settingsLink;
         private UwrRunFolder _folder;
         private string _userAgent;
 
@@ -103,6 +104,8 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Uwr
 
             try
             {
+                // Настройки — в ячейку контроллера, затем сигнал готовности: по нему контроллер их проверяет
+                _settingsLink(settings);
                 OnInit?.Invoke();
             }
             finally
@@ -120,6 +123,9 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Uwr
         public void Destroy()
         {
         }
+
+        /// <inheritdoc/>
+        public void SetSettingsLink(Action<INetworkSettings> link) => _settingsLink = link;
 
         /// <inheritdoc/>
         public INetworkSettings GetSettings() => _settings;

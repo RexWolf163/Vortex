@@ -46,6 +46,7 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Mock
         private readonly System.Random _random = new();
 
         private MockNetworkSettings _settings;
+        private Action<INetworkSettings> _settingsLink;
         private bool _canDownloadToFile;
         private bool _canStreamBodyFromFile;
         private bool _canForbidRedirects;
@@ -97,11 +98,16 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Mock
             _tweaks.ResetAll();
 
             MockNetworkBus.Connect(this);
+            // Настройки — в ячейку контроллера, затем сигнал готовности: по нему контроллер их проверяет
+            _settingsLink(settings);
             OnInit?.Invoke();
         }
 
         /// <summary>Отключиться от слота панели. Ядро сети драйвер не отключает: вызов не наступает.</summary>
         public void Destroy() => MockNetworkBus.Disconnect(this);
+
+        /// <inheritdoc/>
+        public void SetSettingsLink(Action<INetworkSettings> link) => _settingsLink = link;
 
         /// <inheritdoc/>
         public INetworkSettings GetSettings() => _settings;

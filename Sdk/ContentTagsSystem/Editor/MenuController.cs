@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEngine;
+using Vortex.Sdk.ContentTagsSystem.Model;
 using Vortex.Sdk.ContentTagsSystem.Settings;
 
 namespace Vortex.Sdk.ContentTagsSystem.Editor
@@ -14,20 +15,21 @@ namespace Vortex.Sdk.ContentTagsSystem.Editor
         [MenuItem("Tools/Vortex/Content Tags/Settings")]
         public static void PingSettings()
         {
-            // Ассет не ICoreAsset и может лежать в любой папке Resources — ищем по типу, а не по пути.
-            var guids = AssetDatabase.FindAssets($"t:{nameof(ContentSettings)}");
-            if (guids.Length == 0)
+            // Ассет не ICoreAsset и может лежать в любой папке Resources — ищем по типу, оставляем действующие:
+            // внутри Resources и вне папок Editor (варианты AssetSwap не учитываются).
+            var paths = ContentTagsCatalog.ActivePaths();
+            if (paths.Count == 0)
             {
                 Debug.LogError("[ContentTags] Ассет настроек не найден. Создайте его через " +
                                "'Create/Vortex/Settings/Content Tags' и положите в папку Resources.");
                 return;
             }
 
-            if (guids.Length > 1)
-                Debug.LogWarning($"[ContentTags] В проекте несколько ассетов настроек ({guids.Length}) — " +
-                                 "в сборке работает тот, что лежит в Resources.");
+            if (paths.Count > 1)
+                Debug.LogWarning($"[ContentTags] В Resources несколько ассетов настроек ({paths.Count}) — " +
+                                 $"в сборке берётся первый: {string.Join(", ", paths)}.");
 
-            var settings = AssetDatabase.LoadAssetAtPath<ContentSettings>(AssetDatabase.GUIDToAssetPath(guids[0]));
+            var settings = AssetDatabase.LoadAssetAtPath<ContentSettings>(paths[0]);
             if (settings == null)
                 return;
 

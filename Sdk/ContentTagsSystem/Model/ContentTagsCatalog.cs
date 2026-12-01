@@ -6,8 +6,9 @@ using Vortex.Sdk.ContentTagsSystem.Settings;
 namespace Vortex.Sdk.ContentTagsSystem.Model
 {
     /// <summary>
-    /// Источник выпадашек с ключами тегов для инспектора. Ключи собираются из всех ассетов настроек в
-    /// проекте: свободный ввод тега — тихая поломка, опечатку видно только по пропавшему контенту.
+    /// Источник выпадашек с ключами тегов для инспектора. Ключи собираются из действующих ассетов настроек
+    /// (внутри Resources, вне папок Editor): свободный ввод тега — тихая поломка, опечатку видно только по
+    /// пропавшему контенту. Копии AssetSwap в Editor-папках не учитываются.
     /// </summary>
     public static class ContentTagsCatalog
     {
@@ -15,9 +16,8 @@ namespace Vortex.Sdk.ContentTagsSystem.Model
         public static IEnumerable<string> EditorKeys()
         {
             var declared = new HashSet<string>();
-            foreach (var guid in AssetDatabase.FindAssets($"t:{nameof(ContentSettings)}"))
+            foreach (var path in ActivePaths())
             {
-                var path = AssetDatabase.GUIDToAssetPath(guid);
                 var settings = AssetDatabase.LoadAssetAtPath<ContentSettings>(path);
                 if (settings == null)
                     continue;
@@ -26,6 +26,23 @@ namespace Vortex.Sdk.ContentTagsSystem.Model
                     if (tag != null && !string.IsNullOrEmpty(tag.Key) && declared.Add(tag.Key))
                         yield return tag.Key;
             }
+        }
+
+        /// <summary>
+        /// Пути действующих ассетов настроек: внутри <c>Resources</c> и вне папок <c>Editor</c> — то, что попадёт
+        /// в сборку.
+        /// </summary>
+        public static IReadOnlyList<string> ActivePaths()
+        {
+            var paths = new List<string>();
+            foreach (var guid in AssetDatabase.FindAssets($"t:{nameof(ContentSettings)}"))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (path.Contains("/Resources/") && !(path.StartsWith("Editor/") || path.Contains("/Editor/")))
+                    paths.Add(path);
+            }
+
+            return paths;
         }
     }
 }

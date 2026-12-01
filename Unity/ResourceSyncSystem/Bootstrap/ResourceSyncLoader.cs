@@ -1,6 +1,9 @@
 #if USING_VORTEX_RESOURCE_SYNC
 using System;
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
+using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Unity.ResourceSyncSystem.Controllers;
 using Vortex.Unity.ResourceSyncSystem.Presets;
@@ -33,6 +36,30 @@ namespace Vortex.Unity.ResourceSyncSystem.Bootstrap
                 throw Fail($"ошибки настроек «{settings.name}»:\n{string.Join("\n", errors)}", settings);
 
             ResourceSyncBootstrap.Initialize(settings.Providers, settings.MaxEntryLength);
+
+            var keys = new string[settings.Providers.Count];
+            for (var i = 0; i < keys.Length; i++)
+                keys[i] = settings.Providers[i].Key;
+            ResourceSync.OnReady += () => CleanFiles(keys);
+        }
+
+        // Отложенная чистка хранилища файлов: при готовности кэша на старте — до ответов провайдеров этого запуска —
+        // удаляются файлы, на которые не ссылается ни одна запись. Сбой чистки не мешает работе пакета.
+        private static void CleanFiles(IReadOnlyList<string> keys)
+        {
+            var values = new List<string>(keys.Count);
+            foreach (var key in keys)
+                if (ResourceSync.TryGet(key, out var value))
+                    values.Add(value);
+
+            try
+            {
+                StringExtFile.CleanFiles(values);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Debug.LogError($"{LogTag} чистка хранилища файлов не удалась: {exception.Message}");
+            }
         }
 
         private static ResourceSyncSettings FindSettings()

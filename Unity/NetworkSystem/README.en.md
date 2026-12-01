@@ -64,7 +64,9 @@ Rules are checked top to bottom until the first match. All environments must hav
 
 Host addresses may be `http` or `https`. Whether http is allowed in a build is decided by the platform: the Unity "Allow downloads over HTTP" setting (Player Settings), Android and iOS policies. If it allows http, the Network Hosts check gives a warning (the `Unity/DataTestsSystem` README). A token never goes over http: an authorization rule that matches an http address is a fast-fail.
 
-In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address, no address for a name from the list. The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed. The same errors are part of the driver self-check (`SelfCheckConfiguration`), so the Network Hosts check shows them too (the `Unity/DataTestsSystem` README).
+Each host address in an environment has a "Выкл" (Off) checkbox: the host is disabled in this environment, requests to it are not sent and complete at once with `HostDisabled` (the `Core/NetworkSystem` README); the address is not used or checked and may be empty. This turns a site off for environments where it does not work or must not interfere; the consumer gets "no data" without an error (ResourceSync — the cache does not change).
+
+In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address of a non-disabled host, no address for a name from the list. The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed. The same errors are part of the driver self-check (`SelfCheckConfiguration`), so the Network Hosts check shows them too (the `Unity/DataTestsSystem` README).
 
 ### Asset setup example
 

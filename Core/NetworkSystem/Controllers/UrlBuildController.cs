@@ -35,6 +35,9 @@ namespace Vortex.Core.NetworkSystem.Controllers
             else
                 throw Fail(query.Id, "адрес не задан — нужна основа: имя хоста из настроек или полный URL.");
 
+            if (!string.IsNullOrEmpty(url.Path) && url.Path[0] != '?' && basis.IndexOf('?') >= 0)
+                throw Fail(query.Id, "путь к адресу с параметрами «?»: путь уехал бы в значение параметра. " +
+                                     "Параметры — через SetParameter, основа — без «?».");
             var address = Join(basis, url.Path);
             if (address.IndexOf('#') >= 0)
                 throw Fail(query.Id, "в адресе есть фрагмент «#».");
@@ -145,6 +148,22 @@ namespace Vortex.Core.NetworkSystem.Controllers
             if (string.IsNullOrEmpty(path) || path[0] == '?')
                 return basis + path;
             return basis.TrimEnd('/') + "/" + path.TrimStart('/');
+        }
+
+        /// <summary>
+        /// Запрос адресован хосту, выключенному в активном окружении: основа — имя хоста (не полный URL), и имя
+        /// в списке выключенных.
+        /// </summary>
+        internal static bool IsHostDisabled(Query query, IEndpointSettings settings)
+        {
+            var hostName = query.Url.FullUrl == null ? query.Url.HostName : null;
+            if (hostName == null)
+                return false;
+
+            foreach (var environment in settings.Environments)
+                if (string.Equals(environment.Key, settings.ActiveEnvironmentKey, StringComparison.Ordinal))
+                    return environment.IsHostDisabled(hostName);
+            return false;
         }
 
         /// <summary>Адрес хоста по имени в активном окружении.</summary>

@@ -61,8 +61,8 @@ namespace Vortex.Core.NetworkSystem.Bus
         }
 
         /// <summary>
-        /// Запрос завершён. Неуспешный итог — предупреждение, пишется всегда; исключения — отмена и выключенная
-        /// сеть. Остальное — подробный лог. Тело ответа — только в подробном логе.
+        /// Запрос завершён. Неуспешный итог — предупреждение, пишется всегда; исключения — отмена, выключенная
+        /// сеть и выключенный хост. Остальное — подробный лог. Тело ответа — только в подробном логе.
         /// </summary>
         private static void LogFinish(QueryRun run)
         {
@@ -72,7 +72,8 @@ namespace Vortex.Core.NetworkSystem.Bus
                 var outcome = query.Outcome.Value;
                 var isFailure = outcome != QueryOutcome.Success && outcome != QueryOutcome.NotModified
                                                                 && outcome != QueryOutcome.Cancelled
-                                                                && outcome != QueryOutcome.NetworkDisabled;
+                                                                && outcome != QueryOutcome.NetworkDisabled
+                                                                && outcome != QueryOutcome.HostDisabled;
                 var isVerbose = IsVerbose;
                 if (!isFailure && !isVerbose)
                     return;

@@ -76,16 +76,27 @@ namespace Vortex.Core.NetworkSystem.Controllers
             {
                 if (!names.Add(host.Key))
                     throw Fail($"имя хоста «{host.Key}» повторяется в окружении «{environment.Key}».");
-                if (!IsValidHostAddress(host.Value))
+                // Выключенный хост не используется: его адрес не проверяется (может быть пустым)
+                if (!environment.IsHostDisabled(host.Key) && !IsValidHostAddress(host.Value))
                     throw Fail($"адрес хоста «{host.Key}» в окружении «{environment.Key}» невалиден: нужен " +
-                               "абсолютный адрес http или https без логина и пароля.");
+                               "абсолютный адрес http или https без логина и пароля, без параметров «?» " +
+                               "и фрагмента «#».");
             }
+
+            foreach (var disabled in environment.DisabledHosts)
+                if (!names.Contains(disabled))
+                    throw Fail($"выключенный хост «{disabled}» не найден среди хостов окружения «{environment.Key}».");
 
             return names;
         }
 
+        /// <summary>
+        /// Адрес хоста — основа запроса: к нему присоединяется путь, поэтому параметры и фрагмент в нём
+        /// недопустимы (путь уехал бы в значение параметра). Параметры — через <c>SetParameter</c>.
+        /// </summary>
         private static bool IsValidHostAddress(string address) =>
             !string.IsNullOrEmpty(address)
+            && address.IndexOf('?') < 0 && address.IndexOf('#') < 0
             && UrlController.TryParseInput(address, out var uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             && uri.UserInfo.Length == 0;

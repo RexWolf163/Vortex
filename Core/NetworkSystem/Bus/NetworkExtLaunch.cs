@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Threading;
 using Vortex.Core.NetworkSystem.Config;
 using Vortex.Core.NetworkSystem.Controllers;
@@ -15,6 +17,9 @@ namespace Vortex.Core.NetworkSystem.Bus
         /// </summary>
         private static QueryRun PrepareRun(Query query, INetworkSettings settings)
         {
+            if (UrlBuildController.IsHostDisabled(query, settings))
+                return PrepareDisabledRun(query, settings);
+
             var address = UrlBuildController.Compose(query, settings);
             var probe = UrlBuildController.Resolve(address, address, query.Id);
 
@@ -35,6 +40,7 @@ namespace Vortex.Core.NetworkSystem.Bus
             var addressParameters = BodyController.GetAddressParameters(query, provider);
             var body = BodyController.Prepare(query, provider);
             CheckCapabilities(query, body);
+            CheckResponseFilePath(query);
 
             var hasBody = body.ContentType != null;
             HeaderController.Check(query.Id, settings.DefaultHeaders, Driver.ForbiddenHeaders, hasBody);
@@ -59,6 +65,27 @@ namespace Vortex.Core.NetworkSystem.Bus
             };
         }
 
+        /// <summary>
+        /// Запрос к хосту, выключенному в активном окружении: адрес не собирается и не проверяется, тела и правил
+        /// нет — ведение сразу завершит его итогом <see cref="QueryOutcome.HostDisabled"/>. Для логов адрес —
+        /// имя хоста в квадратных скобках и путь.
+        /// </summary>
+        private static QueryRun PrepareDisabledRun(Query query, INetworkSettings settings)
+        {
+            var display = $"[{query.Url.HostName}]{query.Url.Path}";
+            return new QueryRun(query)
+            {
+                Url = new ResolvedUrl(display, display, false),
+                Timeout = settings.DefaultTimeout,
+                AllowRetry = false,
+                Policy = settings.DefaultRetryPolicy,
+                Body = PreparedBody.Empty,
+                ReadyForSlot = true,
+                IsHostDisabled = true,
+                Cancellation = CancellationTokenSource.CreateLinkedTokenSource(query.CancellationToken)
+            };
+        }
+
         /// <summary>Запрос не использует возможности, которых у драйвера на этой платформе нет.</summary>
         private static void CheckCapabilities(Query query, PreparedBody body)
         {
@@ -69,6 +96,33 @@ namespace Vortex.Core.NetworkSystem.Bus
             foreach (var segment in body.Segments)
                 if (segment.FilePath != null)
                     throw Fail(query, "драйвер не умеет отправлять часть тела из файла.");
+        }
+
+        /// <summary>
+        /// Путь файла-приёмника синтаксически верен: не пуст, разбирается как путь к файлу. Состояние диска
+        /// (есть ли каталог, свободно ли место) здесь не проверяется — его сбой даёт итог
+        /// <see cref="QueryOutcome.ResponseFileError"/> после ответа.
+        /// </summary>
+        private static void CheckResponseFilePath(Query query)
+        {
+            var path = query.ResponseFilePath;
+            if (path == null)
+                return;
+            if (string.IsNullOrWhiteSpace(path))
+                throw Fail(query, "путь файла-приёмника пуст.");
+
+            try
+            {
+                Path.GetFullPath(path);
+            }
+            catch (Exception exception) when (exception is ArgumentException || exception is NotSupportedException
+                                                                                || exception is PathTooLongException)
+            {
+                throw Fail(query, $"путь файла-приёмника «{path}» недопустим — {exception.Message}");
+            }
+
+            if (string.IsNullOrEmpty(Path.GetFileName(path)))
+                throw Fail(query, $"путь файла-приёмника «{path}» указывает на каталог, а не на файл.");
         }
     }
 }

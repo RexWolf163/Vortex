@@ -10,6 +10,7 @@ Unity extensions for the core: MonoBehaviour singleton abstractions, texture con
 - `MonoBehaviourSingleton<T>` — MonoBehaviour-based singleton
 - `SoData` / `SoDataController` — ScriptableObject abstraction with property reflection
 - `TextureExtBase64` — `Texture2D` ↔ Base64 conversion with GZip compression
+- `StringExtFile` — data by a string value (base64 or an `rsfile:` file link): bytes, texture, sprite; a file storage with deferred cleanup
 - `Vector2Data` (`Vortex.Unity.Extensions.ReactiveValues`) — `ReactiveValue<Vector2>` for Unity vectors
 - `SimpleTypeMarkerExtUnity` — partial extension for platform type marker
 - `DefineSymbolManager` — automatic define symbol management based on package presence
@@ -97,6 +98,51 @@ targetTexture.Base64ToTexture(base64); // auto-detects GZip
 - `LoadImage` failed to recognize format → error log, returns `false`
 - PNG is already compressed — GZip on top yields minimal gain; for JPEG the gain is more noticeable
 - Errors are caught with `try/catch` and `Debug.LogError`, no exceptions thrown externally
+- base64 parsing is shared (`StringExtFile.TryGetFile`): the method also understands an `rsfile:` file link
+
+### StringExtFile
+
+A single point for data stored as strings (ResourceSync cache, banner records, save previews): value → bytes → texture → sprite; a file storage for images moved out of strings.
+
+**Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial extension of the Core package).
+
+#### Value forms
+
+- **base64** of bytes (spaces and line breaks inside are allowed, a `data:` prefix is not);
+- **file link** `rsfile:<sha256>` — 64 lowercase hex digits; the file is `persistentDataPath/ResourceFiles/<sha256>`. It cannot be mistaken for base64: there is no `:` in the base64 alphabet.
+
+#### API
+
+| Method | Description |
+|--------|-------------|
+| `value.TryGetFile(out bytes, out error)` | Value → bytes: base64 is decoded, a link reads the file |
+| `value.TryGetTexture(out texture, out error, markNonReadable = true)` | Value → a new texture (`TryGetFile` + decoding) |
+| `bytes.TryGetTexture(out texture, out error, markNonReadable = true)` | PNG/JPG bytes → a new texture; on failure the created one is destroyed |
+| `texture.CreateSprite()` | Sprite over the whole texture: center, 100 pixels per unit, `FullRect`; texture wrap mode `Clamp` |
+| `bytes.PutFile()` | Put bytes into the storage → an `rsfile:<sha256>` link |
+| `StringExtFile.CleanFiles(values)` | Delete files no value refers to; returns the number deleted |
+| `value.IsFileLink()` | The value is a file link (by scheme) |
+
+#### Rules
+
+- An expected failure (empty, not base64, no file, not PNG/JPG) is `false` with a reason; the methods do not log.
+- The texture and sprite belong to the caller: destroy the sprite, then the texture. `markNonReadable = true` saves memory but the texture cannot be re-encoded (`TextureToBase64`).
+- `PutFile`: the name is the SHA-256 of the content, identical bytes share one file; an existing file is never overwritten; writes go through `<hash>.tmp`. A write failure is an exception to the caller.
+- `CleanFiles` looks for links inside strings (including serialized dictionaries) and deletes everything else in the folder, including leftover `.tmp`. Call it when all live values are known: ResourceSync does it at startup.
+- A link with an invalid name is never turned into a path: files outside the storage folder are not read.
+- WebGL: after writes and deletes — `FS.syncfs` (`CoreExt/Plugins/WebGL/VortexFilesSync.jslib`); reads are synchronous from the mounted `persistentDataPath`.
+- Synchronous, main thread.
+
+#### Usage
+
+```csharp
+if (value.TryGetTexture(out var texture, out var error))
+    sprite = texture.CreateSprite();       // owned by the caller
+else
+    Debug.LogWarning(error);
+
+var link = bytes.PutFile();               // "rsfile:<sha256>" — into the entry instead of base64
+```
 
 ### TextureEncodingRules
 

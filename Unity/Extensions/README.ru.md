@@ -10,6 +10,7 @@ Unity-расширения ядра: абстракции для MonoBehaviour-�
 - `MonoBehaviourSingleton<T>` — синглтон на базе `MonoBehaviour`
 - `SoData` / `SoDataController` — абстракция ScriptableObject с рефлексией свойств
 - `TextureExtBase64` — конвертация `Texture2D` ↔ Base64 с GZip-сжатием
+- `StringExtFile` — выдача данных по строковому значению (base64 или ссылка `rsfile:` на файл): байты, текстура, спрайт; хранилище файлов с отложенной чисткой
 - `Vector2Data` (`Vortex.Unity.Extensions.ReactiveValues`) — `ReactiveValue<Vector2>` для Unity-векторов
 - `SimpleTypeMarkerExtUnity` — partial-расширение маркера платформенных типов
 - `DefineSymbolManager` — автоматическое управление define-символами по наличию пакетов
@@ -97,6 +98,51 @@ targetTexture.Base64ToTexture(base64); // автодетект GZip
 - `LoadImage` не распознал формат → лог ошибки, return `false`
 - PNG уже сжат — GZip поверх даёт минимальный выигрыш; для JPEG выигрыш заметнее
 - Ошибки перехватываются `try/catch` с `Debug.LogError`, без выброса исключений наружу
+- Разбор base64 — общий (`StringExtFile.TryGetFile`): ссылку `rsfile:` на файл метод тоже понимает
+
+### StringExtFile
+
+Единая точка выдачи данных, хранящихся строкой (кэш ResourceSync, записи баннеров, превью сохранений): значение → байты → текстура → спрайт; хранилище файлов для картинок, вынесенных из строк.
+
+**Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial-расширение Core-пакета).
+
+#### Формы значения
+
+- **base64** байтов (пробелы и переводы строк внутри допускаются, префикс `data:` — нет);
+- **ссылка на файл** `rsfile:<sha256>` — 64 строчные шестнадцатеричные цифры; файл `persistentDataPath/ResourceFiles/<sha256>`. Не путается с base64: в алфавите base64 нет `:`.
+
+#### API
+
+| Метод | Описание |
+|-------|----------|
+| `value.TryGetFile(out bytes, out error)` | Значение → байты: base64 декодируется, ссылка читает файл |
+| `value.TryGetTexture(out texture, out error, markNonReadable = true)` | Значение → новая текстура (`TryGetFile` + декодирование) |
+| `bytes.TryGetTexture(out texture, out error, markNonReadable = true)` | Байты PNG/JPG → новая текстура; при сбое созданная уничтожается |
+| `texture.CreateSprite()` | Спрайт на всю текстуру: центр, 100 пикселей на единицу, `FullRect`; режим текстуры `Clamp` |
+| `bytes.PutFile()` | Положить байты в хранилище → ссылка `rsfile:<sha256>` |
+| `StringExtFile.CleanFiles(values)` | Удалить файлы, на которые не ссылается ни одно из значений; число удалённых |
+| `value.IsFileLink()` | Значение — ссылка на файл (по схеме) |
+
+#### Правила
+
+- Ожидаемый отказ (пусто, не base64, нет файла, не PNG/JPG) — `false` с причиной; методы не логируют.
+- Текстура и спрайт принадлежат вызывающему: уничтожать спрайт, затем текстуру. `markNonReadable = true` экономит память, но текстуру нельзя перекодировать (`TextureToBase64`).
+- `PutFile`: имя — SHA-256 содержимого, одинаковые байты — один файл; существующий файл не перезаписывается; запись через `<hash>.tmp`. Сбой записи — исключение вызывающему.
+- `CleanFiles` ищет ссылки внутри строк (в том числе в сериализованных словарях) и удаляет из папки всё прочее, включая оставшиеся `.tmp`. Вызывать, когда известны все действующие значения: ResourceSync делает это на старте.
+- Ссылка с недопустимым именем не превращается в путь: файлы вне папки хранилища не читаются.
+- WebGL: после записи и удаления — `FS.syncfs` (`CoreExt/Plugins/WebGL/VortexFilesSync.jslib`); чтение — синхронно из смонтированного `persistentDataPath`.
+- Синхронно, главный поток.
+
+#### Использование
+
+```csharp
+if (value.TryGetTexture(out var texture, out var error))
+    sprite = texture.CreateSprite();       // владелец — вызывающий
+else
+    Debug.LogWarning(error);
+
+var link = bytes.PutFile();               // "rsfile:<sha256>" — в запись вместо base64
+```
 
 ### TextureEncodingRules
 

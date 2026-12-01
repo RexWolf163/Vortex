@@ -12,12 +12,19 @@ using Vortex.Core.NetworkSystem.Model.Enums;
 namespace Vortex.Core.NetworkSystem.Bus
 {
     /// <summary>
-    /// Готовность сети: получение и проверка настроек связи после инициализации драйвера, выход из приложения.
+    /// Готовность сети: приём настроек связи по ссылке, проверка по сигналу готовности драйвера, выход
+    /// из приложения.
     /// </summary>
     public partial class Network
     {
         /// <summary>Проверенные настройки связи. <c>null</c> — драйвер ещё не готов.</summary>
         private static INetworkSettings _settings;
+
+        /// <summary>
+        /// Ячейка «получено»: сюда драйвер записывает настройки по ссылке в своей инициализации. В работу
+        /// (<see cref="_settings"/>) они переходят только после проверки по сигналу готовности драйвера.
+        /// </summary>
+        private static INetworkSettings _receivedSettings;
 
         /// <summary>Источник случайного разброса пауз повтора.</summary>
         private static readonly Random RandomSource = new();
@@ -43,12 +50,20 @@ namespace Vortex.Core.NetworkSystem.Bus
         /// <summary>Выход из приложения пришёл посреди перехода и ждёт его конца.</summary>
         private static bool _isExitPending;
 
+        /// <summary>Ссылка, по которой драйвер записывает свои настройки (<see cref="INetworkDriver.SetSettingsLink"/>).</summary>
+        private static void ReceiveSettings(INetworkSettings settings) => _receivedSettings = settings;
+
         /// <summary>
-        /// Драйвер готов: взять его настройки связи и проверить их. Нет настроек или в них ошибка — fast-fail.
+        /// Сигнал готовности драйвера: проверить полученные настройки и перевести их в работу. Обработчик
+        /// подписан на событие драйвера раньше обработчика базы (<see cref="OnDriverConnect"/>), поэтому
+        /// проверка проходит до <c>IsInit = true</c> и до очереди <c>Network.OnInit</c>. Нет настроек или в них
+        /// ошибка — fast-fail: исключение обрывает рассылку события драйвера, база готовность не объявляет.
         /// </summary>
         private static void OnDriverReady()
         {
-            var settings = Driver.GetSettings();
+            Driver.OnInit -= OnDriverReady;
+            var settings = _receivedSettings;
+            _receivedSettings = null;
             if (settings == null)
                 throw Fail("Сетевой драйвер не отдал настройки связи.");
             SettingsController.Validate(settings, Driver.ForbiddenHeaders);
@@ -64,13 +79,15 @@ namespace Vortex.Core.NetworkSystem.Bus
         }
 
         /// <summary>
-        /// Самопроверка конфигурации связи в две волны — для проверок данных. Первая волна: ядро проверяет
-        /// настройки, которые отдаёт драйвер, так же, как при подключении. Вторая — только если первая прошла:
-        /// драйвер дополняет своими проверками (<see cref="INetworkDriver.SelfCheckConfiguration"/>).
-        /// Если драйвер настроек не отдал (его инициализация не прошла), волна ядра пропускается, а волна
-        /// драйвера запускается ради причины в логе. Состояние сети не меняется; ошибки пишутся в лог.
+        /// Самопроверка конфигурации связи в две волны — для проверок данных. Драйвер подключён, но сеть не
+        /// инициализирована — итог: ошибка подключения драйвера (причина записана в лог при подключении), волны
+        /// не запускаются. Иначе первая волна: ядро проверяет настройки, которые отдаёт драйвер, так же, как
+        /// при подключении. Вторая — только если первая прошла: драйвер дополняет своими проверками
+        /// (<see cref="INetworkDriver.SelfCheckConfiguration"/>). Состояние сети не меняется; ошибки пишутся
+        /// в лог.
         /// </summary>
-        /// <returns><c>null</c> — драйвер не подключён или конфигурация с ошибкой; иначе ответ драйвера.</returns>
+        /// <returns><c>null</c> — драйвер не подключён, не инициализирован или конфигурация с ошибкой; иначе
+        /// ответ драйвера.</returns>
         public static IReadOnlyList<string> SelfCheckConfiguration()
         {
             if (Driver == null)
@@ -79,17 +96,14 @@ namespace Vortex.Core.NetworkSystem.Bus
                 return null;
             }
 
-            var settings = Driver.GetSettings();
-            if (settings == null)
+            if (!IsInit)
             {
-                // Причину знает драйвер: его волна пишет её в лог. Нет и её — значит, драйвер не
-                // инициализирован с нынешней конфигурацией.
-                if (Driver.SelfCheckConfiguration() != null)
-                    Fail("Самопроверка: драйвер не отдал настройки связи — его инициализация не прошла; " +
-                         "после исправления нужна переинициализация (перекомпиляция скриптов).");
+                Fail("Самопроверка: подключение сетевого драйвера не прошло — сеть не готова. Причина — в логе " +
+                     "подключения; после исправления нужна переинициализация (перекомпиляция скриптов).");
                 return null;
             }
 
+            var settings = Driver.GetSettings();
             try
             {
                 SettingsController.Validate(settings, Driver.ForbiddenHeaders);
@@ -162,7 +176,6 @@ namespace Vortex.Core.NetworkSystem.Bus
 
                 exit.Dispose();
                 TokenRequests.Clear();
-                LastTokens.Clear();
                 foreach (var run in new List<QueryRun>(Runs.Values))
                     Complete(run, QueryOutcome.Cancelled, null, "Выход из приложения.");
                 foreach (var query in new List<Query>(Registry.Queries))

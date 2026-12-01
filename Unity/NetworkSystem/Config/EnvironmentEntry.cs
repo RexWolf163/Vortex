@@ -25,12 +25,13 @@ namespace Vortex.Unity.NetworkSystem.Config
 
         /// <summary>Собрать окружение ядра из ключа и пар этого элемента.</summary>
         internal NetworkEnvironment ToEnvironment() =>
-            new(key, hosts.Select(host => new KeyValuePair<string, string>(host.Name, host.Address)));
+            new(key, hosts.Select(host => new KeyValuePair<string, string>(host.Name, host.Address)),
+                hosts.Where(host => host.Disabled).Select(host => host.Name));
 
 #if UNITY_EDITOR
         /// <summary>
         /// Ошибки состава хостов относительно общего списка: пустое окружение, пара без имени, повтор имени,
-        /// имя не из списка, пустой адрес, нет адреса для имени из списка.
+        /// имя не из списка, пустой адрес у невыключенного хоста, нет адреса для имени из списка.
         /// </summary>
         /// <param name="hostNames">Общий список имён хостов ассета.</param>
         /// <param name="label">Подпись окружения в сообщениях.</param>
@@ -56,7 +57,7 @@ namespace Vortex.Unity.NetworkSystem.Config
                     errors.Add($"{label}: хост «{host.Name}» повторяется.");
                 else if (!hostNames.Contains(host.Name))
                     errors.Add($"{label}: хоста «{host.Name}» нет в общем списке.");
-                if (string.IsNullOrEmpty(host.Address))
+                if (string.IsNullOrEmpty(host.Address) && !host.Disabled)
                     errors.Add($"{label}: у хоста «{host.Name}» пустой адрес.");
             }
 

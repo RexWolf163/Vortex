@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Vortex.Core.NetworkSystem.Config;
 using Vortex.Core.NetworkSystem.Driver;
@@ -6,8 +7,8 @@ using Vortex.Core.System.Abstractions;
 namespace Vortex.Core.NetworkSystem
 {
     /// <summary>
-    /// Прокладка к транспорту: отдаёт настройки связи, превращает подготовленную попытку в объект попытки,
-    /// объявляет возможности транспорта на текущей платформе и сообщает текущую доступность сети.
+    /// Прокладка к транспорту: передаёт настройки связи контроллеру, превращает подготовленную попытку в объект
+    /// попытки, объявляет возможности транспорта на текущей платформе и сообщает текущую доступность сети.
     /// Логики запросов не содержит.
     /// </summary>
     /// <remarks>
@@ -16,9 +17,20 @@ namespace Vortex.Core.NetworkSystem
     public interface INetworkDriver : ISystemDriver
     {
         /// <summary>
-        /// Настройки связи драйвера. Контроллер вызывает после сигнала готовности драйвера
-        /// (<see cref="ISystemDriver.OnInit"/>). Объект один на всё время работы. <c>null</c> — ошибка
-        /// конфигурации: fast-fail контроллера.
+        /// Передать драйверу ссылку на ячейку настроек связи контроллера (по образцу индекса базы данных).
+        /// Контроллер вызывает при подключении драйвера, до <see cref="ISystemDriver.Init"/>. В
+        /// <see cref="ISystemDriver.Init"/> драйвер записывает по ссылке свои настройки, затем сообщает о
+        /// готовности (<see cref="ISystemDriver.OnInit"/>); проверяет настройки контроллер по этому сигналу.
+        /// Ошибка проверки обрывает инициализацию: драйвер исключение не перехватывает.
+        /// </summary>
+        /// <param name="link">Запись в ячейку контроллера: только сохраняет значение. Объект настроек — один на
+        /// всё время работы.</param>
+        void SetSettingsLink(Action<INetworkSettings> link);
+
+        /// <summary>
+        /// Текущие настройки связи драйвера — для самопроверки конфигурации
+        /// (<see cref="Bus.Network.SelfCheckConfiguration"/>). В работу контроллер берёт настройки по ссылке
+        /// (<see cref="SetSettingsLink"/>). <c>null</c> — драйвер не инициализирован.
         /// </summary>
         INetworkSettings GetSettings();
 

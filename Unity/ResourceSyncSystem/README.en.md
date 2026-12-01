@@ -16,7 +16,8 @@ Features:
 
 - `ResourceSyncSettings` — settings asset: provider list and entry length limit, error box in the inspector
 - `ResourceProvider<TContent>` — provider base class: key, launch mode, query target, content kind
-- Kit providers: `StringProvider` (UTF-8 text), `TextureProvider` (PNG or JPG image) and `DictionaryContentProvider` ("string → string" dictionary via the network body provider)
+- Kit providers: `StringProvider` (UTF-8 text), `TextureProvider` (PNG or JPG image) and `DictionaryContentProvider` ("string → string" dictionary via the network body provider); `DictionaryProvider<TContent>` — the base of dictionary providers for your own kinds
+- Images as separate files (`storeInFile` on `TextureProvider`, `storeImagesInFiles` on dictionary providers): the entry keeps an `rsfile:<sha256>` link, so images do not grow the save; storage and reading — `StringExtFile` (the `Unity/Extensions` README)
 - Kit views: `ResourceTextView` (localized text from a "language → translation" dictionary) and `ResourceSpriteView` (image) — show the entry by key, a default value until data arrives
 - `ResourceRequestHandler` — start a provider from a button or `UnityEvent`
 - `[ResourceKey]` — dropdown of provider keys filtered by content kind
@@ -140,7 +141,7 @@ Add `ResourceTextView` or `ResourceSpriteView` to an object with `UIComponent`, 
 - No current language in the entry, or the entry did not parse — the default key right away and a log error. There is no fallback to another language.
 - The display is refreshed on language change, localization readiness and application start. Before the application starts no text is set: the localization index may not be ready.
 
-**`ResourceSpriteView`**: base64 → bytes → own texture → own sprite.
+**`ResourceSpriteView`**: value (base64 or an `rsfile:` file link) → bytes → own texture → own sprite (`StringExtFile.TryGetTexture`, `CreateSprite`).
 
 - The entry did not decode — default sprite and a log warning.
 - Ownership: each view has its own texture and sprite. The previous ones are destroyed when the value changes, its own — when the view is destroyed. The default sprite does not belong to the view. On an exception the new texture is destroyed and the previous one stays.
@@ -186,7 +187,7 @@ ResourceSyncSystem/
 ├── Handlers/ResourceRequestHandler.cs       # always present
 ├── Model/Content/                           # content kinds: ResourceContent, TextContent, TextureContent, DictionaryContent
 ├── Presets/ResourceSyncSettings.cs
-├── Providers/                               # base, StringProvider, TextureProvider, DictionaryContentProvider
+├── Providers/                               # base, StringProvider, TextureProvider, DictionaryProvider<T>, DictionaryContentProvider
 └── Views/                                   # ResourceTextView, ResourceSpriteView — always present
 ```
 
@@ -221,7 +222,7 @@ BeforeSceneLoad (package enabled)
 ├──────────────────────────────────────────────────────────┤
 │ Parse(query, data, cached) → string | refusal            │
 │ StringProvider            — UTF-8 text                   │
-│ TextureProvider           — base64 PNG/JPG               │
+│ TextureProvider           — base64 | rsfile: file        │
 │ DictionaryContentProvider — dictionary (Vortex)          │
 │ ▸ content kind: string format ↔ view                     │
 └─────────────────────────────┬────────────────────────────┘
@@ -240,7 +241,7 @@ BeforeSceneLoad (package enabled)
 ┌──────────────────────────────────────────────────────────┐
 │ 4. View · Views or a consumer package                    │
 ├──────────────────────────────────────────────────────────┤
-│ ResourceSpriteView — base64 → Texture2D → Sprite         │
+│ ResourceSpriteView — base64|file → Texture2D → Sprite    │
 │ ResourceTextView   — dictionary → language → text        │
 │ no entry / failure — default value                       │
 │ exception — log, display unchanged                       │
@@ -268,8 +269,10 @@ Kit providers do not use the `data` run argument. Success and 304 are judged by 
 | Provider | Success | 304 | Otherwise |
 |---|---|---|---|
 | `StringProvider` | Body as strict UTF-8; BOM stripped; empty body — empty string; invalid UTF-8 — failure. Charset from `Content-Type` is ignored | Previous entry; no entry — failure | Failure |
-| `TextureProvider` | Body is PNG or JPG with sides not larger than `maxSide`; value — base64 of the original bytes | Previous entry; no entry — failure | Failure |
-| `DictionaryContentProvider` | Body is read into `Dictionary<string, string>` via `Query.Read` (the body provider comes from the network settings); pairs with a `null` value are dropped; value — the dictionary in the Vortex serializer format | Previous entry; no entry — failure | Failure |
+| `TextureProvider` | Body is PNG or JPG with sides not larger than `maxSide`; value — base64 of the original bytes, with `storeInFile` — an `rsfile:<sha256>` file link | Previous entry; no entry — failure | Failure |
+| `DictionaryContentProvider` (`DictionaryProvider<TContent>`) | Body is read into `Dictionary<string, string>` via `Query.Read` (the body provider comes from the network settings); pairs with a `null` value are dropped; with `storeImagesInFiles`, image values (base64 PNG/JPG) go to files and the dictionary keeps links; value — the dictionary in the Vortex serializer format | Previous entry; no entry — failure | Failure |
+
+The `HostDisabled` network outcome (the host is disabled in the active environment, the `Unity/NetworkSystem` README) is, like other unsuccessful outcomes, turned by the kit providers into a failure without an error log: the cache does not change, views show the previous entry or the default.
 
 `DictionaryContentProvider`:
 
@@ -282,11 +285,22 @@ Kit providers do not use the `data` run argument. Success and 304 are judged by 
 - The size is read from the header without decoding: a huge image takes no memory.
 - The signature is checked even with `maxSide = 0`: not an image — failure.
 - JPEG is supported with SOF0–SOF2 markers (baseline, extended, progressive). Other JPEG variants are a failure.
-- The format "string = base64 of PNG/JPG bytes" is the contract of the `TextureProvider` ↔ `ResourceSpriteView` pair.
+- The format "string = base64 of PNG/JPG bytes or an `rsfile:<sha256>` link" is the contract of the `TextureProvider` ↔ `ResourceSpriteView` pair.
 
-### Save growth
+### Your own dictionary kind
 
-The entry lives in the global save, which is rewritten entirely on every commit. base64 is about a third larger than the original image. Cap large textures: `maxSide` on `TextureProvider` and the entry length limit in the asset.
+A `[Serializable]` heir of `DictionaryProvider<TContent>` only sets the content kind; parsing, 304 and moving images to files are done by the base. The default of the "images to files" checkbox for a new provider is set through the base constructor `DictionaryProvider(bool storeImagesInFiles)`. Example — `BannerSetProvider` of the banners package.
+
+### Save growth and image files
+
+The entry lives in the global save, which is rewritten entirely on every commit. base64 is about a third larger than the original image. Cap large textures: `maxSide` on `TextureProvider` and the entry length limit in the asset — or store them as files.
+
+Images in files (`storeInFile`, `storeImagesInFiles`):
+
+- A file is `persistentDataPath/ResourceFiles/<sha256 of the content>`; identical bytes share one file, the file of the current entry is never overwritten.
+- Cleanup is deferred: when the cache becomes ready at startup (before this run's provider responses), files not referenced by any entry of the asset's providers are deleted. A cleanup failure is an error log; work goes on.
+- A missing file behind a link (deleted by hand) — the value is unreadable: a view shows the default, banners reject the set.
+- WebGL: after writes and deletes the storage is synced with IndexedDB (`FS.syncfs`).
 
 ---
 

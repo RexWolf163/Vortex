@@ -42,15 +42,11 @@ namespace Vortex.Core.NetworkSystem.Bus
 
         /// <summary>
         /// Последние обращения к источникам токена по ключу. Словарь читается и пишется только с главного
-        /// потока; завершённое обращение остаётся записью до следующего и к нему уже не присоединяются.
+        /// потока, писатель один — <see cref="RequestToken"/>; завершённое обращение остаётся записью до
+        /// следующего и к нему уже не присоединяются. Вызовы источника по ключу идут строго по очереди,
+        /// поэтому завершённое последнее обращение — последняя выдача токена этим источником.
         /// </summary>
         private static readonly Dictionary<string, TokenRequest> TokenRequests = new();
-
-        /// <summary>
-        /// Последний токен, полученный от источника, по ключу — чтобы после ответа 401 не просить новый
-        /// токен, если источник уже выдал другой, чем тот, с которым ушла отклонённая попытка.
-        /// </summary>
-        private static readonly Dictionary<string, string> LastTokens = new();
 
         /// <summary>
         /// Зарегистрировать источник токена под ключом. Повторная регистрация ключа заменяет прежний источник,
@@ -93,8 +89,10 @@ namespace Vortex.Core.NetworkSystem.Bus
                 if (ShouldStop(run))
                     return (true, false, null);
 
-                // Отклонён старый токен, а источник с тех пор уже выдал другой — новый просить незачем
-                var isRefreshed = LastTokens.TryGetValue(key, out var last) && last != run.Token;
+                // Отклонён старый токен, а источник с тех пор уже выдал другой — новый просить незачем.
+                // Последняя выдача — токен последнего завершённого обращения по ключу
+                var isRefreshed = TokenRequests.TryGetValue(key, out var last) && last.IsDone
+                                  && !string.IsNullOrEmpty(last.Token) && last.Token != run.Token;
                 var needNew = afterReject && !isRefreshed;
                 var request = RequestToken(key, needNew);
                 while (!request.IsDone)
@@ -111,7 +109,6 @@ namespace Vortex.Core.NetworkSystem.Bus
                 if (string.IsNullOrEmpty(request.Token))
                     return (false, false, request.Token);
 
-                LastTokens[key] = request.Token;
                 // Запросу нужен был новый токен, а присоединиться пришлось к обращению без признака,
                 // и оно вернуло тот же отклонённый токен. Оно завершено — следующее обращение создаст
                 // сам запрос, уже с признаком: вызовы источника идут по очереди, не параллельно

@@ -131,7 +131,7 @@ Drivers/Mock/
 └── MockAttempt.cs
 ```
 
-Driver initialization: disconnect from the panel slot → asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate → store settings and capabilities → reset tweaks → connect to the slot → ready signal to the core. Re-initializing the same instance takes the same path. If it fails, the driver keeps its previous settings and the panel slot stays empty.
+Driver initialization: disconnect from the panel slot → asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate → store settings and capabilities → reset tweaks → connect to the slot → write the settings into the core cell through the link (`SetSettingsLink`) → ready signal; on it the core validates the settings. Re-initializing the same instance takes the same path. If the mock validation fails, the driver keeps its previous settings and the panel slot stays empty. If the core rejects the settings, the network stays not ready while the panel slot is already connected.
 
 Registration has two entry points: `[RuntimeInitializeOnLoadMethod]` at application start, and a deferred editor call after import and compilation (in Play Mode it is postponed until the editor returns to Edit Mode). The core accepts the driver only if it is selected in DriverConfig.
 

@@ -1,0 +1,28 @@
+{
+    "name": "ru.vortex.sdk.banners",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.resourcesync",
+        "ru.vortex.core.resourcesync",
+        "ru.vortex.core.networksystem",
+        "ru.vortex.core.masksystem",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.extensions",
+        "ru.vortex.extensions",
+        "ru.vortex.unity.app",
+        "ru.vortex.unity.ui.misc",
+        "ru.vortex.unity.editortools"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_BANNERS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

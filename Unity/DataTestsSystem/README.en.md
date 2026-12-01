@@ -396,6 +396,8 @@ And the platform setting "Allow downloads over HTTP" (`PlayerSettings.insecureHt
 | Development only | OK | warning "http host while http is development only" — requests fail in a release build |
 | Always allowed | warning "Platform allows http" | no findings |
 
+A host disabled in an environment (the "Выкл" checkbox, the `Unity/NetworkSystem` README) gets no requests: its address is skipped by the http check, and an empty address on it is not an environment error.
+
 | Category | Severity | Condition |
 |---|---|---|
 | OK | ok | The settings self-check passed (one finding with the host list); a settings asset without errors; the platform forbids http at least in release builds; the field's host is in the shared host list |

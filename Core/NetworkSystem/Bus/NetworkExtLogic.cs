@@ -13,9 +13,12 @@ namespace Vortex.Core.NetworkSystem.Bus
     /// </summary>
     public partial class Network
     {
-        /// <summary>Настройки связи, полученные от драйвера и проверенные. До готовности — fast-fail.</summary>
+        /// <summary>
+        /// Настройки связи, полученные от драйвера и проверенные. Гейт работы сети: пока система не
+        /// инициализирована (<c>IsInit == false</c>) — fast-fail, через него проходят все обращения к настройкам.
+        /// </summary>
         internal static INetworkSettings NetworkSettings =>
-            _settings ?? throw Fail("Сеть не готова: драйвер не подключён или его настройки ещё не получены.");
+            IsInit ? _settings : throw Fail("Сеть не готова: драйвер не подключён или его инициализация не прошла.");
 
         /// <summary>
         /// Запустить запрос: проверки при запуске, реестр, очередь. Допустимо только для запроса в состоянии
@@ -153,8 +156,23 @@ namespace Vortex.Core.NetworkSystem.Bus
             return RuleController.FindBodyProvider(settings, maskInput).Deserialize<T>(bytes);
         }
 
-        /// <summary>Драйвер подключён: настройки берутся, когда он сообщит о готовности.</summary>
-        protected override void OnDriverConnect() => OnInit += OnDriverReady;
+        /// <summary>
+        /// Драйвер подключён: сеть не готова до проверки настроек нового подключения; подписка на сигнал
+        /// готовности драйвера; ссылка на ячейку настроек (по образцу индекса базы данных).
+        /// </summary>
+        /// <remarks>
+        /// База вызывает этот метод до своей подписки на <c>OnInit</c> драйвера
+        /// (<c>SystemController.SetDriver</c>), поэтому <see cref="OnDriverReady"/> срабатывает раньше её
+        /// обработчика: настройки проверены до <c>IsInit = true</c>.
+        /// </remarks>
+        protected override void OnDriverConnect()
+        {
+            _settings = null;
+            _receivedSettings = null;
+            Driver.OnInit -= OnDriverReady;
+            Driver.OnInit += OnDriverReady;
+            Driver.SetSettingsLink(ReceiveSettings);
+        }
 
         /// <summary>
         /// Драйвер отключается — это происходит только при замене драйвера, а смены драйвера в рантайме нет:

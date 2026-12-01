@@ -82,6 +82,9 @@ namespace Vortex.Core.NetworkSystem.Bus
             /// </summary>
             public bool HoldsSlot;
 
+            /// <summary>Хост выключен в активном окружении: запрос не отправляется.</summary>
+            public bool IsHostDisabled;
+
             /// <summary>Запрос завершён: ведение должно остановиться.</summary>
             public bool IsFinished;
 

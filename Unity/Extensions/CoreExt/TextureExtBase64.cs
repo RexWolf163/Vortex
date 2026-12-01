@@ -50,10 +50,10 @@ namespace Vortex.Core.Extensions.LogicExtensions
         {
             try
             {
-                if (string.IsNullOrEmpty(base64))
-                    throw new ArgumentException("Base64 string is null or empty");
+                // Разбор значения — общий (StringExtFile); сжатие GZip — формат этого расширения
+                if (!base64.TryGetFile(out var bytes, out var error))
+                    throw new ArgumentException(error);
 
-                var bytes = Convert.FromBase64String(base64);
                 if (IsGZip(bytes))
                     bytes = Decompress(bytes);
 
