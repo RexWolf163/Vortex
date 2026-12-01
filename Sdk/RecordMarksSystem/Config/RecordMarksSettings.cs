@@ -1,5 +1,9 @@
 using UnityEngine;
 using Vortex.Unity.CoreAssetsSystem;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.RecordMarksSystem.Config
 {
@@ -21,6 +25,9 @@ namespace Vortex.Sdk.RecordMarksSystem.Config
     /// </summary>
     [CreateAssetMenu(fileName = "RecordMarksSettings", menuName = "Vortex/Settings/RecordMarks")]
     public class RecordMarksSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         /// <summary>
         /// Идентификаторы меток, сохраняемых per-slot. Рекомендуемая форма имени —
@@ -45,36 +52,51 @@ namespace Vortex.Sdk.RecordMarksSystem.Config
 #if UNITY_EDITOR
         private void OnValidate()
         {
-            WarnEmptyOrDuplicate(slotMarks, nameof(slotMarks));
-            WarnEmptyOrDuplicate(globalMarks, nameof(globalMarks));
-            WarnCrossOverlap();
+            foreach (var issue in SelfCheck())
+                Debug.LogWarning($"[RecordMarksSettings] {issue.Message}", this);
         }
 
-        private void WarnEmptyOrDuplicate(string[] list, string listName)
+        /// <summary>Самопроверка для Data Tests — те же правила, что у OnValidate (предупреждения).</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            CheckEmptyOrDuplicate(slotMarks, nameof(slotMarks), issues);
+            CheckEmptyOrDuplicate(globalMarks, nameof(globalMarks), issues);
+            CheckCrossOverlap(issues);
+            return issues;
+        }
+
+        private static void CheckEmptyOrDuplicate(string[] list, string listName, List<SelfCheckIssue> issues)
         {
             if (list == null) return;
-            var seen = new System.Collections.Generic.HashSet<string>();
-            foreach (var mark in list)
+            var seen = new HashSet<string>();
+            for (var i = 0; i < list.Length; i++)
             {
+                var mark = list[i];
+                var field = $"{listName}[{i}]";
                 if (string.IsNullOrWhiteSpace(mark))
                 {
-                    Debug.LogWarning($"[RecordMarksSettings] Пустое имя метки в '{listName}'.", this);
+                    issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Warning, $"Пустое имя метки в '{listName}'."));
                     continue;
                 }
                 if (!seen.Add(mark))
-                    Debug.LogWarning($"[RecordMarksSettings] Дубликат метки '{mark}' в '{listName}'.", this);
+                    issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Warning,
+                        $"Дубликат метки '{mark}' в '{listName}'."));
             }
         }
 
-        private void WarnCrossOverlap()
+        private void CheckCrossOverlap(List<SelfCheckIssue> issues)
         {
             if (slotMarks == null || globalMarks == null) return;
-            var slot = new System.Collections.Generic.HashSet<string>(slotMarks);
-            foreach (var mark in globalMarks)
+            var slot = new HashSet<string>(slotMarks);
+            for (var i = 0; i < globalMarks.Length; i++)
+            {
+                var mark = globalMarks[i];
                 if (!string.IsNullOrWhiteSpace(mark) && slot.Contains(mark))
-                    Debug.LogWarning(
-                        $"[RecordMarksSettings] Метка '{mark}' присутствует и в slot, и в global. " +
-                        "Одна метка может жить только в одном хранилище.", this);
+                    issues.Add(new SelfCheckIssue($"{nameof(globalMarks)}[{i}]", SelfCheckIssueKind.Warning,
+                        $"Метка '{mark}' присутствует и в slot, и в global. " +
+                        "Одна метка может жить только в одном хранилище."));
+            }
         }
 #endif
     }

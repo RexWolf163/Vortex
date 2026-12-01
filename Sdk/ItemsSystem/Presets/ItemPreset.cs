@@ -9,7 +9,9 @@ using Vortex.Sdk.ItemsSystem.Model;
 using Vortex.Unity.DatabaseSystem.Presets;
 using Vortex.Unity.ExtensibleEnumSystem.Attributes;
 #if UNITY_EDITOR
+using System.Linq;
 using UnityEditor;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
 namespace Vortex.Sdk.ItemsSystem.Presets
@@ -31,6 +33,9 @@ namespace Vortex.Sdk.ItemsSystem.Presets
     /// </summary>
     [CreateAssetMenu(fileName = "ItemModel", menuName = "Database/Item")]
     public class ItemPreset : RecordPreset<ItemModel>
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeReference]
         [InfoBox("$ValidationMessage", InfoMessageType.Error, "$HasValidationError")]
@@ -78,26 +83,32 @@ namespace Vortex.Sdk.ItemsSystem.Presets
             }
         }
 
+        private string Validate() => string.Join("\n", CollectIssues().Select(issue => issue.Message));
+
+        /// <summary>Самопроверка для Data Tests — тот же источник, что у плашки, без кеша.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => CollectIssues();
+
         /// <summary>
         /// Проверяет состав на нарушения, которые иначе всплывут только в рантайме: пустые слоты,
         /// повтор класса, занятое назначение и свойство без единого интерфейса назначения —
         /// такое свойство найти невозможно, оно инертно.
         /// </summary>
-        private string Validate()
+        private List<SelfCheckIssue> CollectIssues()
         {
+            var issues = new List<SelfCheckIssue>();
             if (properties == null || properties.Length == 0)
-                return string.Empty;
+                return issues;
 
-            var errors = new List<string>();
             var classes = new HashSet<Type>();
             var taken = new Dictionary<Type, Type>();
 
             for (var i = 0; i < properties.Length; i++)
             {
+                var field = $"{nameof(properties)}[{i}]";
                 var property = properties[i];
                 if (property == null)
                 {
-                    errors.Add($"[{i}] пустой слот");
+                    issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error, $"[{i}] пустой слот"));
                     continue;
                 }
 
@@ -106,14 +117,16 @@ namespace Vortex.Sdk.ItemsSystem.Presets
                 {
                     // Назначения уже заняты первым вхождением класса — вторая жалоба на ту же
                     // причину только зашумила бы список.
-                    errors.Add($"[{i}] {propertyType.Name}: класс уже присутствует в составе");
+                    issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error,
+                        $"[{i}] {propertyType.Name}: класс уже присутствует в составе"));
                     continue;
                 }
 
                 var purposes = ItemsBus.GetPurposeInterfaces(propertyType);
                 if (purposes.Length == 0)
                 {
-                    errors.Add($"[{i}] {propertyType.Name}: нет интерфейсов назначения — свойство недостижимо");
+                    issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error,
+                        $"[{i}] {propertyType.Name}: нет интерфейсов назначения — свойство недостижимо"));
                     continue;
                 }
 
@@ -121,7 +134,8 @@ namespace Vortex.Sdk.ItemsSystem.Presets
                 {
                     if (taken.TryGetValue(purpose, out var owner))
                     {
-                        errors.Add($"[{i}] {propertyType.Name}: назначение {purpose.Name} уже занято ({owner.Name})");
+                        issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error,
+                            $"[{i}] {propertyType.Name}: назначение {purpose.Name} уже занято ({owner.Name})"));
                         continue;
                     }
 
@@ -129,7 +143,7 @@ namespace Vortex.Sdk.ItemsSystem.Presets
                 }
             }
 
-            return errors.Count == 0 ? string.Empty : string.Join("\n", errors);
+            return issues;
         }
 
         #endregion

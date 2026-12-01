@@ -114,13 +114,6 @@ namespace Vortex.Core.NetworkSystem.Controllers
                     throw Fail($"правило авторизации №{index}: ключ источника токена у провайдера пуст.");
                 index++;
             }
-
-            index = 0;
-            foreach (var mask in settings.AllowedHttpHosts)
-            {
-                ValidateMask(mask, $"разрешённый http-хост №{index}");
-                index++;
-            }
         }
 
         private static void ValidateMask(Mask mask, string place)

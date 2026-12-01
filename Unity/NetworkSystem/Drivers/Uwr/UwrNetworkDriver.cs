@@ -127,7 +127,7 @@ namespace Vortex.Unity.NetworkSystem.Drivers.Uwr
         /// <inheritdoc/>
         /// <remarks>
         /// Ровно один ассет в папках Resources (без создания), лимит редиректов, тот же ассет, с которым драйвер
-        /// инициализирован; в редакторе — ещё ошибки InfoBox ассета (состав хостов, покрытие http-адресов).
+        /// инициализирован; в редакторе — ещё ошибки InfoBox ассета (состав хостов и окружений).
         /// </remarks>
         public IReadOnlyList<string> SelfCheckConfiguration()
         {

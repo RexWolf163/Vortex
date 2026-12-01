@@ -12,6 +12,9 @@ using Vortex.Unity.EditorTools.Attributes;
 using Vortex.Unity.StateGraphSystem.Views;
 using Vortex.Unity.UI.Attributes;
 using Vortex.Unity.UI.StateSwitcher;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.CutsceneSystem.Handlers
 {
@@ -31,6 +34,9 @@ namespace Vortex.Unity.CutsceneSystem.Handlers
     /// Контент — префаб за <see cref="AssetHandle{T}"/>, выбирается по ключу катсцены
     /// </summary>
     public class CutsceneOrchestrator : MonoBehaviour
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [Serializable, ClassLabel("$Label")]
         private class Entry
@@ -174,12 +180,24 @@ namespace Vortex.Unity.CutsceneSystem.Handlers
 #if UNITY_EDITOR
         private void OnValidate()
         {
+            foreach (var issue in SelfCheck())
+                Debug.LogWarning($"[CutsceneOrchestrator] {issue.Message}", this);
+        }
+
+        /// <summary>Самопроверка для Data Tests — те же правила, что у OnValidate (предупреждения).</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
             var keys = new HashSet<string>();
-            foreach (var entry in cutscenes)
+            for (var i = 0; i < cutscenes.Length; i++)
+            {
+                var entry = cutscenes[i];
                 if (entry != null && !string.IsNullOrEmpty(entry.Key) && !keys.Add(entry.Key))
-                    Debug.LogWarning(
-                        $"[CutsceneOrchestrator] Ключ '{entry.Key}' повторяется в индексе — открывается первая запись.",
-                        this);
+                    issues.Add(new SelfCheckIssue($"{nameof(cutscenes)}[{i}]", SelfCheckIssueKind.Warning,
+                        $"Ключ '{entry.Key}' повторяется в индексе — открывается первая запись."));
+            }
+
+            return issues;
         }
 #endif
 

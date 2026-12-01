@@ -7,6 +7,10 @@ using UnityEngine.AddressableAssets;
 using Vortex.Unity.AssetCacheSystem.Attributes;
 using Vortex.Unity.AssetCacheSystem.Bus;
 using Vortex.Unity.UI.Misc;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.AssetCacheSystem.Handler
 {
@@ -15,6 +19,9 @@ namespace Vortex.Unity.AssetCacheSystem.Handler
     /// и связывание его данных с общим контекстом сцены через передачу содержимого DayaStorage контейнера
     /// </summary>
     public class DataStorageTransport : DataStorage
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [InfoBox(
             "Этот наследник от DataStorage предназначен для отключения/подключения GameObject массива и связывание его данных с общим контекстом сцены через передачу содержимого DayaStorage контейнера",
@@ -104,6 +111,17 @@ namespace Vortex.Unity.AssetCacheSystem.Handler
         }
 
         private bool HasChilds() => GetTarget().childCount > 0;
+
+        /// <summary>Самопроверка для Data Tests: слой загрузки должен быть пустым — контент приходит из префаба.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            if (HasChilds())
+                issues.Add(new SelfCheckIssue(nameof(targetForInstance), SelfCheckIssueKind.Error,
+                    $"Слой «{GetTarget().name}» содержит детей ({GetTarget().childCount}) — это не является " +
+                    "нормальной конфигурацией: контент загружается из префаба."));
+            return issues;
+        }
 
 #endif
     }

@@ -33,7 +33,6 @@ Out of scope:
 - `ru.vortex.core.networksystem`, `ru.vortex.core.masksystem`
 - `ru.vortex.system`, `ru.vortex.app` — UnityWebRequest driver registration and the application exit signal
 - `ru.vortex.unity.editortools` — the searchable dropdown for `[HostField]` (editor only)
-- `ru.vortex.unity.masksystem` — `UrlMask` for the http host check in the asset's InfoBox (editor only)
 - Odin Inspector — inspector attributes
 - `com.unity.nuget.newtonsoft-json` — only for the `ru.vortex.unity.networksystem.newtonsoft` assembly: it is compiled when the package is installed (the `VORTEX_NETWORK_NEWTONSOFT` symbol)
 
@@ -56,15 +55,16 @@ Out of scope:
 | | "address mask → body provider" exceptions | empty |
 | Load limits | concurrently running requests | 4 |
 | | request body / response size | 10 MB / 20 MB |
-| Protection | addresses allowed over http | empty |
-| | "address mask → authorization provider" rules | empty |
+| Protection | "address mask → authorization provider" rules | empty |
 | | follow redirects for requests with authorization | no |
 | | masked header and parameter names | `Authorization` |
 | | body length in the log, characters | 1024 |
 
 Rules are checked top to bottom until the first match. All environments must have the same set of host names — it is defined by the shared list. An error in the settings is a fast-fail when the driver connects.
 
-In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address, no address for a name from the list, an http host address for which no mask in "Protection → addresses allowed over http" lets any request through. An address mask (`UrlMask`) is matched by the scheme, host and port; the path is not matched — the request sets it, and a mask with a path (e.g. the `/test` prefix) lets part of the requests to the host through, which ones is decided at launch. Masks of other kinds are not split into address parts and count as possibly covering; invalid masks are not counted. The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed. The same errors are part of the driver self-check (`SelfCheckConfiguration`), so the Network Hosts check shows them too (the `Unity/DataTestsSystem` README).
+Host addresses may be `http` or `https`. Whether http is allowed in a build is decided by the platform: the Unity "Allow downloads over HTTP" setting (Player Settings), Android and iOS policies. If it allows http, the Network Hosts check gives a warning (the `Unity/DataTestsSystem` README). A token never goes over http: an authorization rule that matches an http address is a fast-fail.
+
+In the inspector, an InfoBox above the environments lists composition errors: an empty or duplicate environment key, an environment without addresses, a name not from the shared list, an empty address, no address for a name from the list. The "Синхронизировать" (Sync) button adds the missing names from the shared list to every environment with an empty address; extra names are not removed. The same errors are part of the driver self-check (`SelfCheckConfiguration`), so the Network Hosts check shows them too (the `Unity/DataTestsSystem` README).
 
 ### Asset setup example
 

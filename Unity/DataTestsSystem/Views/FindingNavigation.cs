@@ -1,5 +1,7 @@
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using Vortex.Unity.DataTestsSystem.Controllers;
 using Vortex.Unity.DataTestsSystem.Models;
 
 namespace Vortex.Unity.DataTestsSystem.Views
@@ -11,10 +13,19 @@ namespace Vortex.Unity.DataTestsSystem.Views
     {
         /// <summary>
         /// Подсветить файл находки и выделить объект по <see cref="FindingLocation.LocalFileId"/>, если он
-        /// загружается из файла (префаб, ассет). Для сцен выделяется сам файл сцены.
+        /// загружается из файла (префаб, ассет). В открытой сцене выделяется объект в иерархии, в закрытой —
+        /// сам файл сцены.
         /// </summary>
         public static void Ping(FindingLocation location)
         {
+            var sceneObject = FindSceneObject(location);
+            if (sceneObject != null)
+            {
+                EditorGUIUtility.PingObject(sceneObject);
+                Selection.activeObject = sceneObject;
+                return;
+            }
+
             var main = AssetDatabase.LoadMainAssetAtPath(location.AssetPath);
             if (main == null)
                 return;
@@ -48,6 +59,24 @@ namespace Vortex.Unity.DataTestsSystem.Views
                 return;
             EditorGUIUtility.PingObject(asset);
             Selection.activeObject = asset;
+        }
+
+        // Объект открытой сцены по LocalFileId: id считается так же, как при проверке (LocalObjectIds)
+        private static GameObject FindSceneObject(FindingLocation location)
+        {
+            if (location.LocalFileId == 0 || !location.AssetPath.EndsWith(".unity"))
+                return null;
+
+            var scene = SceneManager.GetSceneByPath(location.AssetPath);
+            if (!scene.IsValid() || !scene.isLoaded)
+                return null;
+
+            foreach (var root in scene.GetRootGameObjects())
+            foreach (var component in root.GetComponentsInChildren<Component>(true))
+                if (component != null && LocalObjectIds.Get(component) == location.LocalFileId)
+                    return component.gameObject;
+
+            return null;
         }
 
         private static Object FindLocalObject(FindingLocation location)

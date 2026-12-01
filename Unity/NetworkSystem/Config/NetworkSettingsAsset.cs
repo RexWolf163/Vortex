@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Sirenix.OdinInspector;
 using UnityEngine;
-using Vortex.Core.MaskSystem;
 using Vortex.Core.NetworkSystem.Config;
 using Vortex.Core.NetworkSystem.Model;
 using Vortex.Core.NetworkSystem.Model.Enums;
@@ -98,10 +97,6 @@ namespace Vortex.Unity.NetworkSystem.Config
         #region Защита
 
         [BoxGroup(SecurityGroup)]
-        [SerializeReference, Tooltip("Адреса, к которым разрешён доступ по http. Остальные http-адреса — ошибка.")]
-        private Mask[] allowedHttpHosts = new Mask[0];
-
-        [BoxGroup(SecurityGroup)]
         [SerializeField, Tooltip("Правила авторизации «маска адреса → провайдер авторизации». Сверху вниз " +
                                  "до первого совпадения; нет совпадения — запрос без авторизации.")]
         private AuthRuleEntry[] authRules = new AuthRuleEntry[0];
@@ -186,9 +181,6 @@ namespace Vortex.Unity.NetworkSystem.Config
         #region ISecuritySettings
 
         /// <inheritdoc/>
-        public IReadOnlyList<Mask> AllowedHttpHosts => allowedHttpHosts;
-
-        /// <inheritdoc/>
         public IReadOnlyList<AuthRule> AuthRules => _authRules ??= authRules.Select(entry => entry.ToRule()).ToArray();
 
         /// <inheritdoc/>
@@ -244,8 +236,7 @@ namespace Vortex.Unity.NetworkSystem.Config
         /// <summary>
         /// Ошибки общего списка хостов и окружений (текст InfoBox), по одной на строку; <c>null</c> — ошибок нет.
         /// Ядро проверяет часть этого при подключении драйвера (fast-fail) — здесь ошибка видна сразу при правке.
-        /// Покрытие http-адресов разрешёнными масками ядро проверяет только при отправке, поэтому эту часть
-        /// берёт самопроверка драйвера. Только редактор.
+        /// Только редактор.
         /// </summary>
         public string EnvironmentErrors()
         {
@@ -264,10 +255,6 @@ namespace Vortex.Unity.NetworkSystem.Config
             if (environments.Length == 0)
                 errors.Add("Нет ни одного окружения.");
 
-            // Пустые слоты пропускаются; валидность масок проверяет сама сверка хостов — без кэша маски,
-            // а невалидность отклоняет проверка ядра при подключении драйвера.
-            var allowedHttp = allowedHttpHosts.Where(mask => mask != null).ToArray();
-
             var keys = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < environments.Length; i++)
             {
@@ -280,7 +267,6 @@ namespace Vortex.Unity.NetworkSystem.Config
                 else if (!keys.Add(environment.Key))
                     errors.Add($"{label}: ключ повторяется.");
                 environment.CollectHostErrors(names, label, errors);
-                environment.CollectHttpErrors(allowedHttp, label, errors);
             }
 
             return errors.Count == 0 ? null : string.Join("\n", errors);

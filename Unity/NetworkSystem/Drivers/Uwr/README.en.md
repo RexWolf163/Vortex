@@ -49,7 +49,7 @@ Out of scope:
 
 The common connection settings (`NetworkSettingsAsset`, see the `Unity/NetworkSystem` README) plus the transport fields below.
 
-**Hosts.** The production asset defines the host names the game uses; the mock asset repeats this list. How to fill hosts and environments and what the InfoBox checks — the `Unity/NetworkSystem` README, "Settings asset" section. The addresses here are real: the request goes to the host address of the active environment, http — only for addresses from "Защита (Protection) → addresses allowed over http".
+**Hosts.** The production asset defines the host names the game uses; the mock asset repeats this list. How to fill hosts and environments and what the InfoBox checks — the `Unity/NetworkSystem` README, "Settings asset" section. The addresses here are real: the request goes to the host address of the active environment. Whether UnityWebRequest lets an http address through is decided by the Unity "Allow downloads over HTTP" setting.
 
 Transport fields:
 
@@ -97,7 +97,7 @@ Registration has two entry points: `[RuntimeInitializeOnLoadMethod]` at applicat
 
 Initialization: asset (in the editor outside Play Mode — create it if missing) → load exactly one asset from `Resources` → validate the redirect limit → run folder (first initialization only) → in Play Mode delete foreign folders → ready signal to the core. Re-initializing the same instance re-reads the asset. It does not touch the run folder or running attempts.
 
-The self-check (`SelfCheckConfiguration`) is the second wave after the core check (the `Core/NetworkSystem` README, "Configuration self-check"), without side effects: the asset is not created, the run folder is not touched. It checks: exactly one asset in `Resources`, the redirect limit, whether this is the asset the driver was initialized with (otherwise a "reinitialization required" error), in the editor — the asset's InfoBox errors (host composition, http address coverage). Result: `null` on an error (the text is in the log); in the editor — the shared host name list, outside the editor — an empty list.
+The self-check (`SelfCheckConfiguration`) is the second wave after the core check (the `Core/NetworkSystem` README, "Configuration self-check"), without side effects: the asset is not created, the run folder is not touched. It checks: exactly one asset in `Resources`, the redirect limit, whether this is the asset the driver was initialized with (otherwise a "reinitialization required" error), in the editor — the asset's InfoBox errors (host and environment composition). Result: `null` on an error (the text is in the log); in the editor — the shared host name list, outside the editor — an empty list.
 
 ### Run folder
 

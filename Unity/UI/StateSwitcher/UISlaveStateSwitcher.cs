@@ -1,5 +1,9 @@
 using Sirenix.OdinInspector;
 using UnityEngine;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.UI.StateSwitcher
 {
@@ -60,20 +64,42 @@ namespace Vortex.Unity.UI.StateSwitcher
             if (master == null)
                 return;
 
-            if (master == this)
+            var issue = MasterIssue();
+            if (issue != null)
+                Debug.LogError($"[UISlaveStateSwitcher] {name}: {issue}", this);
+        }
+
+        /// <summary>Самопроверка для Data Tests: проверки свитчера и связь с мастером.</summary>
+        public override IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>(base.SelfCheck());
+            if (master == null)
             {
-                Debug.LogError($"[UISlaveStateSwitcher] {name}: мастер — сам свитчер", this);
-                return;
+                issues.Add(new SelfCheckIssue(nameof(master), SelfCheckIssueKind.Error,
+                    "Мастер-свитчер не задан — при включении будет исключение."));
+                return issues;
             }
+
+            var issue = MasterIssue();
+            if (issue != null)
+                issues.Add(new SelfCheckIssue(nameof(master), SelfCheckIssueKind.Error, issue));
+            return issues;
+        }
+
+        // Ошибка связи с заданным мастером; null — ошибки нет
+        private string MasterIssue()
+        {
+            if (master == this)
+                return "мастер — сам свитчер";
 
             var own = States;
             var source = master.States;
             var mismatch = own.Length != source.Length;
             for (var i = 0; !mismatch && i < own.Length; i++)
                 mismatch = own[i].Name != source[i].Name;
-            if (mismatch)
-                Debug.LogError($"[UISlaveStateSwitcher] {name}: состояния не совпадают с мастером " +
-                               $"«{master.name}» — нажмите «Синхронизировать с мастером»", this);
+            return mismatch
+                ? $"состояния не совпадают с мастером «{master.name}» — нажмите «Синхронизировать с мастером»"
+                : null;
         }
 #endif
     }

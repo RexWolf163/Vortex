@@ -1,7 +1,9 @@
 {
     "name": "ru.vortex.unity.datatests",
     "rootNamespace": "",
-    "references": [],
+    "references": [
+        "ru.vortex.unity.datatests.selfcheck"
+    ],
     "includePlatforms": [
         "Editor"
     ],

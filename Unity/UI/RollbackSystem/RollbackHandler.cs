@@ -7,6 +7,10 @@ using Vortex.Unity.AppSystem.System.TimeSystem;
 using Vortex.Unity.UI.Attributes;
 using Vortex.Unity.UI.StateSwitcher;
 using Vortex.Unity.UI.TweenerSystem;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.UI.RollbackSystem
 {
@@ -22,6 +26,9 @@ namespace Vortex.Unity.UI.RollbackSystem
     /// разворачивает его. Сворачивание запроса и закрытие окна после выбора игрока — забота вёрстки.
     /// </summary>
     public class RollbackHandler : MonoBehaviour
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeReference, HideReferenceObjectPicker]
         private RollbackSource[] sources = new RollbackSource[0];
@@ -124,15 +131,29 @@ namespace Vortex.Unity.UI.RollbackSystem
 #if UNITY_EDITOR
         private void OnValidate()
         {
+            foreach (var issue in SelfCheck())
+                if (issue.Kind == SelfCheckIssueKind.Error)
+                    Debug.LogError($"[RollbackHandler] {issue.Message}", this);
+                else
+                    Debug.LogWarning($"[RollbackHandler] {issue.Message}", this);
+        }
+
+        /// <summary>Самопроверка для Data Tests — те же правила, что у OnValidate.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
             if (sources == null || sources.Length == 0)
             {
-                Debug.LogWarning("[RollbackHandler] Список источников пуст — откатывать нечего.", this);
-                return;
+                issues.Add(new SelfCheckIssue(nameof(sources), SelfCheckIssueKind.Warning,
+                    "Список источников пуст — откатывать нечего."));
+                return issues;
             }
 
-            foreach (var source in sources)
-                if (source == null)
-                    Debug.LogError("[RollbackHandler] Пустой элемент в списке источников.", this);
+            for (var i = 0; i < sources.Length; i++)
+                if (sources[i] == null)
+                    issues.Add(new SelfCheckIssue($"{nameof(sources)}[{i}]", SelfCheckIssueKind.Error,
+                        "Пустой элемент в списке источников."));
+            return issues;
         }
 #endif
     }

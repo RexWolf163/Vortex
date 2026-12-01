@@ -24,6 +24,8 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
     /// (<c>DirectAssetHandle.asset</c>) или адрессабл (<c>AddressableAssetHandle.reference</c>); null-хэндл или
     /// пустая ссылка — «Нет клипа», GUID без файла — «Потерянный клип». Адрессабельность клипа проверяет
     /// «Addressables».
+    /// Ещё по находке на пресет — ключ локализации (<c>textGuid</c>) и аудиоканал (<c>channel</c>) заданы. Наличие
+    /// ключа в локализации проверяет «Localization Keys», пустой ключ она не проверяет.
     /// </remarks>
     public sealed class VoicePresetsCheck : IDataCheck
     {
@@ -34,6 +36,11 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
         private const string CategoryNoClip = "no-clip";
         private const string CategoryMissing = "missing-clip";
         private const string CategoryBadLanguage = "bad-language";
+        private const string CategoryNoKey = "no-key";
+        private const string CategoryNoChannel = "no-channel";
+
+        private const string TextGuidField = "textGuid";
+        private const string ChannelField = "channel";
 
         private static readonly Regex VoiceRegex = new(@"^voices\[(\d+)\]\.(language|audio\.rid)$", RegexOptions.Compiled);
         private static readonly Regex RefRegex = new(@"^references\.RefIds\[(\d+)\]\.(rid|data\.asset|data\.reference\.m_AssetGUID)$", RegexOptions.Compiled);
@@ -45,6 +52,8 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
             new(CategoryNoClip, "Нет клипа", FindingSeverity.Error),
             new(CategoryMissing, "Потерянный клип", FindingSeverity.Error),
             new(CategoryBadLanguage, "Язык пустой или повторяется", FindingSeverity.Error),
+            new(CategoryNoKey, "Нет ключа локализации", FindingSeverity.Error),
+            new(CategoryNoChannel, "Нет аудиоканала", FindingSeverity.Error),
         };
 
         public string Id => CheckId;
@@ -69,6 +78,12 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
         {
             public string AssetPath;
             public UnityYamlDocument Document;
+
+            // Пустое значение YAML-разбор не сообщает: null — поле пустое
+            public string TextGuid;
+            public int TextGuidLine;
+            public string Channel;
+            public int ChannelLine;
             public readonly SortedDictionary<int, Voice> Voices = new();
             public readonly Dictionary<string, Handle> HandlesByRid = new(StringComparer.Ordinal);
         }
@@ -129,6 +144,22 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
             var references = new List<UnityYamlReference>();
             var documents = UnityYamlReader.Read(text, references, (doc, propertyPath, value, line) =>
             {
+                if (propertyPath == TextGuidField)
+                {
+                    var preset = Of(doc);
+                    preset.TextGuid = value;
+                    preset.TextGuidLine = line;
+                    return;
+                }
+
+                if (propertyPath == ChannelField)
+                {
+                    var preset = Of(doc);
+                    preset.Channel = value;
+                    preset.ChannelLine = line;
+                    return;
+                }
+
                 var voice = VoiceRegex.Match(propertyPath);
                 if (voice.Success)
                 {
@@ -188,6 +219,18 @@ namespace Vortex.Sdk.DataTestsAudioLocalization
             var doc = preset.Document;
             var label = $"AudioLocaleDataPreset «{doc.Name}»";
             var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            var keyLocation = new FindingLocation(preset.AssetPath, doc.FileId, label, TextGuidField, doc.Name,
+                preset.TextGuidLine);
+            yield return string.IsNullOrWhiteSpace(preset.TextGuid)
+                ? new CheckFinding(keyLocation, null, null, CategoryNoKey, "ключ локализации не задан — реплика недостижима")
+                : new CheckFinding(keyLocation, preset.TextGuid, null, CategoryOk);
+
+            var channelLocation = new FindingLocation(preset.AssetPath, doc.FileId, label, ChannelField, doc.Name,
+                preset.ChannelLine);
+            yield return string.IsNullOrWhiteSpace(preset.Channel)
+                ? new CheckFinding(channelLocation, null, null, CategoryNoChannel, "аудиоканал не задан — реплика немая")
+                : new CheckFinding(channelLocation, preset.Channel, null, CategoryOk);
 
             foreach (var (index, voice) in preset.Voices)
             {

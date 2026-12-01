@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Sdk.ContentTagsSystem.Model;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.ContentTagsSystem.Settings
 {
@@ -14,6 +17,9 @@ namespace Vortex.Sdk.ContentTagsSystem.Settings
     /// </summary>
     [CreateAssetMenu(fileName = "ContentSettings", menuName = "Vortex/Settings/Content Tags")]
     public class ContentSettings : ScriptableObject
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeField, Tooltip("Объявленные теги проекта.")]
         private List<ContentTag> tags = new();
@@ -86,6 +92,15 @@ namespace Vortex.Sdk.ContentTagsSystem.Settings
         }
 
 #if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests — проблемы <see cref="Validate"/> как предупреждения (как в OnValidate).</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            foreach (var problem in Validate())
+                issues.Add(new SelfCheckIssue(null, SelfCheckIssueKind.Warning, problem));
+            return issues;
+        }
+
         // Источник выпадашки активного издания. Метод существует только в редакторе: в билде инспектора нет.
         private IEnumerable<string> BundleKeys()
         {

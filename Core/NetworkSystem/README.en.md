@@ -181,7 +181,7 @@ If the driver provided no settings (its initialization failed), the core wave is
 ### Limitations
 
 - Main thread only. Waits poll once per frame through `UniTask.Yield()` — the Unity player loop is required.
-- `http` and `https` only; `http` only for addresses on the allow list.
+- `http` and `https` only. The core does not decide whether `http` is allowed — that is a platform setting (in Unity — "Allow downloads over HTTP", Android and iOS policies). A token never goes over `http`.
 - No driver change at runtime: replacing it with another instance is a fast-fail.
 - Body and response byte arrays are passed by reference, without a copy.
 - Entering Play Mode without a domain reload is not supported: static state survives the run.

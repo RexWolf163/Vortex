@@ -9,6 +9,7 @@ using System;
 using UnityEditor;
 using Vortex.Unity.ResourceSyncSystem.Controllers;
 using Vortex.Unity.ResourceSyncSystem.Editor;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
 namespace Vortex.Unity.ResourceSyncSystem.Presets
@@ -31,6 +32,9 @@ namespace Vortex.Unity.ResourceSyncSystem.Presets
     /// </para>
     /// </remarks>
     public sealed class ResourceSyncSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeReference, HideReferenceObjectPicker]
         [InfoBox("$ProviderErrors", InfoMessageType.Error, "HasProviderErrors")]
@@ -101,18 +105,42 @@ namespace Vortex.Unity.ResourceSyncSystem.Presets
         private string CollectProviderErrors()
         {
             var errors = new List<string>();
-            var paths = ResourceSyncSettingsFinder.ActivePaths();
-            var path = AssetDatabase.GetAssetPath(this);
-            if (paths.Count > 1)
-                foreach (var active in paths)
-                    if (active == path)
-                    {
-                        errors.Add(ResourceSyncSettingsController.CountError(paths));
-                        break;
-                    }
+            var countError = ActiveCountError();
+            if (countError != null)
+                errors.Add(countError);
 
             errors.AddRange(ResourceSyncSettingsController.CollectErrors(this));
             return errors.Count == 0 ? null : string.Join("\n", errors);
+        }
+
+        // Ошибка числа ассетов — только у действующего ассета; null — ошибки нет
+        private string ActiveCountError()
+        {
+            var paths = ResourceSyncSettingsFinder.ActivePaths();
+            if (paths.Count <= 1)
+                return null;
+
+            var path = AssetDatabase.GetAssetPath(this);
+            foreach (var active in paths)
+                if (active == path)
+                    return ResourceSyncSettingsController.CountError(paths);
+            return null;
+        }
+
+        /// <summary>
+        /// Самопроверка для Data Tests: те же правила, что у плашки, без кеша. Пустой хост не входит — его ловит
+        /// Network Hosts.
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            var countError = ActiveCountError();
+            if (countError != null)
+                issues.Add(new SelfCheckIssue(null, SelfCheckIssueKind.Error, countError));
+
+            foreach (var error in ResourceSyncSettingsController.CollectErrors(this, checkHosts: false))
+                issues.Add(new SelfCheckIssue(nameof(providers), SelfCheckIssueKind.Error, error));
+            return issues;
         }
 #endif
     }

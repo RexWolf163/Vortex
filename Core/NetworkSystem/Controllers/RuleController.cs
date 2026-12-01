@@ -4,8 +4,7 @@ using Vortex.Core.NetworkSystem.Providers;
 namespace Vortex.Core.NetworkSystem.Controllers
 {
     /// <summary>
-    /// Выбор по маскам адреса — сверху вниз до первого совпадения: провайдер тела, правило авторизации,
-    /// разрешён ли http-хост.
+    /// Выбор по маскам адреса — сверху вниз до первого совпадения: провайдер тела, правило авторизации.
     /// </summary>
     internal static class RuleController
     {
@@ -25,15 +24,6 @@ namespace Vortex.Core.NetworkSystem.Controllers
                 if (rule.Mask.IsMatch(maskInput))
                     return rule;
             return null;
-        }
-
-        /// <summary>Входит ли http-адрес в список разрешённых http-хостов.</summary>
-        internal static bool IsHttpAllowed(ISecuritySettings settings, string maskInput)
-        {
-            foreach (var mask in settings.AllowedHttpHosts)
-                if (mask.IsMatch(maskInput))
-                    return true;
-            return false;
         }
     }
 }

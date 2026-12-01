@@ -9,7 +9,8 @@
         "ru.vortex.unity.CoreAssetsSystem",
         "ru.vortex.unity.extensions",
         "Unity.InputSystem",
-        "UniTask"
+        "UniTask",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

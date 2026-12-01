@@ -6,6 +6,7 @@ using Vortex.Unity.CoreAssetsSystem;
 #if UNITY_EDITOR
 using System.Linq;
 using UnityEngine.InputSystem;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
 namespace Vortex.Sdk.RebindSystem.Presets
@@ -17,6 +18,9 @@ namespace Vortex.Sdk.RebindSystem.Presets
     /// </summary>
     [Serializable]
     public class RebindSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [InfoBox("Группы устройств. У каждой команды — свои слоты в каждой группе.")]
         [SerializeField]
@@ -118,6 +122,20 @@ namespace Vortex.Sdk.RebindSystem.Presets
         {
             foreach (var problem in Validate())
                 Debug.LogError($"[RebindSettings] {problem}", this);
+            if (Groups.Count == 0)
+                Debug.LogWarning($"[RebindSettings] {EmptyGroupsWarning}", this);
+        }
+
+        private const string EmptyGroupsWarning = "Список групп пуст — система ничего не обслуживает.";
+
+        /// <summary>Самопроверка для Data Tests — те же правила, что у OnValidate.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = Validate().Select(problem => new SelfCheckIssue(null, SelfCheckIssueKind.Error, problem))
+                .ToList();
+            if (Groups.Count == 0)
+                issues.Add(new SelfCheckIssue(nameof(groups), SelfCheckIssueKind.Warning, EmptyGroupsWarning));
+            return issues;
         }
 
         private IEnumerable<string> Validate()
@@ -152,9 +170,6 @@ namespace Vortex.Sdk.RebindSystem.Presets
                 if (group.Slots < 1)
                     yield return $"у группы «{group.Key}» число слотов меньше 1.";
             }
-
-            if (Groups.Count == 0)
-                Debug.LogWarning("[RebindSettings] Список групп пуст — система ничего не обслуживает.", this);
 
             // Команды
             if (commands != null)

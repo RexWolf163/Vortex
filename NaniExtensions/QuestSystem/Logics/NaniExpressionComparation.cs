@@ -13,6 +13,7 @@ using ExpressionEvaluator = Naninovel.ExpressionEvaluator;
 using UniTask = Cysharp.Threading.Tasks.UniTask;
 #if UNITY_EDITOR
 using UnityEditor;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 using NExpr = Naninovel.Expression;
 #endif
 
@@ -32,6 +33,9 @@ namespace Vortex.NaniExtensions.QuestSystem.Logics
     /// </summary>
     [Serializable]
     public class NaniExpressionComparation : QuestLogic, INaniExpressionReference
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeField, HideLabel, OnValueChanged("ResetValidation")]
         [InfoBox("Выражение Naninovel: переменные, ==, !=, >, >=, <, <=, &&, ||, !, скобки, функции. " +
@@ -84,6 +88,18 @@ namespace Vortex.NaniExtensions.QuestSystem.Logics
         private void Validate()
         {
             _validationState = TryValidate(expression, out _validationMessage, out var warning) ? warning ? 3 : 1 : 2;
+        }
+
+        /// <summary>
+        /// Самопроверка для Data Tests (через владельца — <c>QuestPreset</c>): ошибки формулы. Предупреждение о
+        /// необъявленных переменных не входит — их ловит Nani Variables.
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            if (!TryValidate(expression, out var message, out _))
+                issues.Add(new SelfCheckIssue(nameof(expression), SelfCheckIssueKind.Error, message));
+            return issues;
         }
 
         /// <summary>

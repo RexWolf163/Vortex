@@ -16,7 +16,8 @@
         "ru.vortex.unity.CoreAssetsSystem",
         "ru.vortex.unity.ui.misc",
         "ru.vortex.core.assethandle",
-        "ru.vortex.logger"
+        "ru.vortex.logger",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -20,7 +20,10 @@ namespace Vortex.Unity.ResourceSyncSystem.Controllers
         /// Все ошибки ассета: пустой элемент списка, пустой или повторяющийся ключ, пустой хост. Пустой список —
         /// ошибок нет. Номера провайдеров — с 1.
         /// </summary>
-        internal static List<string> CollectErrors(ResourceSyncSettings settings)
+        /// <param name="checkHosts">
+        /// Проверять пустой хост. <c>false</c> — самопроверка Data Tests: пустой хост там ловит Network Hosts.
+        /// </param>
+        internal static List<string> CollectErrors(ResourceSyncSettings settings, bool checkHosts = true)
         {
             var errors = new List<string>();
             var numbersByKey = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -45,7 +48,7 @@ namespace Vortex.Unity.ResourceSyncSystem.Controllers
                 else
                     numbersByKey.Add(key, number);
 
-                if (string.IsNullOrEmpty(provider.Target.Host))
+                if (checkHosts && string.IsNullOrEmpty(provider.Target.Host))
                     errors.Add($"{label}: хост не задан.");
             }
 

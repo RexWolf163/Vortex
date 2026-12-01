@@ -12,7 +12,8 @@
         "Unity.InputSystem",
         "ru.vortex.unity.inputbussystem",
         "ru.vortex.unity.virtualcursorsystem",
-        "ru.vortex.localization"
+        "ru.vortex.localization",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

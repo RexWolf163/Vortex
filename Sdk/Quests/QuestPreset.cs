@@ -5,11 +5,18 @@ using Vortex.Core.DatabaseSystem.Model.Enums;
 using Vortex.Sdk.Quests.QuestRewardLogics;
 using Vortex.Sdk.Quests.QuestsLogics;
 using Vortex.Unity.DatabaseSystem.Presets;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.Quests
 {
     [CreateAssetMenu(fileName = "Quest", menuName = "Database/Quest Preset")]
     public class QuestPreset : RecordPreset<QuestModel>
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeReference, ListDrawerSettings(CustomAddFunction = "AddConditionsGroup")]
         [InfoBox("Условия старта: AND между группами (нужны ВСЕ — только тогда квест открывается) и внутри " +
@@ -100,6 +107,34 @@ namespace Vortex.Sdk.Quests
         private void OnValidate()
         {
             type = RecordTypes.MultiInstance;
+        }
+
+        /// <summary>
+        /// Самопроверка для Data Tests: собирает замечания вложенных условий, логик и наград, которые реализуют
+        /// <see cref="ISelfCheck"/>. Своих правил у пресета нет.
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            AddConditions(issues, nameof(startConditions), startConditions);
+            AddConditions(issues, nameof(interruptConditions), interruptConditions);
+            for (var i = 0; i < logic.Length; i++)
+                issues.AddNested($"{nameof(logic)}[{i}]", logic[i]);
+            for (var i = 0; i < rewards.Length; i++)
+                issues.AddNested($"{nameof(rewards)}[{i}]", rewards[i]);
+            return issues;
+        }
+
+        private static void AddConditions(List<SelfCheckIssue> issues, string field, QuestConditions[] groups)
+        {
+            for (var i = 0; i < groups.Length; i++)
+            {
+                if (groups[i] == null)
+                    continue;
+                var conditions = groups[i].Conditions;
+                for (var j = 0; j < conditions.Count; j++)
+                    issues.AddNested($"{field}[{i}].conditions[{j}]", conditions[j]);
+            }
         }
 #endif
     }

@@ -8,7 +8,8 @@
         "ru.vortex.unity.app",
         "ru.vortex.unity.editortools",
         "ru.vortex.unity.ui.misc",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

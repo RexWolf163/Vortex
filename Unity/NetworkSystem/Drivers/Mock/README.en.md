@@ -180,7 +180,7 @@ The code of other reaction kinds and the method under the "any" filter are not c
 - exactly one asset in the `Resources` folders;
 - the mock settings — as on initialization (above);
 - the found asset is the one the driver was initialized with; otherwise a "reinitialization required" error;
-- in the editor — the asset's InfoBox errors (host composition, http address coverage).
+- in the editor — the asset's InfoBox errors (host and environment composition).
 
 Result: `null` on an error (the text is in the log); in the editor — the shared host name list, in a development build — an empty list. The capabilities and forbidden headers snapshot is not compared with the asset: after editing them a reinitialization is required.
 

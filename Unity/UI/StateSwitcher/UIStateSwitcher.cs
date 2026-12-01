@@ -5,14 +5,20 @@ using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Core.ExtensibleEnumSystem.Abstractions;
 using Vortex.Unity.EditorTools.Attributes;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.UI.StateSwitcher
 {
     /// <summary>
-    /// Контроллер переключения состояний UI 
+    /// Контроллер переключения состояний UI
     /// </summary>
     [HideMonoScript]
     public class UIStateSwitcher : MonoBehaviour
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [OnInspectorGUI("OnInspectorGUI")]
 
@@ -383,6 +389,32 @@ namespace Vortex.Unity.UI.StateSwitcher
                 if (!state.IsValid())
                     Debug.LogError($"[UIStateSwitcher] state {name}.{state.Name} has errors!", this);
             }
+        }
+
+        /// <summary>
+        /// Самопроверка для Data Tests: пустые элементы состояний и элементы с ошибками настройки
+        /// (<see cref="StateItem.IsValid"/>) — тот же критерий, что у OnValidate, с точностью до элемента.
+        /// </summary>
+        public virtual IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            for (var i = 0; i < states.Length; i++)
+            {
+                var items = states[i].StateItems;
+                for (var j = 0; j < items.Length; j++)
+                {
+                    var item = items[j];
+                    var field = $"{nameof(states)}[{i}].stateItems[{j}]";
+                    if (item == null)
+                        issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error,
+                            $"Состояние «{states[i].Name}»: пустой элемент."));
+                    else if (!item.IsValid())
+                        issues.Add(new SelfCheckIssue(field, SelfCheckIssueKind.Error,
+                            $"Состояние «{states[i].Name}»: {item.DropDownItemName} настроен с ошибками."));
+                }
+            }
+
+            return issues;
         }
 #endif
 

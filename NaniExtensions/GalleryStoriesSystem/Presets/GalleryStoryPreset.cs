@@ -5,6 +5,10 @@ using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.NaniExtensions.GalleryStoriesSystem.Models;
 using Vortex.Unity.DatabaseSystem.Presets;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
 {
@@ -22,6 +26,9 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
     [CreateAssetMenu(fileName = "GalleryStoryPreset",
         menuName = "Database/Gallery/Story")]
     public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         // У InfoBox тип сообщения статичен (второй строковый аргумент — условие видимости), поэтому по боксу на статус
         [SerializeField, Naninovel.ReadOnly]
@@ -76,6 +83,19 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
         private bool IsScriptPathFound => !IsScriptPathEmpty && FindScriptByPath(scriptPath) != null;
 
         private bool IsScriptPathMissing => !IsScriptPathEmpty && FindScriptByPath(scriptPath) == null;
+
+        /// <summary>Самопроверка для Data Tests: пустой путь — предупреждение, сценарий не найден — ошибка.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            if (IsScriptPathEmpty)
+                issues.Add(new SelfCheckIssue(nameof(scriptPath), SelfCheckIssueKind.Warning,
+                    ScriptPathValidationMessage));
+            else if (IsScriptPathMissing)
+                issues.Add(new SelfCheckIssue(nameof(scriptPath), SelfCheckIssueKind.Error,
+                    ScriptPathValidationMessage));
+            return issues;
+        }
 
         /// <summary>
         /// Найти в проекте <see cref="Script"/>-ассет по <c>Path</c>. Editor-only, используется

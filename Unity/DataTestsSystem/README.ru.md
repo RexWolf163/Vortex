@@ -3,11 +3,12 @@
 > ⚠️ **Экспериментальный пакет** — не прошёл обкатку в продуктовой эксплуатации. Контракт проверки, модели отчёта, формат журнала отклонений и состав категорий могут измениться без обратной совместимости.
 
 **Namespace:** `Vortex.Unity.DataTestsSystem.*`
-**Сборки (все только Editor):**
+**Сборки (все только Editor, кроме `…selfcheck`):**
 
 | Сборка | Состав | defineConstraints |
 |---|---|---|
-| `ru.vortex.unity.datatests` | Каркас, разбор YAML, проверки Missing Scripts и Broken References | — |
+| `ru.vortex.unity.datatests` | Каркас, разбор YAML, проверки Missing Scripts, Broken References и Self Checks | — |
+| `ru.vortex.unity.datatests.selfcheck` | Контракт самопроверки `ISelfCheck` для рантайм-кода. Сборка рантаймовая, содержимое — под `#if UNITY_EDITOR`: в билде она пустая | — |
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
@@ -32,9 +33,10 @@
 | Broken References | `Broken References` | этот, `Checks/Assets` | Ссылка на объект, которого нет в файле (Missing); переопределения без цели |
 | Database GUIDs | `Database GUIDs` | этот, `Checks/Database` | Пустые и повторяющиеся GUID пресетов базы |
 | Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
-| Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; поля `QueryTarget` с неизвестным или пустым хостом |
+| Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; ошибки окружений всех ассетов настроек связи; http разрешён платформой или http-хосты при её запрете; поля `QueryTarget` с неизвестным или пустым хостом |
+| Self Checks | `Self Checks` | этот, `Checks/SelfCheck` | Замечания самопроверок `ISelfCheck` у компонентов в префабах и открытых сценах и у ScriptableObject |
 | Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel, ключи UI, глифы шрифтов |
-| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка или клипа |
+| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка, клипа, ключа локализации или аудиоканала |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.ru.md) | Сироты, неиспользуемые метки, битые переходы сценариев |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.ru.md) | Потеряшки переменных Naninovel, двойники по регистру |
 
@@ -54,7 +56,7 @@
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Только сборка проверок Addressables |
 | `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset` |
 | `Vortex.Unity.AudioSystem` | Только Sound Samples: тип `SoundSamplePreset` |
-| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, тип `QueryTarget` |
+| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, типы `QueryTarget` и `NetworkSettingsAsset` |
 
 Каркас от Addressables не зависит: без `ENABLE_ADDRESSABLES` сборка проверок Addressables не компилируется, остальное работает.
 
@@ -87,7 +89,7 @@
 
 | Столбец | Клик | Двойной клик |
 |---|---|---|
-| Файл | Подсветить файл, выделить объект | Открыть (префаб, сцену; текст — на строке записи) |
+| Файл | Подсветить файл, выделить объект; в открытой сцене — объект в иерархии | Открыть (префаб, сцену; текст — на строке записи) |
 | Владелец | Скопировать ключ владельца (тип компонента, тег локали…) | — |
 | Поле | Скопировать путь поля / ключ записи | — |
 | Цель | Подсветить ассет цели | — |
@@ -169,6 +171,56 @@ public string Fix(string categoryId, IReadOnlyList<CheckFinding> findings, IRead
 }
 ```
 
+### Самопроверка объекта (`ISelfCheck`)
+
+Проверку, которой нужны знания о самом объекте, проще написать внутри класса, чем отдельной проверкой по YAML. MonoBehaviour или ScriptableObject реализует `ISelfCheck`, проверка «Self Checks» находит его экземпляры и собирает ответы в общий отчёт. Сборка рантайм-кода ссылается на `ru.vortex.unity.datatests.selfcheck`.
+
+```csharp
+public class MyView : MonoBehaviour
+#if UNITY_EDITOR
+    , ISelfCheck
+#endif
+{
+    // Имя метода строкой: метод существует только в редакторе, nameof сломал бы билд
+    [SerializeField, ValidateInput("ValidateItems")]
+    private Item[] items = new Item[0];
+
+#if UNITY_EDITOR
+    public IReadOnlyList<SelfCheckIssue> SelfCheck() => CheckItems(items);
+
+    // Тот же источник для инспектора
+    private bool ValidateItems(Item[] value, ref string message)
+    {
+        var issues = CheckItems(value);
+        message = string.Join("\n", issues.Select(issue => issue.Message));
+        return issues.Count == 0;
+    }
+
+    private static List<SelfCheckIssue> CheckItems(Item[] value)
+    {
+        var issues = new List<SelfCheckIssue>();
+        var registry = FindAnyObjectByType<Registry>(FindObjectsInactive.Include);
+        if (registry == null)
+            issues.Add(new SelfCheckIssue(nameof(items), SelfCheckIssueKind.NoContext,
+                "Реестр не найден в открытых сценах — ссылки не проверены"));
+
+        for (var i = 0; i < value.Length; i++)
+            if (registry != null && !registry.Has(value[i].Id))
+                issues.Add(new SelfCheckIssue($"{nameof(items)}[{i}]", SelfCheckIssueKind.Error,
+                    $"{value[i].Id} нет в реестре"));
+        return issues;
+    }
+#endif
+}
+```
+
+- Интерфейс и тип замечания существуют только в редакторе: интерфейс подключается под `#if UNITY_EDITOR` вместе с методом.
+- Пустой список — норма. Замечание — поле, вид (`Error`, `Warning`, `NoContext`) и сообщение.
+- Контекст (связанные ассеты, объекты сцены) реализация собирает сама. Если для проверки не хватает данных, она возвращает `NoContext` с пояснением, а не норму.
+- Путь поля входит в ключ подтверждённого отклонения: разные значения адресуются разными путями (`items[3]`), иначе «Игнорировать» у одного скроет все.
+- Только чтение. Исключение не обрывает обход: оно становится находкой «Исключение», стек — в консоли.
+- Простые сериализуемые классы корнями обхода не являются: их проверяет владелец. Вложенный класс (например, элемент `[SerializeReference]`) может сам реализовать `ISelfCheck`, а владелец добавит его замечания с префиксом пути: `issues.AddNested($"logic[{i}]", logic[i])` (`SelfCheckNesting`; объект без `ISelfCheck` пропускается).
+
 ---
 
 ## Архитектура
@@ -191,7 +243,13 @@ DataTestsSystem/
 │   └── IgnoredFinding.cs          ← запись журнала (снимок находки, признак «устарело»)
 ├── Controllers/
 │   ├── DataTestsController.cs     ← поиск проверок, запуск, исправление, отчёты, журнал отклонений
-│   └── ProjectFiles.cs            ← сбор файлов проекта с учётом исключений
+│   ├── ProjectFiles.cs            ← сбор файлов проекта с учётом исключений
+│   └── LocalObjectIds.cs          ← id объекта в файле: ассет — по базе ассетов, объект сцены — по GlobalObjectId
+├── SelfCheck/                     ← сборка ru.vortex.unity.datatests.selfcheck (рантайм, под UNITY_EDITOR)
+│   ├── ISelfCheck.cs              ← контракт самопроверки
+│   ├── SelfCheckIssue.cs          ← замечание: поле, вид, сообщение
+│   ├── SelfCheckIssueKind.cs      ← Error / Warning / NoContext
+│   └── SelfCheckNesting.cs        ← AddNested: замечания вложенного объекта с префиксом пути
 ├── Views/
 │   ├── DataTestsWindow.cs         ← окно: отчёт, отклонения
 │   ├── DataTestsSettingsProvider.cs ← Project Settings: проверки и настройки
@@ -206,6 +264,8 @@ DataTestsSystem/
     │   ├── MissingScriptsCheck.cs
     │   ├── BrokenReferencesCheck.cs
     │   └── UnusedOverridesFixer.cs  ← пакетное Remove Unused Overrides
+    ├── SelfCheck/                 ← в сборке каркаса
+    │   └── SelfChecksCheck.cs
     ├── Addressables/              ← сборка ru.vortex.unity.datatests.addressables
     │   ├── AddressablesCheck.cs
     │   ├── AddressableGroupsCheck.cs
@@ -326,14 +386,50 @@ DataTestsSystem/
 
 Пустой хост Unity пишет без значения, поэтому присутствие цели определяется по полю `method`.
 
+Отдельно — каждый ассет настроек связи проекта (`NetworkSettingsAsset`, кроме исключённых папок): ошибки его окружений и общего списка хостов (`EnvironmentErrors`, та же плашка инспектора). Так видны ассеты неактивных драйверов: самопроверка видит только ассет активного. Ошибки активного ассета при этом показаны дважды — в находке самопроверки и в находке ассета.
+
+И настройка платформы «Allow downloads over HTTP» (`PlayerSettings.insecureHttpOption`; по ней Unity настраивает и cleartext на Android, и ATS на iOS). Ядро сети http не запрещает — это решает платформа:
+
+| Настройка | Находка настройки | Адрес хоста `http://…` в ассете настроек |
+|---|---|---|
+| Not allowed | OK | ошибка «http-хост при запрете http» — запросы к хосту упадут |
+| Development only | OK | предупреждение «http-хост при http только в development» — в релизной сборке запросы упадут |
+| Always allowed | предупреждение «Платформа разрешает http» | без находок |
+
 | Категория | Тяжесть | Условие |
 |---|---|---|
-| OK | норма | Самопроверка настроек прошла (одна находка со списком хостов); хост поля есть в общем списке хостов |
+| OK | норма | Самопроверка настроек прошла (одна находка со списком хостов); ассет настроек без ошибок; платформа запрещает http хотя бы в релизных сборках; хост поля есть в общем списке хостов |
 | Настройки связи с ошибками | ошибка | Самопроверка вернула ошибку или драйвер не подключён; в пояснении — ошибки из лога |
+| Ассет настроек связи с ошибками | ошибка | У ассета настроек есть ошибки окружений или общего списка хостов |
+| Платформа разрешает http | предупреждение | «Allow downloads over HTTP» = Always allowed: http открытым текстом и в релизных сборках |
+| http-хост при запрете http | ошибка | Адрес хоста `http://…`, а платформа http запрещает |
+| http-хост при http только в development | предупреждение | Адрес хоста `http://…`, а платформа разрешает http только в development-сборках |
 | Неизвестный хост | ошибка | Хоста нет в общем списке — запрос упадёт при запуске |
 | Пустой хост | предупреждение | Хост не выбран |
 
 Находка по настройкам привязана к ассету выбора драйверов (`DriverConfig`): какой ассет настроек у драйвера, проверка не знает — его имя есть в тексте ошибки. Не видны поля, которые сериализует Odin, и поля автосвойств с `[field: SerializeField]`.
+
+### Self Checks (`SelfChecksCheck`)
+
+Собирает ответы реализаций `ISelfCheck` (см. «Самопроверка объекта»):
+
+| Где | Как находится |
+|---|---|
+| Типы | `TypeCache`: неабстрактные MonoBehaviour и ScriptableObject с `ISelfCheck` |
+| `.prefab`, `.asset` | Отбор по тексту YAML: в файле есть GUID скрипта такого типа либо префаб вложен или унаследован от уже отобранного (`m_SourcePrefab`, транзитивно). Загружаются только отобранные файлы; в префабе проверяются все компоненты с `ISelfCheck`, включая вложенные экземпляры |
+| Открытые сцены | Все загруженные сцены в текущем состоянии в памяти, с несохранёнными правками. Экземпляры префабов в сцене проверяются отдельно от префаба-ассета: у них свои переопределения. Новая сцена без файла — в столбце «Файл» её имя с пометкой «не сохранена», перехода по клику нет |
+
+Префаб, открытый в Prefab Mode, проверяется по файлу на диске: несохранённые правки в нём не видны. Закрытые сцены не проверяются.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Самопроверка вернула пустой список (одна находка на экземпляр) |
+| Ошибка | ошибка | Замечание `Error` |
+| Предупреждение | предупреждение | Замечание `Warning` |
+| Нет контекста | предупреждение | Замечание `NoContext`: проверку нельзя выполнить без недостающих данных |
+| Исключение | ошибка | Самопроверка бросила исключение или вернула `null`; стек — в консоли |
+
+Владелец — «`Тип @ путь/в/иерархии`» или «`Тип «имя»`», ключ владельца — имя типа; поле — `SelfCheckIssue.Field`, пояснение — сообщение замечания.
 
 ---
 
@@ -342,6 +438,7 @@ DataTestsSystem/
 ### Вход
 - Файлы проекта под `Assets/` (кроме исключённых папок и того, что Unity не импортирует: сегменты с `.` в начале или `~` в конце).
 - Конфигурация Addressables (для проверок Addressables).
+- Открытые сцены в текущем состоянии (для Self Checks).
 
 ### Выход
 - Отчёт в окне и в Project Settings; файл экспорта.
@@ -357,6 +454,7 @@ DataTestsSystem/
 - Отчёты не переживают перекомпиляцию и перезапуск редактора.
 - Проверки синхронные; на больших проектах прогон занимает время (прогресс-бар с отменой).
 - Проверки по YAML не видят ссылок, созданных в коде, адресов строками и ассетов в `Packages/`.
+- Self Checks загружает отобранные префабы и ассеты, поэтому медленнее проверок по YAML. Результат зависит от открытых сцен, если самопроверки берут контекст из них.
 
 ---
 
@@ -377,8 +475,11 @@ DataTestsSystem/
 | «Исправить»: в файле есть подтверждённое отклонение категории | Файл пропущен целиком, причина — в итоге в консоли |
 | «Исправить»: файл открыт с несохранёнными изменениями | Файл пропущен, причина — в итоге |
 | Play Mode | Кнопка «Исправить» неактивна |
-| Network Hosts: сетевой драйвер не подключён или настройки с ошибкой | Одна находка «Настройки связи с ошибками», поля `QueryTarget` не проверяются |
+| Network Hosts: сетевой драйвер не подключён или настройки с ошибкой | Одна находка «Настройки связи с ошибками», поля `QueryTarget` не проверяются; ассеты настроек проверяются |
 | Network Hosts: ассет настроек исправлен после неудачной инициализации драйвера | Ошибка «нужна переинициализация»: драйвер перечитывает ассет только при инициализации (перекомпиляция скриптов) |
+| Self Checks: в проекте нет реализаций `ISelfCheck` | Пустой отчёт; открытые сцены считаются просмотренными |
+| Self Checks: самопроверка бросила исключение или вернула `null` | Находка «Исключение», стек — в консоли; обход продолжается |
+| Self Checks: сцена с несохранёнными правками | Проверяется состояние в памяти; сохранение — задача пользователя |
 
 ---
 
@@ -400,3 +501,8 @@ DataTestsSystem/
 | `UnityYamlReader.Read(text, references, onScalar)` / `IsTextYaml(text)` | Разбор YAML: документы, ссылки, скалярные значения |
 | `UnityYamlReader.OwnerLabel(doc, gameObjects, scriptNames, out ownerKey)` / `GameObjectNames(docs)` / `FormatPropertyPath(path)` | Подпись владельца и путь поля для находки |
 | `AssetGuidResolver.TryResolve(guid, out path)` / `IsGuid(value)` | GUID → путь существующего ассета |
+| `ISelfCheck.SelfCheck()` | Самопроверка объекта; пустой список — норма (только редактор) |
+| `SelfCheckIssue(field, kind, message)`, `Field`, `Kind`, `Message` | Замечание самопроверки |
+| `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Вид замечания |
+| `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Добавить замечания вложенного `ISelfCheck` с префиксом пути |
+| `LocalObjectIds.Get(obj)` | Id объекта в файле для `FindingLocation.LocalFileId`: ассета и объекта открытой сцены |

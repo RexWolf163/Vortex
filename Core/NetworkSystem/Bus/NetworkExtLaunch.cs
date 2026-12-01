@@ -17,8 +17,6 @@ namespace Vortex.Core.NetworkSystem.Bus
         {
             var address = UrlBuildController.Compose(query, settings);
             var probe = UrlBuildController.Resolve(address, address, query.Id);
-            if (probe.IsHttp && !RuleController.IsHttpAllowed(settings, probe.MaskInput))
-                throw Fail(query, "http-адрес не входит в список разрешённых http-хостов.");
 
             var authRule = RuleController.FindAuthRule(settings, probe.MaskInput);
             if (authRule != null)

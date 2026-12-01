@@ -1,17 +1,14 @@
 using System.Collections.Generic;
-using Vortex.Core.MaskSystem;
 
 namespace Vortex.Core.NetworkSystem.Config
 {
     /// <summary>
-    /// Защита: разрешённые http-хосты, правила авторизации, следование редиректам с авторизацией,
-    /// имена заголовков и параметров, скрываемых в логах, длина тела в логе.
+    /// Защита: правила авторизации, следование редиректам с авторизацией, имена заголовков и параметров,
+    /// скрываемых в логах, длина тела в логе. Разрешён ли http вообще, решает платформа (настройка Unity
+    /// «Allow downloads over HTTP», политики Android и iOS); токен по http не уходит в любом случае.
     /// </summary>
     public interface ISecuritySettings
     {
-        /// <summary>Маски адресов, для которых разрешён http. Остальные адреса — только https.</summary>
-        IReadOnlyList<Mask> AllowedHttpHosts { get; }
-
         /// <summary>Правила авторизации, в порядке проверки. Адрес без совпадения идёт без авторизации.</summary>
         IReadOnlyList<AuthRule> AuthRules { get; }
 

@@ -16,6 +16,9 @@ using Vortex.Unity.UI.VirtualCursorSystem.Bus;
 using Vortex.Unity.UI.UIComponents;
 using Vortex.Unity.UI.UIComponents.Attributes;
 using Vortex.Unity.UI.UIComponents.Parts;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.RebindSystem.Views
 {
@@ -48,6 +51,9 @@ namespace Vortex.Sdk.RebindSystem.Views
     /// Обновляется при изменении слотов команды, переключении активности групп и пересборке системы.
     /// </summary>
     public class InputActionView : MonoBehaviour
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeField, AutoLink,
          Tooltip("Хэндлер экшена: его экшен «Карта/Экшен» — команда, клавиша которой выводится.")]
@@ -277,6 +283,27 @@ namespace Vortex.Sdk.RebindSystem.Views
         private bool SecondModifierOverlaps() => secondModifierSpritePosition >= 0
                                                  && (secondModifierSpritePosition == keySpritePosition
                                                      || secondModifierSpritePosition == modifierSpritePosition);
+
+        /// <summary>
+        /// Самопроверка для Data Tests: связь с хэндлером (без неё при включении ошибка в лог) и наложение спрайтов
+        /// модификаторов (предупреждения инспектора).
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            if (actionHandler == null)
+                issues.Add(new SelfCheckIssue(nameof(actionHandler), SelfCheckIssueKind.Error,
+                    "Не связан InputActionHandler — клавиша не выводится."));
+            if (ModifierOverlapsKey())
+                issues.Add(new SelfCheckIssue(nameof(modifierSpritePosition), SelfCheckIssueKind.Warning,
+                    "Спрайт первого модификатора выводится в ту же часть-графику, что и спрайт клавиши: модификатор " +
+                    "перезапишет клавишу."));
+            if (SecondModifierOverlaps())
+                issues.Add(new SelfCheckIssue(nameof(secondModifierSpritePosition), SelfCheckIssueKind.Warning,
+                    "Спрайт второго модификатора выводится в ту же часть-графику, что и спрайт клавиши или первого " +
+                    "модификатора: перезапишет его."));
+            return issues;
+        }
 #endif
     }
 }

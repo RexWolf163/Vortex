@@ -3,11 +3,12 @@
 > ⚠️ **Experimental package** — has not been battle-tested in production. The check contract, report models, deviations log format and the set of categories may change without backwards compatibility.
 
 **Namespace:** `Vortex.Unity.DataTestsSystem.*`
-**Assemblies (all Editor only):**
+**Assemblies (all Editor only, except `…selfcheck`):**
 
 | Assembly | Contents | defineConstraints |
 |---|---|---|
-| `ru.vortex.unity.datatests` | Framework, YAML parsing, Missing Scripts and Broken References checks | — |
+| `ru.vortex.unity.datatests` | Framework, YAML parsing, Missing Scripts, Broken References and Self Checks checks | — |
+| `ru.vortex.unity.datatests.selfcheck` | The `ISelfCheck` self-check contract for runtime code. A runtime assembly whose contents are under `#if UNITY_EDITOR`: empty in a build | — |
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
@@ -32,9 +33,10 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Broken References | `Broken References` | this, `Checks/Assets` | Reference to an object missing in its file (Missing); overrides without a target |
 | Database GUIDs | `Database GUIDs` | this, `Checks/Database` | Empty and duplicate database preset GUIDs |
 | Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
-| Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; `QueryTarget` fields with an unknown or empty host |
+| Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; environment errors of every connection settings asset; http allowed by the platform or http hosts while it is forbidden; `QueryTarget` fields with an unknown or empty host |
+| Self Checks | `Self Checks` | this, `Checks/SelfCheck` | Issues reported by `ISelfCheck` self-checks of components in prefabs and open scenes and of ScriptableObjects |
 | Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents, UI keys, font glyphs |
-| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language or a clip |
+| Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language, a clip, a localization key or an audio channel |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.en.md) | Lost Naninovel variables, case twins |
 
@@ -54,7 +56,7 @@ Out of scope:
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Addressables checks assembly only |
 | `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset` |
 | `Vortex.Unity.AudioSystem` | Sound Samples only: `SoundSamplePreset` type |
-| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` type |
+| `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` and `NetworkSettingsAsset` types |
 
 The framework does not depend on Addressables: without `ENABLE_ADDRESSABLES` the Addressables checks assembly is not compiled, everything else works.
 
@@ -87,7 +89,7 @@ Row clicks:
 
 | Column | Click | Double click |
 |---|---|---|
-| File | Ping the file, select the object | Open (prefab, scene; text — at the record line) |
+| File | Ping the file, select the object; in an open scene — the object in the hierarchy | Open (prefab, scene; text — at the record line) |
 | Owner | Copy the owner key (component type, locale tag…) | — |
 | Field | Copy the field path / record key | — |
 | Target | Ping the target asset | — |
@@ -169,6 +171,56 @@ public string Fix(string categoryId, IReadOnlyList<CheckFinding> findings, IRead
 }
 ```
 
+### Object self-check (`ISelfCheck`)
+
+A check that needs knowledge of the object itself is easier to write inside the class than as a separate YAML check. A MonoBehaviour or ScriptableObject implements `ISelfCheck`; the "Self Checks" check finds its instances and collects the answers into the shared report. The runtime code assembly references `ru.vortex.unity.datatests.selfcheck`.
+
+```csharp
+public class MyView : MonoBehaviour
+#if UNITY_EDITOR
+    , ISelfCheck
+#endif
+{
+    // Method name as a string: the method exists only in the editor, nameof would break the build
+    [SerializeField, ValidateInput("ValidateItems")]
+    private Item[] items = new Item[0];
+
+#if UNITY_EDITOR
+    public IReadOnlyList<SelfCheckIssue> SelfCheck() => CheckItems(items);
+
+    // The same source for the inspector
+    private bool ValidateItems(Item[] value, ref string message)
+    {
+        var issues = CheckItems(value);
+        message = string.Join("\n", issues.Select(issue => issue.Message));
+        return issues.Count == 0;
+    }
+
+    private static List<SelfCheckIssue> CheckItems(Item[] value)
+    {
+        var issues = new List<SelfCheckIssue>();
+        var registry = FindAnyObjectByType<Registry>(FindObjectsInactive.Include);
+        if (registry == null)
+            issues.Add(new SelfCheckIssue(nameof(items), SelfCheckIssueKind.NoContext,
+                "Registry not found in open scenes — references not checked"));
+
+        for (var i = 0; i < value.Length; i++)
+            if (registry != null && !registry.Has(value[i].Id))
+                issues.Add(new SelfCheckIssue($"{nameof(items)}[{i}]", SelfCheckIssueKind.Error,
+                    $"{value[i].Id} is not in the registry"));
+        return issues;
+    }
+#endif
+}
+```
+
+- The interface and the issue type exist only in the editor: the interface is added under `#if UNITY_EDITOR` together with the method.
+- An empty list means OK. An issue is a field, a kind (`Error`, `Warning`, `NoContext`) and a message.
+- The implementation gathers its context (related assets, scene objects) itself. If data for the check is missing, it returns `NoContext` with an explanation, not OK.
+- The field path is part of the confirmed deviation key: address different values with different paths (`items[3]`), otherwise "Ignore" on one hides them all.
+- Read only. An exception does not stop the sweep: it becomes an "Exception" finding, the stack trace goes to the console.
+- Plain serializable classes are not sweep roots: their owner checks them. A nested class (for example, a `[SerializeReference]` element) can implement `ISelfCheck` itself, and the owner adds its issues with a path prefix: `issues.AddNested($"logic[{i}]", logic[i])` (`SelfCheckNesting`; an object without `ISelfCheck` is skipped).
+
 ---
 
 ## Architecture
@@ -191,7 +243,13 @@ DataTestsSystem/
 │   └── IgnoredFinding.cs          ← log entry (finding snapshot, "stale" flag)
 ├── Controllers/
 │   ├── DataTestsController.cs     ← check discovery, runs, fixing, reports, deviations log
-│   └── ProjectFiles.cs            ← project file collection with exclusions
+│   ├── ProjectFiles.cs            ← project file collection with exclusions
+│   └── LocalObjectIds.cs          ← object id in its file: asset — from the asset database, scene object — from GlobalObjectId
+├── SelfCheck/                     ← assembly ru.vortex.unity.datatests.selfcheck (runtime, under UNITY_EDITOR)
+│   ├── ISelfCheck.cs              ← self-check contract
+│   ├── SelfCheckIssue.cs          ← issue: field, kind, message
+│   ├── SelfCheckIssueKind.cs      ← Error / Warning / NoContext
+│   └── SelfCheckNesting.cs        ← AddNested: issues of a nested object with a path prefix
 ├── Views/
 │   ├── DataTestsWindow.cs         ← window: report, deviations
 │   ├── DataTestsSettingsProvider.cs ← Project Settings: checks and settings
@@ -206,6 +264,8 @@ DataTestsSystem/
     │   ├── MissingScriptsCheck.cs
     │   ├── BrokenReferencesCheck.cs
     │   └── UnusedOverridesFixer.cs  ← batch Remove Unused Overrides
+    ├── SelfCheck/                 ← in the framework assembly
+    │   └── SelfChecksCheck.cs
     ├── Addressables/              ← assembly ru.vortex.unity.datatests.addressables
     │   ├── AddressablesCheck.cs
     │   ├── AddressableGroupsCheck.cs
@@ -326,14 +386,50 @@ Then — every `QueryTarget` field in `.prefab`, `.asset`, `.unity` via YAML, wi
 
 Unity writes an empty host without a value, so a target is detected by its `method` field.
 
+Separately — every connection settings asset of the project (`NetworkSettingsAsset`, except excluded folders): errors of its environments and shared host list (`EnvironmentErrors`, the same inspector box). This shows the assets of inactive drivers: the self-check sees only the active one. Errors of the active asset are then shown twice — in the self-check finding and in the asset finding.
+
+And the platform setting "Allow downloads over HTTP" (`PlayerSettings.insecureHttpOption`; Unity also derives Android cleartext and iOS ATS from it). The network core does not forbid http — the platform decides:
+
+| Setting | Setting finding | Host address `http://…` in a settings asset |
+|---|---|---|
+| Not allowed | OK | error "http host while http is forbidden" — requests to the host fail |
+| Development only | OK | warning "http host while http is development only" — requests fail in a release build |
+| Always allowed | warning "Platform allows http" | no findings |
+
 | Category | Severity | Condition |
 |---|---|---|
-| OK | ok | The settings self-check passed (one finding with the host list); the field's host is in the shared host list |
+| OK | ok | The settings self-check passed (one finding with the host list); a settings asset without errors; the platform forbids http at least in release builds; the field's host is in the shared host list |
 | Connection settings errors | error | The self-check returned an error or no driver is connected; the details hold the errors from the log |
+| Connection settings asset errors | error | The settings asset has environment or shared host list errors |
+| Platform allows http | warning | "Allow downloads over HTTP" = Always allowed: plain-text http in release builds too |
+| http host while http is forbidden | error | A host address `http://…` while the platform forbids http |
+| http host while http is development only | warning | A host address `http://…` while the platform allows http only in development builds |
 | Unknown host | error | The host is not in the shared list — the request fails on launch |
 | Empty host | warning | No host selected |
 
 The settings finding is attached to the driver selection asset (`DriverConfig`): the check does not know which settings asset the driver uses — its name is in the error text. Fields serialized by Odin and auto-property fields with `[field: SerializeField]` are not seen.
+
+### Self Checks (`SelfChecksCheck`)
+
+Collects the answers of `ISelfCheck` implementations (see "Object self-check"):
+
+| Where | How it is found |
+|---|---|
+| Types | `TypeCache`: non-abstract MonoBehaviours and ScriptableObjects with `ISelfCheck` |
+| `.prefab`, `.asset` | Selected by YAML text: the file contains the script GUID of such a type, or the prefab is nested in or inherits from an already selected one (`m_SourcePrefab`, transitively). Only selected files are loaded; in a prefab every component with `ISelfCheck` is checked, nested instances included |
+| Open scenes | Every loaded scene in its current in-memory state, unsaved edits included. Prefab instances in a scene are checked separately from the prefab asset: they have their own overrides. A new scene without a file — the "File" column shows its name marked "not saved", clicking does not navigate |
+
+A prefab open in Prefab Mode is checked from its file on disk: its unsaved edits are not seen. Closed scenes are not checked.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The self-check returned an empty list (one finding per instance) |
+| Error | error | An `Error` issue |
+| Warning | warning | A `Warning` issue |
+| No context | warning | A `NoContext` issue: the check cannot run without the missing data |
+| Exception | error | The self-check threw or returned `null`; the stack trace is in the console |
+
+Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the type name; field — `SelfCheckIssue.Field`, details — the issue message.
 
 ---
 
@@ -342,6 +438,7 @@ The settings finding is attached to the driver selection asset (`DriverConfig`):
 ### Input
 - Project files under `Assets/` (except excluded folders and what Unity does not import: segments starting with `.` or ending with `~`).
 - Addressables configuration (for the Addressables checks).
+- Open scenes in their current state (for Self Checks).
 
 ### Output
 - The report in the window and in Project Settings; the export file.
@@ -357,6 +454,7 @@ The settings finding is attached to the driver selection asset (`DriverConfig`):
 - Reports do not survive recompilation or editor restart.
 - Checks are synchronous; on large projects a run takes time (progress bar with cancel).
 - YAML-based checks do not see references created in code, string addresses or assets in `Packages/`.
+- Self Checks loads the selected prefabs and assets, so it is slower than YAML checks. The result depends on the open scenes when self-checks take their context from them.
 
 ---
 
@@ -377,8 +475,11 @@ The settings finding is attached to the driver selection asset (`DriverConfig`):
 | "Fix": the file has a confirmed deviation of the category | The file is skipped entirely, the reason is in the console summary |
 | "Fix": the file is open with unsaved changes | The file is skipped, the reason is in the summary |
 | Play Mode | The "Fix" button is disabled |
-| Network Hosts: no network driver connected or the settings have an error | One "Connection settings errors" finding, `QueryTarget` fields are not checked |
+| Network Hosts: no network driver connected or the settings have an error | One "Connection settings errors" finding, `QueryTarget` fields are not checked; settings assets are checked |
 | Network Hosts: the settings asset was fixed after a failed driver initialization | Error "reinitialization required": the driver rereads the asset only on initialization (script recompilation) |
+| Self Checks: the project has no `ISelfCheck` implementations | Empty report; open scenes count as scanned |
+| Self Checks: a self-check threw or returned `null` | "Exception" finding, the stack trace is in the console; the sweep continues |
+| Self Checks: a scene with unsaved edits | The in-memory state is checked; saving is up to the user |
 
 ---
 
@@ -400,3 +501,8 @@ The settings finding is attached to the driver selection asset (`DriverConfig`):
 | `UnityYamlReader.Read(text, references, onScalar)` / `IsTextYaml(text)` | YAML parsing: documents, references, scalar values |
 | `UnityYamlReader.OwnerLabel(doc, gameObjects, scriptNames, out ownerKey)` / `GameObjectNames(docs)` / `FormatPropertyPath(path)` | Owner label and field path for a finding |
 | `AssetGuidResolver.TryResolve(guid, out path)` / `IsGuid(value)` | GUID → existing asset path |
+| `ISelfCheck.SelfCheck()` | Object self-check; an empty list means OK (editor only) |
+| `SelfCheckIssue(field, kind, message)`, `Field`, `Kind`, `Message` | Self-check issue |
+| `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Issue kind |
+| `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Add the issues of a nested `ISelfCheck` with a path prefix |
+| `LocalObjectIds.Get(obj)` | Object id in its file for `FindingLocation.LocalFileId`: an asset or an open scene object |

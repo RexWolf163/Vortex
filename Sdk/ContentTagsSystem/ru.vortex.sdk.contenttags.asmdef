@@ -5,7 +5,8 @@
         "ru.vortex.extensions",
         "ru.vortex.unity.ui.misc",
         "ru.vortex.unity.editortools",
-        "ru.vortex.extenums"
+        "ru.vortex.extenums",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
