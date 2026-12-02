@@ -370,7 +370,7 @@ public void StandNow() => stand.PlayInstant(); // idle_stand right away
 | Situation | Behavior |
 |-----------|----------|
 | Skeleton empty or destroyed; the component has no animation state (not a skeleton or data not loaded); channel < 0; target empty or missing from the skeleton; the chosen incoming animation missing from the skeleton | `Debug.LogError` with the reason, target, channel and skeleton name (log context — the skeleton); the channel is untouched. The holder is unknown to the chain — find it through the call stack |
-| Call before the skeleton is initialized (e.g. from another component's `Awake`) | "no animation state" error, no deferred launch |
+| Skeleton data not assigned or not loaded yet (e.g. an addressable `SkeletonDataAsset` before it is ready) | "no animation state" error, no deferred launch. An early call (e.g. from another component's `Awake`) works when data is assigned: Spine initializes the skeleton on the first access to its state |
 | External `SetAnimation` / `SetEmptyAnimation` / `ClearTrack` before the target starts | Spine removes the target from the queue |
 | External `AddAnimation` after `Play` returns | goes after the target |
 | A handler of a Spine event dispatched inside the incoming `SetAnimation` changes the channel itself (including `AddAnimation` or a nested launch) | the target is not queued — the nested call wins |
@@ -383,12 +383,14 @@ public void StandNow() => stand.PlayInstant(); // idle_stand right away
 `AnimationChain` implements `ISelfCheck` (partial file `AnimationChain.SelfCheck.cs`). A plain serializable class is not a root of the "Self Checks" sweep — the holder adds the chain's issues itself. The same method feeds the inspector boxes.
 
 ```csharp
+#if UNITY_EDITOR // ISelfCheck, SelfCheckIssue and AddNested exist in the editor only
 public IReadOnlyList<SelfCheckIssue> SelfCheck()
 {
     var issues = new List<SelfCheckIssue>();
     issues.AddNested(nameof(stand), stand);
     return issues;
 }
+#endif
 ```
 
 | Case | Kind | Path |
@@ -399,7 +401,7 @@ public IReadOnlyList<SelfCheckIssue> SelfCheck()
 | Target empty | `Error` | `target` |
 | Name missing from the skeleton | `Error` | `target`, `defaultIncoming`, `entries[i].condition`, `entries[i].incoming` |
 | Condition empty | `Error` | `entries[i].condition` |
-| Condition repeated (the first row wins) | `Error` on every repeat | `entries[i].condition` |
+| Condition repeated (the first row wins) | `Error` on every repeat after the first | `entries[i].condition` |
 
 Do not add an optional, unfilled chain to the holder's self-check: the empty skeleton and target will produce errors.
 
