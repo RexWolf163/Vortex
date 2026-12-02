@@ -10,6 +10,8 @@ This section does not manage interface lifecycles — that's `UIProviderSystem`'
 
 **TweenerSystem** — UniTask-based animations. Two modes. Scene-bound — `TweenerHub` on a scene object with a `TweenLogic` array (color, opacity, scale, fill, pivot), Forward/Back/Pulse. Standalone — `AsyncTween` fluent API for one-off code-driven animations, with shortcuts for Move, Scale, Fade, Color. 16 easing types. `StateView<TEnum>` — a field-level state switcher on tweeners: a hub per enum value, with a state table and automatic hub creation in the inspector.
 
+**CarouselSystem** — a carousel of prefabs of different sizes. `UICarousel` builds instances from a "key + prefab" list, lays them out along an axis (with cycling and clones), scrolls to a key, via `Next`/`Prev` and by swipe with `EaseType` smoothing. Each instance gets its distance from the centre (`FloatData`), offset (`Vector2Data`) and focus (`BoolData`) in its `DataStorage`; public reactive `CurrentKey`. The signals are picked up by `FloatDataTweener` (`TweenerSystem/`) and `Bool2ActiveHandler` (`Misc/`). In the editor — "Build" / "Clear" to check art seams.
+
 **StateSwitcher** — state machine. `UIStateSwitcher` switches named states, each containing a set of `StateItem`: toggle GameObjects, change color (animated or instant), swap sprites, trigger Animator, run TweenerHub, fire UnityEvent. `UISlaveStateSwitcher` — a slave switcher: mirrors the master's state number and syncs its own states with the master by a button.
 
 **PoolSystem** — pool with data keys. `Pool` creates, reuses, and deactivates `PoolItem` instances. Elements are never destroyed — they are disabled and returned to the queue.
@@ -46,6 +48,7 @@ Each subsystem is documented separately:
 
 - `UIComponents/` — modular UI components
 - `TweenerSystem/` — animations
+- `CarouselSystem/` — prefab carousel
 - `StateSwitcher/` — state machine
 - `PoolSystem/` — object pool
 - `Misc/` — utility components

@@ -10,6 +10,7 @@ Bridge between the Vortex framework and Spine (Esoteric Software). Contains subp
 - Skeleton skin swap via `UIStateSwitcher`
 - Desync of identical animations (random offset on the active track)
 - Animation link model (`SpineAnimationLink`: name, track, loop) with skeleton-based picking and test playback in the inspector
+- "Incoming → target" chain (`AnimationChain`): a target animation played through an incoming one chosen by the channel's current animation, with a self-check and skeleton-based name picking in the inspector
 
 Every Tween/Scrub class ships as a pair `SkeletonGraphic` (UGUI) / `SkeletonAnimation` (MeshRenderer) over a common generic base.
 
@@ -32,7 +33,7 @@ A single asmdef for the entire module: **`ru.vortex.spine`** (at the `SpineExten
 | TweenerSystem | `TweenLogic` implementations: single-clip and weighted-random animation for `SkeletonGraphic` and `SkeletonAnimation` |
 | UIs | Scene handlers: `FloatData`-driven scrub, Spine/`Animator` freeze on `GameStates`, desync, skin and `MeshRenderer` order switchers |
 | Addressable | Addressable support for Spine: typed `AssetReferenceSkeletonDataAsset` reference, layer gate by skeleton readiness `SpineReadyGateHandler` |
-| Links | Animation link model `SpineAnimationLink`, `MasterLink` attribute and an Odin drawer with an animation dropdown and Play / Stop |
+| Links | Animation link model `SpineAnimationLink`, `MasterLink` attribute; "incoming → target" chain `AnimationChain` with the `Play` / `PlayInstant` controller and a self-check; Odin drawers with animation dropdowns and debug playback |
 | DefineSettings | Partial extension of `SdkSettings` with the `spineExt` toggle (`USING_SPINE`) |
 | [Cutscenes](Cutscenes/README.en.md) *(experimental)* | Spine implementation of cutscenes for `CutsceneSystem`: phase auto-transition at the end of an animation, event sounds. Own assembly `ru.vortex.spine.cutscene` |
 
@@ -51,6 +52,7 @@ A single asmdef for the entire module: **`ru.vortex.spine`** (at the `SpineExten
 | `Unity.Addressables` | `AssetReferenceT<SkeletonDataAsset>` (the `Addressable/` subfolder, under `#if ENABLE_ADDRESSABLES`) |
 | `ru.vortex.unity.assetcachesystem` | loading addressable skeletons via `AssetCache` (optional) |
 | `UniTask` | async loading of addressable assets |
+| `ru.vortex.unity.datatests.selfcheck` | `ISelfCheck`, `SelfCheckIssue` — the `AnimationChain` self-check (editor-only code) |
 | Sirenix Odin Inspector | `[InfoBox]`, `[OnValueChanged]`, `[OnInspectorGUI]`, `[HideReferenceObjectPicker]` |
 
 > The module references both layer-2 (Unity) and layer-3 (Sdk) assemblies. This is intentional: a single assembly under `USING_SPINE` is easier to manage; isolation from the rest of the framework is provided by the constraint, not by layer separation.
@@ -327,6 +329,90 @@ Debug playback — Play Mode only (the button is disabled in the editor):
 - Stop is shown while the remembered track holds exactly the entry started from the inspector; if the animation finished on its own or code replaced it — Play again.
 
 Debugging does not change the link data and does not get into the build.
+
+### AnimationChain — "incoming → target" chain
+
+A `[Serializable]` model of a transition to a target animation through at most one incoming animation — on one channel of one skeleton. The model holds the skeleton and the channel itself: names are picked from that skeleton's animations, so typos and another skeleton's animations are ruled out. At runtime the model does not change and keeps no execution state; playback is done by the `AnimationChainController` extension methods.
+
+| Member | Type | Description |
+|--------|------|-------------|
+| `Skeleton` | `Component` | Spine skeleton (`SkeletonGraphic` / `SkeletonAnimation`); the field has `[ClassFilter(typeof(IHasSkeletonDataAsset))]` |
+| `Channel` | `int` | Channel (track), `[Min(0)]` |
+| `Target` | `string` | Target animation, required |
+| `Loop` | `bool` | Target loop (default `true`) |
+| `DefaultIncoming` | `string` | Incoming animation when no condition matched; empty — target right away |
+| `Entries` | `IReadOnlyList<AnimationChainEntry>` | Conditional incoming animations; the first matching row wins |
+
+`AnimationChainEntry` is a `{Condition} => {Incoming}` row: the channel's animation at launch ⇒ the incoming animation (empty — target right away). An empty condition never matches (self-check error). A condition equal to the target is allowed.
+
+Constructors for field defaults: `AnimationChain(target, defaultIncoming = "", loop = true, channel = 0)` — the skeleton is assigned in the inspector only; `AnimationChainEntry(condition, incoming)`.
+
+```csharp
+[SerializeField] private AnimationChain stand = new("idle_stand");
+
+public void StandUp() => stand.Play();        // incoming by the channel's current animation, then idle_stand
+public void StandNow() => stand.PlayInstant(); // idle_stand right away
+```
+
+#### Playback (`AnimationChainController`)
+
+- **`Play()`** — the incoming animation is chosen by the channel's current entry:
+  - empty channel (no entry or the service empty animation) — the default incoming, rows are not looked at;
+  - otherwise — the first row whose condition equals the current animation's name (ordinal, empty conditions skipped); none matched — the default incoming;
+  - empty incoming — same as `PlayInstant`;
+  - otherwise the incoming animation is set without loop (`SetAnimation`, the channel's queue is cleared) and the target is queued (`AddAnimation`) with a delay equal to the incoming animation's duration. The target starts exactly when the incoming one ends; mixing per the skeleton's settings happens afterwards, from the incoming animation's last frame. The stock delay 0 would start the target earlier by the mix duration and "eat" a short incoming animation.
+- **`PlayInstant()`** — the target right away (`SetAnimation`). "Instant" means "without incoming", not "without mixing": mixing follows the skeleton's settings.
+- **Current entry** — the last one set on the channel, even while it is still mixing; a finished non-looping animation holding its last frame is current too. A repeated `Play` during the incoming animation looks up the previous launch's incoming animation in the table. To avoid replaying the incoming animation from the target, add a `{target} => [NONE]` row.
+- **Set and release.** No subscriptions, state or cancellation; the methods return nothing — subscribe to events through the skeleton itself.
+
+#### Edge cases
+
+| Situation | Behavior |
+|-----------|----------|
+| Skeleton empty or destroyed; the component has no animation state (not a skeleton or data not loaded); channel < 0; target empty or missing from the skeleton; the chosen incoming animation missing from the skeleton | `Debug.LogError` with the reason, target, channel and skeleton name (log context — the skeleton); the channel is untouched. The holder is unknown to the chain — find it through the call stack |
+| Call before the skeleton is initialized (e.g. from another component's `Awake`) | "no animation state" error, no deferred launch |
+| External `SetAnimation` / `SetEmptyAnimation` / `ClearTrack` before the target starts | Spine removes the target from the queue |
+| External `AddAnimation` after `Play` returns | goes after the target |
+| A handler of a Spine event dispatched inside the incoming `SetAnimation` changes the channel itself (including `AddAnimation` or a nested launch) | the target is not queued — the nested call wins |
+| A launch from a `Start` handler of an entry on the same channel that sets the same animation again | Spine's event dispatch never ends (hang, growing memory) — a consumer error |
+| Skeleton disabled | the queue stands still; after re-enabling the incoming animation finishes and the target starts. Interrupting the transition is the holder's job: overwrite the channel in its own `OnDisable` |
+| Very large channel number | no upper bound: Spine allocates the channel array by the number and walks it every frame |
+
+#### Self-check (`ISelfCheck`, editor only)
+
+`AnimationChain` implements `ISelfCheck` (partial file `AnimationChain.SelfCheck.cs`). A plain serializable class is not a root of the "Self Checks" sweep — the holder adds the chain's issues itself. The same method feeds the inspector boxes.
+
+```csharp
+public IReadOnlyList<SelfCheckIssue> SelfCheck()
+{
+    var issues = new List<SelfCheckIssue>();
+    issues.AddNested(nameof(stand), stand);
+    return issues;
+}
+```
+
+| Case | Kind | Path |
+|------|------|------|
+| Skeleton empty or not a Spine skeleton | `Error` | `skeleton` |
+| Skeleton data not assigned or unreadable — names are not checked | `NoContext` | `skeleton` |
+| Channel < 0 | `Error` | `channel` |
+| Target empty | `Error` | `target` |
+| Name missing from the skeleton | `Error` | `target`, `defaultIncoming`, `entries[i].condition`, `entries[i].incoming` |
+| Condition empty | `Error` | `entries[i].condition` |
+| Condition repeated (the first row wins) | `Error` on every repeat | `entries[i].condition` |
+
+Do not add an optional, unfilled chain to the holder's self-check: the empty skeleton and target will produce errors.
+
+#### Inspector (Odin, editor only)
+
+- Skeleton and channel — Odin's stock drawing; target row — name | Loop; default incoming — a dropdown with `[NONE]`.
+- Rows — Odin's stock list, each row is `[condition] => [incoming]` (the incoming one has `[NONE]`).
+- Names are picked from the skeleton's animations (searchable popup); without a Spine skeleton — as text. A stored name missing from the skeleton looks like the placeholder — the box shows the error.
+- Self-check boxes: errors in one block, warnings and "no context" in another.
+- **Play** / **PlayInstant** buttons — only with an assigned Spine skeleton, enabled in Play Mode; they call the same controller methods, do not change data and do not get into the build.
+- Unreadable skeleton data (e.g. not re-exported after moving to Spine 4.3) breaks drawing with an exception — editor fast-fail.
+
+Shared helpers of the `SpineAnimationLink` and `AnimationChain` drawers (`internal`, editor only): `SpineSkeletonLookup` — the "Spine skeleton" check and the property owner skipping lists; `SpineAnimationPopup` — the animation-name dropdown or a text field.
 
 ---
 

@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using Sirenix.OdinInspector;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using Vortex.Core.Extensions.ReactiveValues;
+using Vortex.Unity.UI.Misc;
+using Vortex.Unity.UI.TweenerSystem.UniTaskTweener;
+
+namespace Vortex.Unity.UI.CarouselSystem
+{
+    /// <summary>
+    /// Карусель префабов разного размера: строит экземпляры из списка, раскладывает их вдоль оси, прокручивает
+    /// к ключу или к соседу (<see cref="ScrollTo"/>, <see cref="Next"/>, <see cref="Prev"/>) и свайпом, транслирует
+    /// каждому экземпляру сигналы удалённости, смещения и фокуса в <see cref="DataStorage"/> на его корне.
+    /// </summary>
+    /// <remarks>
+    /// Контракт вёрстки: <c>content</c> — отдельный контейнер только под элементы, без <c>LayoutGroup</c>; корень
+    /// префаба элемента — <c>RectTransform</c> фиксированного размера (не растянут по оси прокрутки, без
+    /// layout-компонентов), масштаб 1, без поворота, с <see cref="DataStorage"/> только под сигналы карусели; размер
+    /// карусели не задаётся layout-компонентами. Для свайпа в промежутках между элементами на корне карусели нужен
+    /// raycast-<c>Graphic</c> (например, прозрачный <c>Image</c>).
+    /// Настройки раскладки снимаются при построении (<c>Awake</c>); размер карусели — тоже: при смене разрешения
+    /// клоны не досоздаются. Прокрутка идёт на масштабированном времени: при <c>Time.timeScale = 0</c> стоит.
+    /// </remarks>
+    public partial class UICarousel : MonoBehaviour,
+        IInitializePotentialDragHandler, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        #region Inspector
+
+        [SerializeField, Tooltip("Элементы карусели: ключ и префаб. Порядок списка — порядок на полосе.")]
+        private CarouselEntry[] entries = new CarouselEntry[0];
+
+        [InfoBox("Контейнер не пуст: при запуске он будет очищен и построен заново (ошибка в лог). " +
+                 "После визуальной проверки нажмите «Очистить».", InfoMessageType.Warning,
+            VisibleIf = "ShowNotEmptyWarning")]
+        [SerializeField, Tooltip("Контейнер экземпляров — только под элементы карусели, без LayoutGroup.")]
+        private RectTransform content;
+
+        [SerializeField, Tooltip("Ось раскладки и прокрутки. Вертикальная полоса идёт сверху вниз.")]
+        private CarouselAxis axis;
+
+        [SerializeField, Tooltip("Зацикленный режим: после последнего элемента идёт первый.")]
+        private bool cyclic;
+
+        [SerializeField, Tooltip("Отступ между соседними элементами (в зацикленном режиме — и на шве).")]
+        private float spacing;
+
+        [SerializeField, Tooltip("Заход за край в зацикленном режиме: насколько клоны заполняют полосу дальше краёв карусели.")]
+        private float overflow = 100f;
+
+        [SerializeField, Tooltip("Дистанция от центра, на которой удалённость равна 1. Больше нуля.")]
+        private float range = 500f;
+
+        [SerializeField, Tooltip("Длительность любого перехода, секунды.")]
+        private float duration = 0.3f;
+
+        [SerializeField, Tooltip("Плавность перехода.")]
+        private EaseType ease = EaseType.OutCubic;
+
+        [SerializeField, Tooltip("Свайп мышью / виртуальным курсором. Выключен — перетаскивание уходит родителю.")]
+        private bool swipe = true;
+
+        [SerializeField, ValueDropdown("GetStartKeys"), Tooltip("Стартовый элемент. Пусто — первый.")]
+        private string startKey = string.Empty;
+
+        #endregion
+
+        /// <summary>Порог привязки точки прокрутки к цели, единицы полосы. Глазу не виден.</summary>
+        private const float SnapEpsilon = 0.01f;
+
+        private readonly CarouselModel _model = new();
+        private readonly AsyncTween _tween = new();
+        private readonly List<CarouselItem> _items = new();
+        private readonly List<DataStorage> _storages = new();
+
+        private RectTransform _self;
+        private bool _built;
+        private bool _signals;
+        private int _op;
+
+        private CarouselAxis _axis;
+        private bool _cyclic;
+        private float _spacing;
+        private float _overflow;
+        private float _range;
+
+        private bool _dragging;
+        private int _dragPointerId;
+        private float _dragStartLocal;
+        private float _dragStartScroll;
+
+        /// <summary>Ключ цели прокрутки (<c>""</c>, если элементов нет). Меняется сразу на цели команды.</summary>
+        public StringData CurrentKey => _model.CurrentKey;
+
+        #region Commands
+
+        /// <summary>
+        /// Прокрутить к ближайшему экземпляру с ключом <paramref name="key"/>. Неизвестный ключ — ошибка в лог, без движения.
+        /// </summary>
+        /// <param name="skip">Встать мгновенно, без анимации.</param>
+        public void ScrollTo(string key, bool skip = false)
+        {
+            var item = FindNearest(key);
+            if (item == null)
+            {
+                LogError($"Key '{key}' not found");
+                return;
+            }
+
+            MoveTo(item, skip);
+        }
+
+        /// <summary>Прокрутить к следующему экземпляру. Без зацикливания на краю — ничего.</summary>
+        public void Next() => Step(1);
+
+        /// <summary>Прокрутить к предыдущему экземпляру. Без зацикливания на краю — ничего.</summary>
+        public void Prev() => Step(-1);
+
+        #endregion
+
+        #region Lifecycle
+
+        private void Awake()
+        {
+            _self = (RectTransform)transform;
+            _model.Lock();
+
+            if (content.childCount > 0)
+            {
+                LogError("Content is not empty — cleared and rebuilt");
+                for (var i = content.childCount - 1; i >= 0; i--)
+                {
+                    var child = content.GetChild(i).gameObject;
+                    child.SetActive(false);
+                    Destroy(child);
+                }
+            }
+
+            TakeSnapshot();
+            _signals = _range > 0f;
+            if (!_signals)
+                LogError("Range must be greater than zero — signals are not written");
+
+            BuildItems(prefab => Instantiate(prefab, content, false), Destroy, _items, _storages);
+            _model.SetItems(_items);
+            _model.ApplyLayout(_spacing, _cyclic);
+            _built = true;
+
+            _model.SetTarget(FindStart(_items));
+            if (_model.Target != null)
+                ApplyScroll(TargetScroll(_model.Target));
+
+            for (var i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                _storages[i].SetData(new object[] { item.Distance, item.Offset, item.Focus });
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (_built && _model.Target != null)
+                ApplyScroll(TargetScroll(_model.Target));
+        }
+
+        private void OnDisable()
+        {
+            ++_op;
+            _tween.Kill();
+            _dragging = false;
+        }
+
+        private void OnDestroy() => _tween.Kill();
+
+        #endregion
+
+        #region Swipe
+
+        /// <summary>
+        /// При выключенном свайпе (и для любой кнопки, кроме левой) отдаёт перетаскивание родителю: карусель
+        /// не перехватывает его и не гасит клики внутри элементов.
+        /// </summary>
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            if (swipe && eventData.button == PointerEventData.InputButton.Left)
+                return;
+
+            var parent = transform.parent;
+            var handler = parent != null ? ExecuteEvents.GetEventHandler<IDragHandler>(parent.gameObject) : null;
+            eventData.pointerDrag = handler;
+            if (handler != null)
+                ExecuteEvents.Execute(handler, eventData, ExecuteEvents.initializePotentialDrag);
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            if (!swipe || eventData.button != PointerEventData.InputButton.Left || _dragging || _items.Count == 0)
+                return;
+            if (!TryGetLocal(eventData, out var local))
+                return;
+
+            ++_op;
+            _tween.Kill();
+            _dragging = true;
+            _dragPointerId = eventData.pointerId;
+            _dragStartLocal = local;
+            _dragStartScroll = _model.Scroll;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (!_dragging || eventData.pointerId != _dragPointerId)
+                return;
+            if (!TryGetLocal(eventData, out var local))
+                return;
+
+            var shift = local - _dragStartLocal;
+            ApplyScroll(_axis == CarouselAxis.Horizontal ? _dragStartScroll - shift : _dragStartScroll + shift);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (!_dragging || eventData.pointerId != _dragPointerId)
+                return;
+
+            _dragging = false;
+            MoveTo(FindNearestToCenter(), false);
+        }
+
+        private bool TryGetLocal(PointerEventData eventData, out float local)
+        {
+            local = 0f;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_self, eventData.position,
+                    eventData.pressEventCamera, out var point))
+                return false;
+
+            local = _axis == CarouselAxis.Horizontal ? point.x : point.y;
+            return true;
+        }
+
+        #endregion
+
+        #region Motion
+
+        private void Step(int direction)
+        {
+            var target = _model.Target;
+            if (target == null)
+                return;
+
+            var index = _items.IndexOf(target) + direction;
+            if (index < 0 || index >= _items.Count)
+            {
+                if (!_cyclic)
+                    return;
+                index = (index + _items.Count) % _items.Count;
+            }
+
+            MoveTo(_items[index], false);
+        }
+
+        /// <summary>
+        /// Единственная точка смены цели командой: цель и фокус — сразу, затем движение. Последняя команда
+        /// побеждает: вложенная команда из оповещения сменит поколение, и эта выйдет, а кадры её твина отбросятся.
+        /// </summary>
+        private void MoveTo(CarouselItem item, bool skip)
+        {
+            var op = ++_op;
+            _dragging = false;
+
+            _model.SetTarget(item);
+            if (op != _op)
+                return;
+
+            var target = TargetScroll(item);
+            if (skip || duration <= 0f || !isActiveAndEnabled)
+            {
+                _tween.Kill();
+                ApplyScroll(target);
+                return;
+            }
+
+            _tween.Set(() => _model.Scroll, value =>
+                {
+                    if (op == _op)
+                        ApplyScroll(value);
+                }, target, duration)
+                .SetEase(ease)
+                .SetToken(destroyCancellationToken)
+                .Run();
+        }
+
+        /// <summary>Точка прокрутки, в которой элемент стоит в центре; в цикле — по кратчайшей дуге.</summary>
+        private float TargetScroll(CarouselItem item)
+        {
+            var length = _model.StripLength;
+            return _cyclic && length > 0f
+                ? _model.Scroll + CarouselController.Wrap(item.Position - _model.Scroll, length)
+                : item.Position;
+        }
+
+        /// <summary>
+        /// Единственный писатель точки прокрутки: приведение, привязка к цели, постановка экземпляров, сигналы.
+        /// </summary>
+        /// <remarks>
+        /// Точка ближе <see cref="SnapEpsilon"/> к цели ставится ровно на цель: последний кадр твина и округления
+        /// цикла дают остаток порядка 1e-7, а сигнал удалённости в покое должен быть ровно 0.
+        /// </remarks>
+        private void ApplyScroll(float value)
+        {
+            var length = _model.StripLength;
+            if (_cyclic)
+            {
+                if (length > 0f)
+                    value = Mathf.Repeat(value, length);
+            }
+            else if (_items.Count > 0)
+                value = Mathf.Clamp(value, _items[0].Position, _items[_items.Count - 1].Position);
+
+            var target = _model.Target;
+            if (target != null &&
+                Mathf.Abs(CarouselController.Wrap(target.Position - value, _cyclic ? length : 0f)) <= SnapEpsilon)
+                value = target.Position;
+
+            _model.SetScroll(value);
+            Place(_model, _items);
+            if (_signals)
+                _model.ApplySignals(_axis, _range, _cyclic);
+        }
+
+        #endregion
+
+        #region Build and layout
+
+        private void TakeSnapshot()
+        {
+            _axis = axis;
+            _cyclic = cyclic;
+            _spacing = spacing;
+            _overflow = overflow;
+            _range = range;
+        }
+
+        /// <summary>
+        /// Общий путь построения (рантайм и редактор): проверки записей, первый проход, в цикле — клоны целыми
+        /// проходами до заполнения размера карусели с заходом за край.
+        /// </summary>
+        private void BuildItems(Func<GameObject, GameObject> spawn, Action<GameObject> discard,
+            List<CarouselItem> items, List<DataStorage> storages)
+        {
+            items.Clear();
+            storages?.Clear();
+
+            var valid = new List<CarouselEntry>();
+            var keys = new HashSet<string>();
+            var maxSize = 0f;
+            var passLength = 0f;
+
+            for (var i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                if (entry == null || string.IsNullOrEmpty(entry.Key))
+                {
+                    LogError($"Entry {i}: empty key — skipped");
+                    continue;
+                }
+
+                if (!keys.Add(entry.Key))
+                {
+                    LogError($"Entry {i}: duplicate key '{entry.Key}' — skipped");
+                    continue;
+                }
+
+                var prefab = entry.Prefab;
+                if (prefab == null)
+                {
+                    LogError($"Entry {i} '{entry.Key}': no prefab — skipped");
+                    continue;
+                }
+
+                if (prefab.transform is not RectTransform)
+                {
+                    LogError($"Entry {i} '{entry.Key}': prefab root is not a RectTransform — skipped");
+                    continue;
+                }
+
+                if (!prefab.TryGetComponent<DataStorage>(out _))
+                {
+                    LogError($"Entry {i} '{entry.Key}': no DataStorage on the prefab root — skipped");
+                    continue;
+                }
+
+                var item = SpawnItem(entry, spawn, discard, items, storages);
+                if (item == null)
+                    continue;
+
+                valid.Add(entry);
+                maxSize = Mathf.Max(maxSize, item.Size);
+                passLength += item.Size + _spacing;
+            }
+
+            if (!_cyclic || valid.Count == 0)
+                return;
+
+            if (passLength <= 0f)
+            {
+                LogError("Pass length must be greater than zero — clones are not built");
+                return;
+            }
+
+            var required = AxisSize(_self.rect.size) + 2f * _overflow + maxSize;
+            var passes = Mathf.CeilToInt(required / passLength);
+            for (var pass = 1; pass < passes; pass++)
+            for (var i = 0; i < valid.Count; i++)
+                SpawnItem(valid[i], spawn, discard, items, storages);
+        }
+
+        private CarouselItem SpawnItem(CarouselEntry entry, Func<GameObject, GameObject> spawn,
+            Action<GameObject> discard, List<CarouselItem> items, List<DataStorage> storages)
+        {
+            var instance = spawn(entry.Prefab);
+            var rect = (RectTransform)instance.transform;
+            var size = rect.rect.size;
+            var along = AxisSize(size);
+            if (along <= 0f)
+            {
+                LogError($"'{entry.Key}': size along the axis must be greater than zero — skipped");
+                discard(instance);
+                return null;
+            }
+
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = size;
+
+            var item = CarouselController.CreateItem(entry.Key, rect, along);
+            items.Add(item);
+            storages?.Add(instance.GetComponent<DataStorage>());
+            return item;
+        }
+
+        /// <summary>
+        /// Ставит центры экземпляров на ось через центр карусели по их смещению от точки прокрутки
+        /// (в цикле — заведённому в период), с учётом pivot.
+        /// </summary>
+        private void Place(CarouselModel model, IReadOnlyList<CarouselItem> items)
+        {
+            var center = (Vector2)content.InverseTransformPoint(_self.TransformPoint(_self.rect.center))
+                         - content.rect.center;
+            var period = _cyclic ? model.StripLength : 0f;
+            var half = new Vector2(0.5f, 0.5f);
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var delta = CarouselController.Wrap(item.Position - model.Scroll, period);
+                var along = _axis == CarouselAxis.Horizontal ? new Vector2(delta, 0f) : new Vector2(0f, -delta);
+                var rect = item.Rect;
+                rect.anchoredPosition = center + along + Vector2.Scale(rect.pivot - half, rect.sizeDelta);
+            }
+        }
+
+        private float AxisSize(Vector2 size) => _axis == CarouselAxis.Horizontal ? size.x : size.y;
+
+        #endregion
+
+        #region Queries
+
+        private CarouselItem FindStart(IReadOnlyList<CarouselItem> items)
+        {
+            if (items.Count == 0)
+                return null;
+            if (string.IsNullOrEmpty(startKey))
+                return items[0];
+
+            for (var i = 0; i < items.Count; i++)
+                if (items[i].Key == startKey)
+                    return items[i];
+
+            LogError($"Start key '{startKey}' not found — the first element is used");
+            return items[0];
+        }
+
+        private CarouselItem FindNearest(string key)
+        {
+            CarouselItem best = null;
+            var bestDistance = float.MaxValue;
+            var period = _cyclic ? _model.StripLength : 0f;
+            for (var i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (item.Key != key)
+                    continue;
+
+                var distance = Mathf.Abs(CarouselController.Wrap(item.Position - _model.Scroll, period));
+                if (distance >= bestDistance)
+                    continue;
+
+                best = item;
+                bestDistance = distance;
+            }
+
+            return best;
+        }
+
+        private CarouselItem FindNearestToCenter()
+        {
+            CarouselItem best = null;
+            var bestDistance = float.MaxValue;
+            var period = _cyclic ? _model.StripLength : 0f;
+            for (var i = 0; i < _items.Count; i++)
+            {
+                var distance = Mathf.Abs(CarouselController.Wrap(_items[i].Position - _model.Scroll, period));
+                if (distance >= bestDistance)
+                    continue;
+
+                best = _items[i];
+                bestDistance = distance;
+            }
+
+            return best;
+        }
+
+        #endregion
+
+        private void LogError(string message) => Debug.LogError($"[UICarousel] {message} ({name})", this);
+    }
+}

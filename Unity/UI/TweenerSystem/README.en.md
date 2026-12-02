@@ -38,6 +38,7 @@ Out of scope:
 ```
 TweenerSystem/
 ├── TweenerHub.cs               # Scene-bound controller (MonoBehaviour)
+├── FloatDataTweener.cs         # Logics set to a point by FloatData from IDataStorage, no time (MonoBehaviour)
 ├── TweenLogic.cs               # Abstract animation base
 ├── TweenPreset.cs              # ScriptableObject: curve, duration, switch flags
 ├── StateView.cs                # StateView<TEnum> + StateViewBase: a TweenerHub per enum state
@@ -103,6 +104,21 @@ Abstract methods:
 | `OnEnd()` | Animation end callback |
 
 State: `_isForward`, `_progress` (0..1), `_cts` (CancellationTokenSource). Supports mid-animation direction change with elapsed time recalculation.
+
+`internal SetProgress(float)` — instantly sets the logic to a 0…1 point without time (for `FloatDataTweener`): cancels a running tween, applies the value by the preset curve; the `offOnStartPoint` / `offOnEndPoint` flags work at the ends. Delays and duration are ignored; `OnStart`/`OnEnd` and the `Pulse` continuation are not called. `Forward`/`Back` behaviour after setting an intermediate point is outside the contract (the animation runs from the end).
+
+### FloatDataTweener (MonoBehaviour)
+
+Sets its own `TweenLogic` list to a point by the `FloatData` value (0…1) from the linked `IDataStorage`, without time. Example — carousel items (`CarouselSystem/`): the distance from the centre drives opacity, scale, colour.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `storage` | `MonoBehaviour` (`ClassFilter(IDataStorage)`, `AutoLink`) | `FloatData` source |
+| `tweeners` | `TweenLogic[]` (`SerializeReference`) | Logics — as in `TweenerHub` |
+
+Lifecycle as in `Bool2StateSwitcherHandler`: subscribe and relink in `OnEnable` (on `OnUpdateLink`), unsubscribe in `OnDisable`; logics `Init` in `Awake`, `DeInit` in `OnDestroy`. While there is no data, logics stay at the last point.
+
+Limitations: logics must not switch off (via preset off-flags) the tweener's own object or its ancestors — a disabled tweener unsubscribes and will not switch it back on (inspector warning). Logics relying on `OnStart`/`OnEnd` (e.g. Spine logics, `blocksRaycasts` of `CanvasOpacityLogic`) are not switched by value.
 
 ### TweenPreset (ScriptableObject)
 

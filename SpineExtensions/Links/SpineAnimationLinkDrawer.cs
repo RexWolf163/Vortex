@@ -1,14 +1,10 @@
 #if UNITY_EDITOR
 using System;
-using System.Collections;
-using System.Linq;
 using System.Reflection;
 using Sirenix.OdinInspector.Editor;
 using Spine;
-using Spine.Unity;
 using UnityEditor;
 using UnityEngine;
-using Vortex.Unity.EditorTools.Elements;
 using Object = UnityEngine.Object;
 
 namespace Vortex.SpineExtensions.Links
@@ -21,8 +17,6 @@ namespace Vortex.SpineExtensions.Links
     /// </summary>
     public sealed class SpineAnimationLinkDrawer : OdinValueDrawer<SpineAnimationLink>
     {
-        private const string Placeholder = "[NONE]";
-
         /// <summary>Отладочный запуск: трек и запись; null — не запускалось</summary>
         private TrackEntry _debugEntry;
 
@@ -45,22 +39,9 @@ namespace Vortex.SpineExtensions.Links
                 EditorGUILayout.PrefixLabel(label);
 
             var animationName = (string)animationProperty.ValueEntry.WeakSmartValue;
-            if (skeleton is IHasSkeletonDataAsset hasData && hasData.SkeletonDataAsset != null)
-            {
-                var names = hasData.SkeletonDataAsset.GetSkeletonData(true).Animations.Select(a => a.Name).ToArray();
-                var rect = GUILayoutUtility.GetRect(GUIContent.none, EditorStyles.popup, GUILayout.MinWidth(80f));
-                SearchablePopup.Draw(rect, names, Array.IndexOf(names, animationName), Placeholder, index =>
-                {
-                    var picked = index >= 0 && index < names.Length ? names[index] : string.Empty;
-                    Property.Tree.DelayActionUntilRepaint(() => animationProperty.ValueEntry.WeakSmartValue = picked);
-                });
-            }
-            else
-            {
-                var text = EditorGUILayout.TextField(animationName ?? string.Empty, GUILayout.MinWidth(80f));
-                if (text != animationName)
-                    animationProperty.ValueEntry.WeakSmartValue = text;
-            }
+            var names = SpineAnimationPopup.TryGetAnimationNames(skeleton, out var found) ? found : null;
+            SpineAnimationPopup.DrawLayout(animationProperty, names, SpineAnimationPopup.NonePlaceholder,
+                GUILayout.MinWidth(80f));
 
             var track = (int)trackProperty.ValueEntry.WeakSmartValue;
             var newTrack = Mathf.Max(0, EditorGUILayout.IntField(track, GUILayout.Width(36f)));
@@ -111,7 +92,7 @@ namespace Vortex.SpineExtensions.Links
         private string ResolveSkeleton(string fieldName, out Object skeleton)
         {
             skeleton = null;
-            var owner = ResolveOwner();
+            var owner = SpineSkeletonLookup.ResolveOwner(Property);
             if (owner == null)
                 return null;
 
@@ -122,26 +103,13 @@ namespace Vortex.SpineExtensions.Links
             skeleton = field.GetValue(owner) as Object;
             if (skeleton == null)
                 return null;
-            //Анимацию ведёт сам компонент либо, в Spine 4.3, соседний на том же объекте
-            if (skeleton is Component component && skeleton is IHasSkeletonDataAsset &&
-                (component is IAnimationStateComponent || component.GetComponent<IAnimationStateComponent>() != null))
+            if (SpineSkeletonLookup.IsSpineSkeleton(skeleton))
                 return null;
 
             var type = skeleton.GetType().Name;
             skeleton = null;
             return $"[MasterLink] Поле «{fieldName}» ({type}) — не скелет Spine " +
                    "(нужен IHasSkeletonDataAsset и компонент с IAnimationStateComponent на том же объекте).";
-        }
-
-        private object ResolveOwner()
-        {
-            var parent = Property.ParentValueProperty;
-            while (parent != null && parent.ValueEntry?.WeakSmartValue is IList)
-                parent = parent.ParentValueProperty;
-            if (parent != null)
-                return parent.ValueEntry?.WeakSmartValue;
-            var targets = Property.Tree.WeakTargets;
-            return targets.Count > 0 ? targets[0] : null;
         }
 
         private static FieldInfo FindField(Type type, string name)

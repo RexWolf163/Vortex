@@ -240,6 +240,17 @@ OnDisable
 
 Оба: источник — `storage` (`MonoBehaviour` + `[ClassFilter(typeof(IDataStorage))]` + `[AutoLink]`). Переподключаются по `OnUpdateLink` и реагируют на `OnUpdateData` (данные могут прийти, например, через `DataStorageTransport`). Подписка/relink в `OnEnable`, отписка в `OnDisable`. Отсутствие `IDataStorage`/`UIStateSwitcher` — `LogError`.
 
+### Bool2ActiveHandler
+
+Включает и выключает слой по `BoolData` из связанного `IDataStorage`: `true` — слой включён, `false` — выключен. Облегчённый вариант `Bool2StateSwitcherHandler` без свитчера. Пример — слой «в фокусе» у элемента карусели (`CarouselSystem/`).
+
+| Поле | Описание |
+|---|---|
+| `storage` | Источник `BoolData` (`MonoBehaviour` + `[ClassFilter(typeof(IDataStorage))]` + `[AutoLink]`) |
+| `layer` | Слой — отдельный `GameObject`, не сам объект хэндлера и не его предок |
+
+Жизненный цикл — как у `Bool2StateSwitcherHandler`. Слой — сам хэндлер или его предок (выключив себя, хэндлер не включится обратно), слой не задан или нет `IDataStorage` — `LogError`, хэндлер не подписывается. Пока данных нет, слой остаётся как есть. Инверсии нет.
+
 ### DropDown
 
 Компонент выпадающего списка. Состоит из четырёх классов:

@@ -173,6 +173,44 @@ namespace Vortex.Unity.UI.TweenerSystem
             _onComplete = () => Back();
         }
 
+        /// <summary>
+        /// Мгновенно ставит логику в точку <paramref name="progress"/> (0…1) без времени: гасит идущий твин,
+        /// выставляет значение по кривой пресета. На концах работают флаги выключения пресета.
+        /// Задержки и длительность пресета не учитываются; <c>OnStart</c>/<c>OnEnd</c> и отложенное продолжение
+        /// <see cref="Pulse"/> не вызываются.
+        /// </summary>
+        /// <remarks>
+        /// Для логик, которыми управляют по значению (<c>FloatDataTweener</c>). Поведение
+        /// <see cref="Forward"/>/<see cref="Back"/> после постановки в промежуточную точку вне контракта: анимация
+        /// идёт от конца, а не от точки. Отменённое продолжение прошлого твина сдвигает внутренний прогресс к концу,
+        /// но значение не пишет — следующий вызов ставит точку заново.
+        /// </remarks>
+        internal void SetProgress(float progress)
+        {
+            if (_isDead)
+                return;
+
+            if (_cts != null)
+            {
+                _cts.Cancel();
+                _cts.Dispose();
+                _cts = null;
+            }
+
+            _tweenTask = default;
+            _onComplete = null;
+
+            progress = Mathf.Clamp01(progress);
+            _progress = progress;
+            _isForward = progress >= 1f;
+            SetValue(preset.curve.Evaluate(progress));
+
+            if (progress <= 0f && preset.offOnStartPoint || progress >= 1f && preset.offOnEndPoint)
+                SwitchOff();
+            else if (preset.offOnStartPoint || preset.offOnEndPoint)
+                SwitchOn();
+        }
+
         protected string ClassName => GetType().Name;
 
         protected abstract void SetValue(float value);

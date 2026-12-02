@@ -12,7 +12,8 @@
         "ru.vortex.unity.app",
         "Unity.Addressables",
         "ru.vortex.unity.assetcachesystem",
-        "UniTask"
+        "UniTask",
+        "ru.vortex.unity.datatests.selfcheck"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

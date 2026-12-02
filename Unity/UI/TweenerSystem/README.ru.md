@@ -38,6 +38,7 @@
 ```
 TweenerSystem/
 ├── TweenerHub.cs               # Сценарный контроллер (MonoBehaviour)
+├── FloatDataTweener.cs         # Логики в точку по FloatData из IDataStorage, без времени (MonoBehaviour)
 ├── TweenLogic.cs               # Абстрактная база анимации
 ├── TweenPreset.cs              # ScriptableObject: curve, duration, switch-флаги
 ├── StateView.cs                # StateView<TEnum> + StateViewBase: TweenerHub на каждое состояние enum
@@ -103,6 +104,21 @@ tweenerHub.Forward(true);   // мгновенный переход (skip)
 | `OnEnd()` | Callback завершения анимации |
 
 Состояние: `_isForward`, `_progress` (0..1), `_cts` (CancellationTokenSource). Поддерживает смену направления во время воспроизведения с пересчётом elapsed time.
+
+`internal SetProgress(float)` — мгновенная постановка в точку 0…1 без времени (для `FloatDataTweener`): гасит идущий твин, ставит значение по кривой пресета; на концах работают флаги `offOnStartPoint` / `offOnEndPoint`. Задержки и длительность не учитываются, `OnStart`/`OnEnd` и продолжение `Pulse` не вызываются. Поведение `Forward`/`Back` после постановки в промежуточную точку вне контракта (анимация идёт от конца).
+
+### FloatDataTweener (MonoBehaviour)
+
+Ставит собственный список `TweenLogic` в точку по значению `FloatData` (0…1) из связанного `IDataStorage`, без времени. Пример — элементы карусели (`CarouselSystem/`): удалённость от центра гонит прозрачность, масштаб, цвет.
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `storage` | `MonoBehaviour` (`ClassFilter(IDataStorage)`, `AutoLink`) | Источник `FloatData` |
+| `tweeners` | `TweenLogic[]` (`SerializeReference`) | Логики — как у `TweenerHub` |
+
+Жизненный цикл — как у `Bool2StateSwitcherHandler`: подписка и переподключение в `OnEnable` (по `OnUpdateLink`), отписка в `OnDisable`; `Init` логик в `Awake`, `DeInit` в `OnDestroy`. Пока данных нет, логики остаются в последней точке.
+
+Ограничения: логики не должны выключать (флагами выключения пресета) объект самого твинера или его предков — выключенный твинер отписывается и обратно его не включит (предупреждение в инспекторе). Логики, завязанные на `OnStart`/`OnEnd` (например, Spine-логики, `blocksRaycasts` у `CanvasOpacityLogic`), по значению не переключаются.
 
 ### TweenPreset (ScriptableObject)
 

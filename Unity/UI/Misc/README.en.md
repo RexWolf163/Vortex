@@ -240,6 +240,17 @@ Drive a `UIStateSwitcher` from a reactive value in the linked `IDataStorage` (co
 
 Both: the source is `storage` (`MonoBehaviour` + `[ClassFilter(typeof(IDataStorage))]` + `[AutoLink]`). They re-link on `OnUpdateLink` and react to `OnUpdateData` (data may arrive, for instance, via `DataStorageTransport`). Subscribe/relink in `OnEnable`, unsubscribe in `OnDisable`. A missing `IDataStorage`/`UIStateSwitcher` — `LogError`.
 
+### Bool2ActiveHandler
+
+Switches a layer on and off by `BoolData` from the linked `IDataStorage`: `true` — the layer is active, `false` — inactive. A lightweight variant of `Bool2StateSwitcherHandler` without a switcher. Example — the "focused" layer of a carousel item (`CarouselSystem/`).
+
+| Field | Description |
+|---|---|
+| `storage` | `BoolData` source (`MonoBehaviour` + `[ClassFilter(typeof(IDataStorage))]` + `[AutoLink]`) |
+| `layer` | The layer — a separate `GameObject`, neither the handler's own object nor its ancestor |
+
+Lifecycle as in `Bool2StateSwitcherHandler`. The layer being the handler itself or its ancestor (having switched itself off, the handler would never switch back on), no layer set, or no `IDataStorage` — `LogError`, the handler does not subscribe. While there is no data, the layer stays as it is. No inversion.
+
 ### DropDown
 
 Dropdown list component. Consists of four classes:

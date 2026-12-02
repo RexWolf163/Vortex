@@ -21,9 +21,11 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Network
     /// <see cref="QueryTarget"/> в префабах, ассетах и сценах — его хост есть в настройках.
     /// </summary>
     /// <remarks>
-    /// Текст ошибки самопроверки берётся из лога: на время вызова проверка слушает
-    /// <see cref="Application.logMessageReceived"/>. Настройки с ошибкой — одна находка, поля не проверяются:
-    /// хосты не с чем сверить. Поля ищутся разбором YAML (<see cref="QueryTargetScanner"/>); файлы в бинарной
+    /// Драйвер сети выключен в ассете выбора драйверов (<c>DriverConfig</c>, «[Switched Off]» или пусто) — сеть не
+    /// используется: ни самопроверки настроек, ни проверки полей <see cref="QueryTarget"/> (находок о них нет).
+    /// Драйвер выбран, но не подключился — ошибка настроек, как прежде. Текст ошибки самопроверки берётся из лога: на время вызова
+    /// проверка слушает <see cref="Application.logMessageReceived"/>. Настройки с ошибкой — одна находка, поля не
+    /// проверяются: хосты не с чем сверить. Поля ищутся разбором YAML (<see cref="QueryTargetScanner"/>); файлы в бинарной
     /// сериализации пропускаются.
     /// Ещё — ошибки окружений (<see cref="NetworkSettingsAsset.EnvironmentErrors"/>) каждого ассета настроек связи
     /// в проекте, в том числе неактивных драйверов: самопроверка видит только ассет активного. Ошибки активного
@@ -78,6 +80,12 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Network
 
             findings.Add(CheckHttpOption());
             CheckSettingsAssets(settings, findings);
+
+            // Драйвер сети выключен в DriverConfig — сеть в проекте не используется: настройки связи не проверяются,
+            // а хостам полей QueryTarget не с чем сверяться. Выбранный, но не подключившийся драйвер — ошибка ниже
+            if (IsNetworkSwitchedOff())
+                return new CheckReport(CheckId, Title, DateTime.Now, Categories, findings, 0, 0);
+
             var hosts = SelfCheck(out var errors);
             if (hosts == null)
             {
@@ -228,6 +236,41 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Network
         }
 
         private static string Join(string text, string note) => string.IsNullOrEmpty(note) ? text : $"{text}; {note}";
+
+        // Значение «[Switched Off]» в выпадашке драйвера (DriverRecord)
+        private const string SwitchedOffDriver = "[off]";
+
+        /// <summary>
+        /// Драйвер сети в ассете выбора драйверов выключен («[Switched Off]») или не выбран. Записи сети нет или нет
+        /// самого ассета — <c>false</c>: о сломанной таблице драйверов проверка молчать не должна. Запись закрыта
+        /// (<c>internal</c> в сборке менеджера драйверов) — читается через <see cref="SerializedObject"/> по полям записи
+        /// </summary>
+        private static bool IsNetworkSwitchedOff()
+        {
+            foreach (var guid in AssetDatabase.FindAssets("t:DriverConfig"))
+            {
+                var config = AssetDatabase.LoadAssetAtPath<ScriptableObject>(AssetDatabase.GUIDToAssetPath(guid));
+                if (config == null)
+                    continue;
+
+                var records = new SerializedObject(config).FindProperty("drivers");
+                if (records == null || !records.isArray)
+                    continue;
+
+                for (var i = 0; i < records.arraySize; i++)
+                {
+                    var record = records.GetArrayElementAtIndex(i);
+                    var system = record.FindPropertyRelative("<SystemType>k__BackingField")?.stringValue;
+                    if (string.IsNullOrEmpty(system) || Type.GetType(system) != typeof(NetworkBus))
+                        continue;
+
+                    var driver = record.FindPropertyRelative("<DriverType>k__BackingField")?.stringValue;
+                    return string.IsNullOrWhiteSpace(driver) || driver == SwitchedOffDriver;
+                }
+            }
+
+            return false;
+        }
 
         // Место находки по настройкам: ассет выбора драйверов (какой драйвер — а с ним и ассет настроек —
         // активен). Ассет настроек тест не знает: драйвер его не раскрывает, имя ассета — в тексте ошибки.
