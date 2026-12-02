@@ -16,12 +16,10 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
     /// Пресет нарративной галлерейной карточки. Наследует базовые поля
     /// <c>RecordPreset&lt;T&gt;</c>: Guid, Name, Description, Icon (превью).
     ///
-    /// Nani-скрипт хранится driver-нейтральной строкой пути (<see cref="scriptPath"/>).
-    /// Для удобного заполнения — вспомогательное non-serialized поле <see cref="script"/>:
-    /// дизайнер бросает Script-ассет, <see cref="OnScriptChanged"/> копирует его
-    /// <c>Path</c> в <see cref="scriptPath"/> и обнуляет ссылку. Так драг-н-дроп работает,
-    /// но сама ссылка на ScriptableObject не сохраняется — надёжно против nani-выгрузки
-    /// (<c>ScriptPlayer.ResetService()</c> обнуляет загруженный Script-инстанс).
+    /// Nani-скрипт хранится driver-нейтральной строкой пути (<see cref="scriptPath"/>), а не ссылкой на Script-ассет:
+    /// ссылка после nani-выгрузки (<c>ScriptPlayer.ResetService()</c> обнуляет загруженный Script-инстанс) становится
+    /// fake-null. Путь выбирается выпадашкой реестра сценариев Naninovel; кнопка «Find» рядом выделяет ассет
+    /// сценария в окне Project.
     /// </summary>
     [CreateAssetMenu(fileName = "GalleryStoryPreset",
         menuName = "Database/Gallery/Story")]
@@ -31,17 +29,13 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
 #endif
     {
         // У InfoBox тип сообщения статичен (второй строковый аргумент — условие видимости), поэтому по боксу на статус
-        [SerializeField, Naninovel.ReadOnly]
+        [SerializeField, ResourcePopup(ScriptsConfiguration.DefaultPathPrefix)]
+        // Имя метода строкой, не nameof: FindScript только в редакторе
+        [InlineButton("FindScript", "Find", ShowIf = "@!string.IsNullOrEmpty(scriptPath)")]
         [InfoBox("$ScriptPathValidationMessage", InfoMessageType.Warning, "IsScriptPathEmpty")]
         [InfoBox("$ScriptPathValidationMessage", InfoMessageType.Info, "IsScriptPathFound")]
         [InfoBox("$ScriptPathValidationMessage", InfoMessageType.Error, "IsScriptPathMissing")]
         private string scriptPath;
-
-        [NonSerialized, ShowInInspector]
-        [Tooltip("Перетащи сюда nani-скрипт — его Path скопируется в scriptPath, а поле очистится. " +
-                 "Ссылка на Script не сериализуется (защита от выгрузки инстанса самой naninovel).")]
-        [OnValueChanged("OnScriptChanged")]
-        private Script script;
 
         /// <summary>
         /// Read-only accessor для <see cref="GalleryStoryModel.CopyFrom"/>: модель копирует
@@ -50,13 +44,18 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
         public string ScriptPathTemplate => scriptPath;
 
 #if UNITY_EDITOR
-        private void OnScriptChanged()
+        // Кнопка «Find» у поля: выделить ассет сценария в окне Project; не найден — предупреждение
+        private void FindScript()
         {
-            if (script == null) return;
+            var found = FindScriptByPath(scriptPath);
+            if (found == null)
+            {
+                Debug.LogWarning($"[GalleryStoryPreset] Сценария с Path '{scriptPath}' нет в проекте.", this);
+                return;
+            }
 
-            scriptPath = script.Path;
-            script = null;
-            UnityEditor.EditorUtility.SetDirty(this);
+            UnityEditor.Selection.activeObject = found;
+            UnityEditor.EditorGUIUtility.PingObject(found);
         }
 
         // ================= InfoBox validation =================
@@ -90,7 +89,7 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
             get
             {
                 if (string.IsNullOrWhiteSpace(scriptPath))
-                    return "Путь к скрипту не задан. Перетащите nani-скрипт в поле Script.";
+                    return "Путь к скрипту не задан. Выберите сценарий в выпадашке Script Path.";
 
                 var foundName = FoundScriptName;
                 return foundName != null
@@ -125,7 +124,7 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
 
         /// <summary>
         /// Найти в проекте <see cref="Script"/>-ассет по <c>Path</c>. Editor-only, используется
-        /// InfoBox-валидацией (через кеш <see cref="FoundScriptName"/>) и <see cref="SelfCheck"/>.
+        /// InfoBox-валидацией (через кеш <see cref="FoundScriptName"/>), <see cref="SelfCheck"/> и кнопкой «Find».
         /// Фильтр "t:Script" возвращает и все MonoScript (.cs) — тысячи файлов, поэтому
         /// кандидаты отсекаются по расширению .nani до загрузки ассета.
         /// </summary>
