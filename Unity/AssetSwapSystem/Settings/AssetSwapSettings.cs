@@ -21,6 +21,46 @@ namespace Vortex.Unity.AssetSwapSystem
         internal void SaveToDisk() => Save(true);
 
         /// <summary>
+        /// Все группы текстом (JSON) — для переноса в другой проект кнопкой «Экспорт настроек»: номера групп, число
+        /// вариантов, Comment групп и вариантов. Метки ассетов в текст не входят — они хранятся в <c>.meta</c> самих
+        /// ассетов. Читается обратно <see cref="ApplyTransferText"/>
+        /// </summary>
+        internal string ToTransferText() => JsonUtility.ToJson(this, true);
+
+        /// <summary>
+        /// Заменить группы текстом <see cref="ToTransferText"/>, выровнять (<see cref="Sanitize"/>) и сохранить. Текст
+        /// не похож на настройки AssetSwap или не разбирается — настройки не меняются, <c>false</c> и причина в
+        /// <paramref name="error"/>. Метки ассетов не меняются
+        /// </summary>
+        internal bool ApplyTransferText(string text, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(text) || !text.Contains($"\"{nameof(groups)}\""))
+            {
+                error = "файл не похож на настройки AssetSwap (нет поля " + nameof(groups) + ")";
+                return false;
+            }
+
+            var backup = JsonUtility.ToJson(this);
+            try
+            {
+                JsonUtility.FromJsonOverwrite(text, this);
+            }
+            catch (System.Exception e)
+            {
+                // Частично применённый текст откатывается целиком
+                JsonUtility.FromJsonOverwrite(backup, this);
+                error = e.Message;
+                return false;
+            }
+
+            groups ??= new List<AssetSwapGroup>();
+            Sanitize();
+            SaveToDisk();
+            return true;
+        }
+
+        /// <summary>
         /// Минимальный положительный <c>N</c>, не занятый существующими группами.
         /// Не глобальный «текущий+1» — при удалении группы её номер освобождается и переиспользуется.
         /// </summary>

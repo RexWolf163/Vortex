@@ -337,27 +337,21 @@ namespace Vortex.Sdk.GallerySystem.View
             return result;
         }
 
+        // ValueSelector зовёт источник раз в секунду на каждое поле — берём готовый индекс
+        // TypeCache вместо обхода всех типов всех сборок домена.
         private static Dictionary<string, string> ScanConcreteTypes<TBase>()
         {
             var result = new Dictionary<string, string>();
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var t in TypeCache.GetTypesDerivedFrom<TBase>())
             {
-                Type[] types;
-                try { types = asm.GetTypes(); }
-                catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray(); }
-                foreach (var t in types)
-                {
-                    if (t == null) continue;
-                    if (t.IsAbstract || t.IsInterface) continue;
-                    if (!typeof(TBase).IsAssignableFrom(t)) continue;
-                    if (t.FullName == null) continue;
-                    if (!result.ContainsKey(t.Name))
-                        result[t.Name] = t.FullName;
-                    else
-                        // Разрешаем неоднозначность: если два типа с одним именем в разных namespace,
-                        // ключ уже занят — добавляем FullName как ключ, чтобы оба были видны.
-                        result[t.FullName] = t.FullName;
-                }
+                if (t.IsAbstract || t.IsInterface) continue;
+                if (t.FullName == null) continue;
+                if (!result.ContainsKey(t.Name))
+                    result[t.Name] = t.FullName;
+                else
+                    // Разрешаем неоднозначность: если два типа с одним именем в разных namespace,
+                    // ключ уже занят — добавляем FullName как ключ, чтобы оба были видны.
+                    result[t.FullName] = t.FullName;
             }
             return result;
         }

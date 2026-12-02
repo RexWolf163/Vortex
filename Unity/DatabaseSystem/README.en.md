@@ -207,7 +207,8 @@ Properties:
 - `IDriverEditor.ReloadDatabase()` — cache refresh without restart
 - `IDriverEditor.GetPresetForRecord(guid)` — get preset by GUID
 - Code generation: `Assets/Create/Vortex Templates/Record`, `Assets/Create/Vortex Templates/Preset for Record`
-- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, Addressables only) — an item in the asset context menu of the Project window (`Assets/Mark as DatabasePreset`, applies to the whole selection) and in the asset inspector menu (⋮). Makes database presets (`IRecordPreset`) Addressable and puts the **first** label from `DatabaseSettings.databaseLabels` on them. An asset already in Addressables stays in its group; a new one goes to the default group. A label missing from the Addressables settings is created. The item is available only when the Addressables database driver is active and labels are set.
+- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, Addressables only) — an item in the asset context menu of the Project window (`Assets/Mark as DatabasePreset`, applies to the whole selection) and in the asset inspector menu (⋮). Makes database presets (`IRecordPreset`) Addressable and puts the **first** label from `DatabaseSettings.databaseLabels` on them. An asset with its own Addressables entry stays in its group; a new one goes to the default group. An asset included in Addressables via a folder is skipped with a console warning: labels come from the folder entry, and an entry of its own would duplicate the asset in the build. A label missing from the Addressables settings is created. The item is available only when the Addressables database driver is active and labels are set.
+- `DatabasePresetAddressables` (Addressables only, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — whether the Addressables driver will load a preset: `IsDriverActive` (this driver is active), `Labels` (database labels from `DatabaseSettings`, empty array if not set), `GetState(assetPath, labels)` → `PresetAddressablesState`: `Loaded` (Addressable explicitly or via a folder and carries at least one of the labels), `NotAddressable`, `NoDatabaseLabel`; `MarkAsDatabasePresets(assetPaths, skipped = null)` — marks presets (makes them Addressable and puts the first database label on them; returns the number marked, throws `InvalidOperationException` without Addressables settings or labels). A path without an asset and an asset included via an Addressable folder are skipped; the reasons go to `skipped` if passed. This is the only marking implementation: both the **Mark as DatabasePreset** item and the "Fix" button of the Data Tests "Database GUIDs" check call it; the check uses `GetState` to find presets the driver will not load ([DataTestsSystem](../DataTestsSystem/README.en.md)).
 
 ### Preset for Record — Property Generation
 
@@ -230,6 +231,7 @@ Immutability is determined via `ObjectExtDeepClone.IsImmutable` (primitives + pl
 | Empty `Resources/Database` folder | Driver initializes without data, `OnInit` fires |
 | Empty `databaseLabels` (Addressables) | Error log, loading skipped; the **Mark as DatabasePreset** item is disabled |
 | Several labels in `databaseLabels` | **Mark as DatabasePreset** applies only the first one |
+| **Mark as DatabasePreset** on an asset included via an Addressable folder | Skipped, console warning; label the folder entry |
 | Duplicate GUID in Singleton | `AddNew` — last one overwrites |
 | Duplicate GUID in MultiInstance | Error log, GUID not added again |
 | `GetNewRecord` with non-existent GUID | `null` + error log |

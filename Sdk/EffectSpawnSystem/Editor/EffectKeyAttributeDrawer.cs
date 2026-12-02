@@ -34,6 +34,39 @@ namespace Vortex.Sdk.EffectSpawnSystem.Editor
         private const string EmptyKey = "";
         private const string EmptyLabel = "[NONE]";
 
+        /// <summary>
+        /// Кеш ключей всех <see cref="EffectsCatalog"/> проекта для Editor-mode: поиск по проекту
+        /// и загрузка каталогов — только после события, которое могло их изменить, а не на каждый OnGUI.
+        /// null — пересобрать при следующей отрисовке.
+        /// </summary>
+        private static string[] _projectKeysCache;
+
+        [InitializeOnLoadMethod]
+        private static void SubscribeInvalidation()
+        {
+            EditorApplication.projectChanged += ResetProjectKeys;
+            Undo.undoRedoPerformed += ResetProjectKeys;
+            ObjectChangeEvents.changesPublished += OnChangesPublished;
+        }
+
+        private static void ResetProjectKeys() => _projectKeysCache = null;
+
+        /// <summary>Правка каталога в инспекторе (до сохранения на диск projectChanged не приходит).</summary>
+        private static void OnChangesPublished(ref ObjectChangeEventStream stream)
+        {
+            for (var i = 0; i < stream.length; i++)
+            {
+                if (stream.GetEventType(i) != ObjectChangeKind.ChangeAssetObjectProperties) continue;
+
+                stream.GetChangeAssetObjectPropertiesEvent(i, out var e);
+                if (EditorUtility.InstanceIDToObject(e.instanceId) is EffectsCatalog)
+                {
+                    ResetProjectKeys();
+                    return;
+                }
+            }
+        }
+
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {
             if (property.propertyType != SerializedPropertyType.String)
@@ -97,20 +130,19 @@ namespace Vortex.Sdk.EffectSpawnSystem.Editor
         {
             // В Play (или после явной RegisterCatalog) — берём union из шины.
             var fromBus = EffectSpawn.AllKeys;
-            IEnumerable<string> source;
             if (fromBus.Count > 0)
-            {
-                source = fromBus;
-            }
-            else
-            {
-                // В Editor-mode без регистрации — union всех каталогов проекта.
-                source = AssetDatabase.FindAssets($"t:{nameof(EffectsCatalog)}")
+                return BuildKeyList(fromBus);
+
+            // В Editor-mode без регистрации — union всех каталогов проекта (кешируется).
+            return _projectKeysCache ??= BuildKeyList(
+                AssetDatabase.FindAssets($"t:{nameof(EffectsCatalog)}")
                     .Select(g => AssetDatabase.LoadAssetAtPath<EffectsCatalog>(AssetDatabase.GUIDToAssetPath(g)))
                     .Where(c => c != null)
-                    .SelectMany(c => c.Keys);
-            }
+                    .SelectMany(c => c.Keys));
+        }
 
+        private static string[] BuildKeyList(IEnumerable<string> source)
+        {
             var list = source
                 .Where(k => !string.IsNullOrEmpty(k))
                 .Distinct()

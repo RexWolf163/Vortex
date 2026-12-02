@@ -161,7 +161,7 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor
             BrokenKind.NoLabel => "нет метки",
             BrokenKind.CaseMismatch => "регистр",
             BrokenKind.DuplicateLabel => "дубль метки",
-            _ => "удалён ассет"
+            _ => kind.ToString()
         };
 
         /// <summary>Папка пути реестра с завершающим <c>/</c>; корень — пустая строка</summary>

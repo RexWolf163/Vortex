@@ -36,14 +36,68 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
     ///    + два прохода по базе с генерацией параллельных массивов. На инспекторе с несколькими
     ///    [DbRecord]-полями и большой базой (например, Sound-каталог с сотнями записей)
     ///    это убивает FPS редактора.
-    ///  • Static-кеш с TTL 1 секунда: drawer-инстансы с одинаковыми настройками атрибута
+    ///  • Static-кеш: drawer-инстансы с одинаковыми настройками атрибута
     ///    (<see cref="DbRecordAttribute.RecordType"/> + <see cref="DbRecordAttribute.RecordClass"/>)
-    ///    делят результат. После TTL — пересборка с актуальным <c>ReloadDatabase()</c>.
-    ///  • При смене ассетов в проекте лаг видимости — до 1 сек, что приемлемо для редактора.
+    ///    делят результат.
+    ///  • База перезагружается не по таймеру, а только после событий, которые могли её изменить:
+    ///    изменение проекта (создание/удаление/импорт ассетов), правка свойств пресета БД,
+    ///    Undo/Redo, смена Play Mode. Событие лишь помечает базу «грязной», сама перезагрузка —
+    ///    при следующей отрисовке поля, одна на все drawer'ы, и не чаще раза в
+    ///    <see cref="MinReloadIntervalSeconds"/> (печать в поле пресета не перезагружает базу
+    ///    на каждый символ). Пока событий нет, отрисовка ничего не пересобирает.
+    ///  • Лаг видимости правки в выпадашке — до <see cref="MinReloadIntervalSeconds"/>.
     /// </summary>
     public class DbRecordAttributeDrawer : OdinAttributeDrawer<DbRecordAttribute, string>
     {
-        private const double CacheTtlSeconds = 1.0;
+        /// <summary>Минимальный интервал между перезагрузками базы, пока идут правки</summary>
+        private const double MinReloadIntervalSeconds = 1.0;
+
+        /// <summary>База могла измениться — перезагрузить при следующей отрисовке</summary>
+        private static bool _dbDirty = true;
+
+        /// <summary>Время последней перезагрузки базы drawer'ом</summary>
+        private static double _lastReloadTime;
+
+        /// <summary>Версия содержимого базы: растёт с каждой перезагрузкой, по ней устаревают списки кеша</summary>
+        private static int _dbVersion;
+
+        [InitializeOnLoadMethod]
+        private static void SubscribeInvalidation()
+        {
+            EditorApplication.projectChanged += MarkDirty;
+            Undo.undoRedoPerformed += MarkDirty;
+            EditorApplication.playModeStateChanged += _ => MarkDirty();
+            ObjectChangeEvents.changesPublished += OnChangesPublished;
+        }
+
+        private static void MarkDirty() => _dbDirty = true;
+
+        /// <summary>
+        /// Правки ассетов в инспекторе (до сохранения на диск projectChanged не приходит).
+        /// Создание/удаление ассета — всегда, правка свойств — только если это пресет БД.
+        /// </summary>
+        private static void OnChangesPublished(ref ObjectChangeEventStream stream)
+        {
+            for (var i = 0; i < stream.length; i++)
+            {
+                switch (stream.GetEventType(i))
+                {
+                    case ObjectChangeKind.CreateAssetObject:
+                    case ObjectChangeKind.DestroyAssetObject:
+                        MarkDirty();
+                        return;
+                    case ObjectChangeKind.ChangeAssetObjectProperties:
+                        stream.GetChangeAssetObjectPropertiesEvent(i, out var e);
+                        if (EditorUtility.InstanceIDToObject(e.instanceId) is IRecordPreset)
+                        {
+                            MarkDirty();
+                            return;
+                        }
+
+                        break;
+                }
+            }
+        }
 
         private readonly struct CacheKey : IEquatable<CacheKey>
         {
@@ -74,7 +128,9 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
         {
             public string[] Names;
             public string[] Guids;
-            public double LastBuildTime;
+
+            /// <summary>Версия базы (<see cref="_dbVersion"/>), из которой собраны списки</summary>
+            public int BuiltForVersion;
         }
 
         private static readonly Dictionary<CacheKey, CacheEntry> Cache = new();
@@ -141,7 +197,10 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
         }
 
         /// <summary>
-        /// Достаёт список (имена + GUID) из кеша или перестраивает его при истечении TTL.
+        /// Достаёт список (имена + GUID) из кеша. Если база помечена «грязной» и с прошлой
+        /// перезагрузки прошло не меньше <see cref="MinReloadIntervalSeconds"/> — перезагружает
+        /// её (одна перезагрузка на все ключи кеша); список ключа пересобирается, если собран
+        /// из устаревшей версии базы.
         /// Ключ кеша — <c>(RecordType, RecordClass)</c>: drawer-инстансы с одинаковыми
         /// настройками атрибута делят результат, на каждое поле в инспекторе пересборка
         /// не происходит.
@@ -153,19 +212,24 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
                 attribute.SortByName);
             var now = EditorApplication.timeSinceStartup;
 
+            if (_dbDirty && now - _lastReloadTime >= MinReloadIntervalSeconds)
+            {
+                _dbDirty = false;
+                _lastReloadTime = now;
+                driver.ReloadDatabase();
+                _dbVersion++;
+            }
+
             if (!Cache.TryGetValue(key, out var entry))
             {
                 entry = new CacheEntry();
                 Cache[key] = entry;
             }
 
-            if (entry.Names == null || (now - entry.LastBuildTime) > CacheTtlSeconds)
+            if (entry.Names == null || entry.BuiltForVersion != _dbVersion)
             {
-                // ReloadDatabase делается только когда реально пересобираем кеш —
-                // не на каждый OnGUI, как раньше.
-                driver.ReloadDatabase();
                 BuildLists(attribute, driver, out entry.Names, out entry.Guids);
-                entry.LastBuildTime = now;
+                entry.BuiltForVersion = _dbVersion;
             }
 
             return (entry.Names, entry.Guids);

@@ -1,13 +1,11 @@
 #if UNITY_EDITOR && ENABLE_ADDRESSABLES
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.AddressableAssets;
-using UnityEditor.AddressableAssets.Settings;
 using UnityEngine;
-using Vortex.Core.DatabaseSystem.Bus;
-using Vortex.Core.SettingsSystem.Bus;
 using Vortex.Unity.DatabaseSystem.Presets;
+using Object = UnityEngine.Object;
 
 namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
 {
@@ -39,39 +37,28 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
             IsAvailable() && command.context is IRecordPreset && EditorUtility.IsPersistent(command.context);
 
         /// <summary>Активен Addressables-драйвер базы, и в настройках задан лейбл базы.</summary>
-        private static bool IsAvailable() =>
-            Database.GetDriver() is DatabaseDriver && !string.IsNullOrEmpty(GetLabel());
-
-        /// <summary>Лейбл базы данных из <c>DatabaseSettings</c> (первый из списка); null — не задан.</summary>
-        private static string GetLabel()
+        private static bool IsAvailable()
         {
-            var labels = Settings.Data().DatabaseLabels;
-            return labels is { Length: > 0 } ? labels[0] : null;
+            if (!DatabasePresetAddressables.IsDriverActive)
+                return false;
+            var labels = DatabasePresetAddressables.Labels;
+            return labels.Length > 0 && !string.IsNullOrEmpty(labels[0]);
         }
 
         /// <summary>Сделать ассеты Addressable и повесить лейбл базы.</summary>
         private static void Mark(IEnumerable<Object> assets)
         {
-            var settings = AddressableAssetSettingsDefaultObject.Settings;
-            if (settings == null)
+            try
             {
-                Debug.LogError("[DatabaseDriver] Addressable Asset Settings не созданы — пометить пресет нельзя.");
-                return;
+                var skipped = new List<string>();
+                DatabasePresetAddressables.MarkAsDatabasePresets(assets.Select(AssetDatabase.GetAssetPath), skipped);
+                if (skipped.Count > 0)
+                    Debug.LogWarning($"[DatabaseDriver] Не помечено {skipped.Count}:\n{string.Join("\n", skipped)}");
             }
-
-            var label = GetLabel();
-            foreach (var asset in assets)
+            catch (InvalidOperationException e)
             {
-                var guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(asset));
-                if (string.IsNullOrEmpty(guid))
-                    continue;
-
-                var entry = settings.FindAssetEntry(guid) ?? settings.CreateOrMoveEntry(guid, settings.DefaultGroup);
-                entry.SetLabel(label, true, true);
+                Debug.LogError($"[DatabaseDriver] {e.Message}");
             }
-
-            settings.SetDirty(AddressableAssetSettings.ModificationEvent.EntryModified, null, true);
-            AssetDatabase.SaveAssets();
         }
     }
 }

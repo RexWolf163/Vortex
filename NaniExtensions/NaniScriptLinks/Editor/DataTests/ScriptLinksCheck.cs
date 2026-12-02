@@ -120,7 +120,6 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor.DataTests
             BrokenKind.NoLabel => "нет метки",
             BrokenKind.CaseMismatch => "регистр",
             BrokenKind.DuplicateLabel => "дубль метки",
-            BrokenKind.MissingAsset => "удалён ассет",
             _ => kind.ToString()
         };
     }

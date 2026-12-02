@@ -13,7 +13,7 @@ Naninovel script link validator: `Tools → Vortex → Debug → Nani Script Lin
 
 - **Orphans** — scripts with no incoming links from outside: no quest or Naninovel setting launches them and no other script jumps into them. Grouped by folder.
 - **Unused labels** — labels no jump leads to (jumps from the label's own script included).
-- **Broken links** — missing script; missing label; target matches an existing one only case-insensitively; label declared twice in a script; quest logic refers to a deleted script asset.
+- **Broken links** — missing script; missing label; target matches an existing one only case-insensitively; label declared twice in a script.
 - **Problems** — what could not be read or resolved: a `.nani` file outside the registry, a registry record without a file, a launching logic without a script, an expression target, an unneeded exclusion.
 - **Exclusions** — scripts and labels that are intentionally not launched, with a reason.
 
@@ -46,12 +46,15 @@ A quest object that launches a script implements `INaniScriptLaunch` — otherwi
 [Serializable]
 public class RunNaniScript : QuestLogic, INaniScriptLaunch
 {
-    [SerializeField] private Script naninovelScript;
+    [SerializeField, ResourcePopup(ScriptsConfiguration.DefaultPathPrefix)]
+    private string scriptPath;
 
-    string INaniScriptLaunch.ScriptPath => naninovelScript != null ? naninovelScript.Path : null;
+    public string ScriptPath => scriptPath;
     // ...
 }
 ```
+
+The logic stores the registry path as a string, not a reference to the `Script` asset: Naninovel unloads the script asset while playing, and a serialized reference to it turns into a Unity fake-null (in the preset and in the database cache alike). `ResourcePopup` draws Naninovel's script dropdown.
 
 An object that only refers to a script (`WaitStopNaniScript` — waits for it to stop) does not implement the contract: a reference is not a launch. The contract does not change in-game behaviour. Currently implemented by `RunNaniScript` (the [QuestSystem](../QuestSystem/) package, `Vortex.NaniExtensions.QuestSystem.Logics`).
 
@@ -76,7 +79,7 @@ An exclusion applies to "Orphans" and "Unused labels"; broken links are never ex
 | OK | ok | A registry script with incoming external links |
 | Orphan | warning | `LinkAnalysis.Orphans` |
 | Unused label | warning | `LinkAnalysis.UnusedLabels` |
-| Broken link | error | `LinkIndex.Broken` (no script, no label, case, duplicate label, deleted asset) |
+| Broken link | error | `LinkIndex.Broken` (no script, no label, case, duplicate label) |
 | Build problem | warning | `LinkIndex.Problems` |
 | Unneeded exclusion | warning | `LinkAnalysis.StaleExclusions` |
 
@@ -141,7 +144,6 @@ Scripts are read from the compiled asset — the same parse Naninovel plays from
 ### Limitations
 - The map does not track asset changes; rebuild manually
 - An expression target (`{…}`) cannot be resolved statically — a build problem, not a link
-- A deleted asset in a quest logic is detected via a serialized script asset reference inside the object (an id is present, the object is not); if not detected — "launching logic without a script" in "Problems"
 - The preset type name (`t:QuestPreset`) is hard-coded in the quest source. A broken seam is loud: no presets found — a build problem
 
 ## Edge cases
@@ -158,7 +160,7 @@ Scripts are read from the compiled asset — the same parse Naninovel plays from
 | A `.nani` file outside the registry (outside Scenario Root) | Problem; jumps into it are broken links |
 | A registry record without a file | Problem placed at the resource registry |
 | Launching logic without a script | Problem |
-| Launching logic referring to a deleted asset | Broken link "удалён ассет" (deleted asset) |
+| Launching logic with a path missing from the registry (script deleted or renamed) | Broken link "нет сценария" (no script) at the quest preset |
 | Broken type reference in a preset | Problem with the type name |
 | Exception while parsing a script or traversing a preset | Problem; everything else is built |
 | No quest presets found with quests enabled | Build problem: the preset type was renamed |

@@ -207,7 +207,8 @@ public Sprite Icon { get; protected set; }
 - `IDriverEditor.ReloadDatabase()` — обновление кеша без перезапуска
 - `IDriverEditor.GetPresetForRecord(guid)` — получение пресета по GUID
 - Кодогенерация: `Assets/Create/Vortex Templates/Record`, `Assets/Create/Vortex Templates/Preset for Record`
-- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, только Addressables) — пункт контекстного меню ассетов в окне Project (`Assets/Mark as DatabasePreset`, работает на всё выделение) и меню инспектора ассета (⋮). Делает пресеты базы (`IRecordPreset`) Addressable и вешает на них **первую** метку из `DatabaseSettings.databaseLabels`. Ассет, уже лежащий в Addressables, остаётся в своей группе; новый попадает в группу по умолчанию. Отсутствующая в настройках Addressables метка создаётся. Пункт доступен, только когда активен Addressables-драйвер базы и метки заданы.
+- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, только Addressables) — пункт контекстного меню ассетов в окне Project (`Assets/Mark as DatabasePreset`, работает на всё выделение) и меню инспектора ассета (⋮). Делает пресеты базы (`IRecordPreset`) Addressable и вешает на них **первую** метку из `DatabaseSettings.databaseLabels`. Ассет со своей записью в Addressables остаётся в своей группе; новый попадает в группу по умолчанию. Ассет, входящий в Addressables через папку, пропускается с предупреждением в консоли: метки несёт запись папки, а своя запись ассета задвоила бы его в сборке. Отсутствующая в настройках Addressables метка создаётся. Пункт доступен, только когда активен Addressables-драйвер базы и метки заданы.
+- `DatabasePresetAddressables` (только Addressables, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — загрузит ли Addressables-драйвер пресет: `IsDriverActive` (активен ли этот драйвер), `Labels` (метки базы из `DatabaseSettings`, не заданы — пустой массив), `GetState(assetPath, labels)` → `PresetAddressablesState`: `Loaded` (Addressable явно или через папку и несёт хотя бы одну из меток), `NotAddressable`, `NoDatabaseLabel`; `MarkAsDatabasePresets(assetPaths, skipped = null)` — пометка пресетов (сделать Addressable и повесить первую метку базы; возвращает число помеченных, без настроек Addressables или меток — `InvalidOperationException`). Путь без ассета и ассет, входящий в Addressables через папку, пропускаются; причины — в `skipped`, если передан. Это единственная реализация пометки: её вызывают и пункт **Mark as DatabasePreset**, и кнопка «Исправить» проверки Data Tests «Database GUIDs», которая по `GetState` находит пресеты, которые драйвер не загрузит ([DataTestsSystem](../DataTestsSystem/README.ru.md)).
 
 ### Preset for Record — генерация свойств
 
@@ -230,6 +231,7 @@ public Sprite Icon { get; protected set; }
 | Пустая папка `Resources/Database` | Драйвер инициализируется без данных, `OnInit` вызывается |
 | Пустой `databaseLabels` (Addressables) | Лог ошибки, загрузка не выполняется; пункт **Mark as DatabasePreset** неактивен |
 | Несколько меток в `databaseLabels` | **Mark as DatabasePreset** вешает только первую |
+| **Mark as DatabasePreset** на ассете, входящем в Addressables через папку | Пропущен, предупреждение в консоли; метку вешают на запись папки |
 | Дубликат GUID в Singleton | `AddNew` — последний перезаписывает |
 | Дубликат GUID в MultiInstance | Лог ошибки, GUID не добавляется повторно |
 | `GetNewRecord` с несуществующим GUID | `null` + лог ошибки |

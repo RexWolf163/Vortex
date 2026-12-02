@@ -136,6 +136,50 @@ namespace Vortex.Unity.AssetSwapSystem
         }
 
         /// <summary>
+        /// Перемаркировать ассеты проекта одной пачкой: каждый label-ключ <paramref name="relabel"/> заменяется на
+        /// значение, а при значении <c>null</c> снимается. Замены применяются к ассету одновременно, поэтому цепочка
+        /// сдвигов (<c>V3 → V2</c>, <c>V2 → V1</c>) не сливает соседние метки. Label сверяется точно (поиск
+        /// <c>l:X</c> у Unity — по подстроке). Один SaveAssets+Refresh в конце, как у <see cref="RemoveLabelsFromAll"/>;
+        /// папки и .cs не фильтруются по той же причине.
+        /// </summary>
+        internal static void RelabelAll(IReadOnlyDictionary<string, string> relabel)
+        {
+            if (relabel == null || relabel.Count == 0) return;
+
+            var guids = new HashSet<string>();
+            foreach (var label in relabel.Keys)
+                guids.UnionWith(AssetDatabase.FindAssets($"l:{label}"));
+
+            var touched = false;
+            foreach (var guid in guids)
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<Object>(AssetDatabase.GUIDToAssetPath(guid));
+                if (asset == null) continue;
+
+                var current = AssetDatabase.GetLabels(asset);
+                if (!current.Any(relabel.ContainsKey)) continue;
+
+                var next = new List<string>();
+                foreach (var label in current)
+                {
+                    var mapped = relabel.TryGetValue(label, out var replacement) ? replacement : label;
+                    if (mapped != null && !next.Contains(mapped))
+                        next.Add(mapped);
+                }
+
+                AssetDatabase.SetLabels(asset, next.ToArray());
+                EditorUtility.SetDirty(asset);
+                touched = true;
+            }
+
+            if (touched)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+            }
+        }
+
+        /// <summary>
         /// Пути ассетов-файлов, помеченных данным label. Папки и .cs-скрипты исключены:
         /// свап оперирует только файлами-контентом, .cs — вне ответственности пакета
         /// (см. описание класса). Пустой массив если никого.

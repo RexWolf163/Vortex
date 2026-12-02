@@ -40,10 +40,24 @@ namespace Vortex.Sdk.Quests.Editor
 
         private static readonly Regex Placeholder = new(@"\{(\w+)\}");
 
+        /// <summary>
+        /// Поиск ассета уже выполнялся. Без флага отсутствие ассета не запоминалось бы, и
+        /// <see cref="GetInstance"/> искал бы по проекту на каждый вызов (монитор зовёт его
+        /// на каждое условие на каждой перерисовке). Сбрасывается при изменении проекта —
+        /// созданный ассет подхватится.
+        /// </summary>
+        private static bool _instanceSearched;
+
+        [InitializeOnLoadMethod]
+        private static void SubscribeSearchReset() =>
+            EditorApplication.projectChanged += () => _instanceSearched = false;
+
         public static QuestDebugSettings GetInstance()
         {
             if (_instance != null) return _instance;
+            if (_instanceSearched) return null;
 
+            _instanceSearched = true;
             var guids = AssetDatabase.FindAssets($"t:{nameof(QuestDebugSettings)}");
             if (guids.Length == 0) return null;
 

@@ -99,6 +99,46 @@ namespace Vortex.Unity.AssetSwapSystem
             return k;
         }
 
+        /// <summary>
+        /// Удалить вариант K группы N (batch SaveAssets). Метка <c>AssetGroup{N}_Variant{K}</c> снимается со всех
+        /// ассетов; варианты после K сдвигаются на номер вниз — их метки и Comment переезжают (нумерация вариантов
+        /// сплошная, 1..variantsCount). Файлы вариантов и target'ов не трогаются. Тонкая операция, sync.
+        /// <c>false</c> — группа или вариант не найдены.
+        /// </summary>
+        public static bool RemoveVariant(int groupIndex, int variantIndex)
+        {
+            var settings = AssetSwapSettings.instance;
+            settings.Sanitize();
+
+            var group = settings.GetGroup(groupIndex);
+            if (group == null)
+            {
+                Debug.LogError($"{LogPrefix} RemoveVariant: group AssetGroup{groupIndex} not found.");
+                return false;
+            }
+
+            if (variantIndex < 1 || variantIndex > group.variantsCount)
+            {
+                Debug.LogError($"{LogPrefix} RemoveVariant: AssetGroup{groupIndex} has no Variant{variantIndex}.");
+                return false;
+            }
+
+            var relabel = new Dictionary<string, string>
+            {
+                [AssetSwapLabelHelper.VariantLabel(groupIndex, variantIndex)] = null
+            };
+            for (var k = variantIndex + 1; k <= group.variantsCount; k++)
+                relabel[AssetSwapLabelHelper.VariantLabel(groupIndex, k)] =
+                    AssetSwapLabelHelper.VariantLabel(groupIndex, k - 1);
+            AssetSwapLabelHelper.RelabelAll(relabel);
+
+            if (variantIndex - 1 < group.variantComments.Count)
+                group.variantComments.RemoveAt(variantIndex - 1);
+            group.variantsCount--;
+            settings.SaveToDisk();
+            return true;
+        }
+
         /// <summary>Удалить группу N (batch SaveAssets). Тонкая операция, sync.</summary>
         public static void RemoveGroup(int groupIndex)
         {

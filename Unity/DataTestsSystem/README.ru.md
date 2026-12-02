@@ -31,7 +31,7 @@
 | Addressable Groups | `Addressable Groups` | этот, `Checks/Addressables` | Пустые и потерянные группы |
 | Missing Scripts | `Missing Scripts` | этот, `Checks/Assets` | Компонент или ScriptableObject без скрипта; файл скрипта без класса |
 | Broken References | `Broken References` | этот, `Checks/Assets` | Ссылка на объект, которого нет в файле (Missing); переопределения без цели |
-| Database GUIDs | `Database GUIDs` | этот, `Checks/Database` | Пустые и повторяющиеся GUID пресетов базы |
+| Database GUIDs | `Database GUIDs` | этот, `Checks/Database` | Пустые и повторяющиеся GUID пресетов базы; при Addressables-драйвере базы — пресеты, которые он не загрузит (не Addressable, без метки базы) |
 | Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
 | Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; ошибки окружений всех ассетов настроек связи; http разрешён платформой или http-хосты при её запрете; поля `QueryTarget` с неизвестным или пустым хостом |
 | Self Checks | `Self Checks` | этот, `Checks/SelfCheck` | Замечания самопроверок `ISelfCheck` у компонентов в префабах и открытых сценах и у ScriptableObject |
@@ -54,7 +54,7 @@
 | Редактор Unity | `AssetDatabase`, `TypeCache`, `EditorWindow`, `SettingsProvider`, `ScriptableSingleton` |
 | Odin Inspector (`Sirenix`) | Отрисовка страницы настроек |
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Только сборка проверок Addressables |
-| `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset` |
+| `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset`; при `ENABLE_ADDRESSABLES` — `DatabasePresetAddressables` (загрузит ли пресет Addressables-драйвер) |
 | `Vortex.Unity.AudioSystem` | Только Sound Samples: тип `SoundSamplePreset` |
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, типы `QueryTarget` и `NetworkSettingsAsset` |
 
@@ -351,13 +351,25 @@ DataTestsSystem/
 
 ### Database GUIDs (`GuidPresetsCheck`)
 
-Все ассеты-реализации `IRecordPreset` (кроме исключённых папок), не только загружаемые драйвером.
+Все ассеты-реализации `IRecordPreset` (кроме исключённых папок), не только загружаемые драйвером: пресет, который драйвер не загрузит, — тоже находка.
+
+При активном Addressables-драйвере базы (и `ENABLE_ADDRESSABLES`) проверяется и загрузка: драйвер грузит пресеты `Addressables.LoadAssetsAsync` по меткам `DatabaseSettings.databaseLabels`, поэтому пресет обязан быть Addressable (явной записью или через папку) и нести хотя бы одну из этих меток. Ответ даёт пакет базы — `DatabasePresetAddressables`; проверка знания о драйвере не держит. При Resources-драйвере проверяются только GUID.
 
 | Категория | Тяжесть | Условие |
 |---|---|---|
-| OK | норма | GUID уникален |
+| OK | норма | У пресета нет ни одной находки: GUID уникален, при Addressables-драйвере — загружается |
 | Дубль GUID | ошибка | Тот же GUID у другого пресета — обычно копия ассета (GUID задаётся инициализатором поля). При загрузке базы реестр записей держит первый пресет, индекс пресетов — последний |
 | Пустой GUID | ошибка | GUID не задан |
+| Не Addressable | ошибка | Addressables-драйвер: пресет не Addressable — драйвер его не загрузит. Цель — ожидаемые метки базы. Исправление — кнопка «Исправить» или пункт «Mark as DatabasePreset» |
+| Нет метки базы | ошибка | Addressables-драйвер: пресет Addressable, но ни одной метки из `DatabaseSettings.databaseLabels` на нём нет. Цель — ожидаемые метки базы. Исправление — кнопка «Исправить» или пункт «Mark as DatabasePreset»; пресет, входящий в Addressables через папку, — метка на запись папки вручную |
+
+Находки GUID и загрузки у одного пресета — отдельные строки (поле `guid` и `Addressables`).
+
+«Исправить» у «Не Addressable» и «Нет метки базы» — то же, что пункт «Mark as DatabasePreset», одним кодом (`DatabasePresetAddressables.MarkAsDatabasePresets`): каждый пресет из находок получает **первую** метку базы из `DatabaseSettings`; не Addressable — сперва становится им в группе по умолчанию, со своей записью — остаётся в своей группе. Пропускаются, с причиной в итоге в консоли:
+- пресет с подтверждённым отклонением этой категории (файл целиком — пометка на уровне ассета);
+- пресет, входящий в Addressables через папку («Нет метки базы»): метки несёт запись папки, а своя запись ассета задвоила бы его в сборке — метку вешают на папку вручную.
+
+Нет меток базы или Addressable Asset Settings — ничего не помечается, причина в итоге.
 
 ### Sound Samples (`SoundSamplesCheck`)
 
@@ -473,6 +485,10 @@ DataTestsSystem/
 | Находка снова встретилась | Пометка «устарело» снимается |
 | Нет `ENABLE_ADDRESSABLES` | Проверки Addressables не компилируются; каркас и остальные проверки работают |
 | Нет Addressable Asset Settings | Проверка Addressables падает с подсказкой, где их создать |
+| Database GUIDs: Resources-драйвер базы или нет `ENABLE_ADDRESSABLES` | Проверяются только GUID; категории загрузки остаются в легенде пустыми |
+| Database GUIDs: Addressables-драйвер, метки в `DatabaseSettings` не заданы | Ни один пресет не загружается: «Не Addressable» или «Нет метки базы», цель — «метки базы не заданы в DatabaseSettings» |
+| Database GUIDs, «Исправить» без меток базы или без Addressable Asset Settings | Ничего не помечено, причина — в итоге в консоли |
+| Database GUIDs, «Исправить» у «Нет метки базы»: пресет в Addressables через папку | Пропущен, причина — в итоге; метку вешают на запись папки |
 | Отмена в прогресс-баре исправления | Исправленное остаётся, проверка перезапускается |
 | «Исправить»: в файле есть подтверждённое отклонение категории | Файл пропущен целиком, причина — в итоге в консоли |
 | «Исправить»: файл открыт с несохранёнными изменениями | Файл пропущен, причина — в итоге |

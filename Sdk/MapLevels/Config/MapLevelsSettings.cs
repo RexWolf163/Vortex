@@ -32,35 +32,22 @@ namespace Vortex.Sdk.MapLevels.Config
 
 #if UNITY_EDITOR
         /// <summary>
-        /// Поставщик типов для ValueSelector — сканирует домены, фильтрует по IMapLevelsController.
+        /// Поставщик типов для ValueSelector — реализации IMapLevelsController из индекса TypeCache
+        /// (ValueSelector зовёт источник раз в секунду — обход всех типов домена здесь слишком дорог).
         /// Ключ словаря (отображаемое имя) → значение (FullName для надёжной резолвции).
         /// </summary>
         private Dictionary<string, string> GetControllerTypes()
         {
             var dict = new Dictionary<string, string>();
 
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var type in UnityEditor.TypeCache.GetTypesDerivedFrom<IMapLevelsController>())
             {
-                Type[] types;
-                try
-                {
-                    types = assembly.GetTypes();
-                }
-                catch
-                {
-                    continue;
-                }
+                if (type.IsAbstract || type.IsInterface) continue;
+                if (type.GetConstructor(Type.EmptyTypes) == null) continue;
 
-                foreach (var type in types)
-                {
-                    if (type.IsAbstract || type.IsInterface) continue;
-                    if (!typeof(IMapLevelsController).IsAssignableFrom(type)) continue;
-                    if (type.GetConstructor(Type.EmptyTypes) == null) continue;
-
-                    var displayName = type.FullName ?? type.Name;
-                    if (!dict.ContainsKey(displayName) && !type.FullName.IsNullOrWhitespace())
-                        dict[displayName] = type.FullName;
-                }
+                var displayName = type.FullName ?? type.Name;
+                if (!dict.ContainsKey(displayName) && !type.FullName.IsNullOrWhitespace())
+                    dict[displayName] = type.FullName;
             }
 
             return dict.OrderBy(kvp => kvp.Key).ToDictionary(kvp => kvp.Key, kvp => kvp.Value);

@@ -61,6 +61,28 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
 
         // ================= InfoBox validation =================
 
+        // Кеш результата поиска: Odin пересчитывает условия и текст InfoBox на каждом проходе OnGUI,
+        // поэтому поиск по проекту выполняется только при смене scriptPath, а не на каждую перерисовку.
+        // Хранится имя найденного скрипта, а не ссылка — ссылку на Script не держим (см. описание класса).
+        [NonSerialized] private string _checkedScriptPath;
+        [NonSerialized] private string _foundScriptName;
+
+        /// <summary>Имя nani-скрипта с Path == scriptPath, либо null, если не найден. Кешируется по scriptPath.</summary>
+        private string FoundScriptName
+        {
+            get
+            {
+                if (_checkedScriptPath != scriptPath)
+                {
+                    _checkedScriptPath = scriptPath;
+                    var found = FindScriptByPath(scriptPath);
+                    _foundScriptName = found != null ? found.name : null;
+                }
+
+                return _foundScriptName;
+            }
+        }
+
         // Сообщение InfoBox — формируется в зависимости от текущего состояния scriptPath.
         // Динамически подставляется через "$-syntax" в атрибуте.
         private string ScriptPathValidationMessage
@@ -70,9 +92,9 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
                 if (string.IsNullOrWhiteSpace(scriptPath))
                     return "Путь к скрипту не задан. Перетащите nani-скрипт в поле Script.";
 
-                var found = FindScriptByPath(scriptPath);
-                return found != null
-                    ? $"OK: '{found.name}' (Path: '{scriptPath}')"
+                var foundName = FoundScriptName;
+                return foundName != null
+                    ? $"OK: '{foundName}' (Path: '{scriptPath}')"
                     : $"Скрипт с Path '{scriptPath}' не найден в проекте. Проверьте, что nani-скрипт существует и его Path совпадает.";
             }
         }
@@ -80,13 +102,17 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
         // Статус пути для выбора InfoBox: пусто (Warning) / найден (Info) / не найден (Error)
         private bool IsScriptPathEmpty => string.IsNullOrWhiteSpace(scriptPath);
 
-        private bool IsScriptPathFound => !IsScriptPathEmpty && FindScriptByPath(scriptPath) != null;
+        private bool IsScriptPathFound => !IsScriptPathEmpty && FoundScriptName != null;
 
-        private bool IsScriptPathMissing => !IsScriptPathEmpty && FindScriptByPath(scriptPath) == null;
+        private bool IsScriptPathMissing => !IsScriptPathEmpty && FoundScriptName == null;
 
         /// <summary>Самопроверка для Data Tests: пустой путь — предупреждение, сценарий не найден — ошибка.</summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
+            // Data Tests должны видеть актуальное состояние проекта, а не кеш инспектора
+            _checkedScriptPath = null;
+            _foundScriptName = null;
+
             var issues = new List<SelfCheckIssue>();
             if (IsScriptPathEmpty)
                 issues.Add(new SelfCheckIssue(nameof(scriptPath), SelfCheckIssueKind.Warning,
@@ -99,8 +125,9 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
 
         /// <summary>
         /// Найти в проекте <see cref="Script"/>-ассет по <c>Path</c>. Editor-only, используется
-        /// InfoBox-валидацией. Итерирует все ассеты типа <c>Script</c>: их обычно единицы-десятки
-        /// в проекте, стоимость — миллисекунды при OnValidate.
+        /// InfoBox-валидацией (через кеш <see cref="FoundScriptName"/>) и <see cref="SelfCheck"/>.
+        /// Фильтр "t:Script" возвращает и все MonoScript (.cs) — тысячи файлов, поэтому
+        /// кандидаты отсекаются по расширению .nani до загрузки ассета.
         /// </summary>
         private static Script FindScriptByPath(string path)
         {
@@ -110,8 +137,9 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
             foreach (var guid in guids)
             {
                 var assetPath = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+                if (!assetPath.EndsWith(".nani", StringComparison.OrdinalIgnoreCase)) continue;
+
                 var s = UnityEditor.AssetDatabase.LoadAssetAtPath<Script>(assetPath);
-                // .cs-файлы под "t:Script" тоже попадают как MonoScript — LoadAssetAtPath<Script> вернёт null.
                 if (s != null && s.Path == path) return s;
             }
 

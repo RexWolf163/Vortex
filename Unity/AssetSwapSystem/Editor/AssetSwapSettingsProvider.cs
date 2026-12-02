@@ -123,6 +123,16 @@ namespace Vortex.Unity.AssetSwapSystem
                         FlushIfDirty();
                         AssetSwapMatchWindow.ShowWindow();
                     }
+
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button(new GUIContent("Экспорт настроек",
+                            "Сохранить группы (номера, число вариантов, Comment) в текстовый файл (.txt) — для " +
+                            "переноса в другой проект. Метки ассетов в файл не входят"), GUILayout.Width(150)))
+                        ExportSettings();
+                    if (GUILayout.Button(new GUIContent("Импорт настроек",
+                            "Заменить группы группами из файла, сохранённого «Экспорт настроек» (с подтверждением). " +
+                            "Метки ассетов не меняются"), GUILayout.Width(150)))
+                        ImportSettings();
                 }
 
                 EditorGUILayout.Space();
@@ -336,6 +346,8 @@ namespace Vortex.Unity.AssetSwapSystem
                                     FlushIfDirty();
                                     AssetSwapLabelHelper.AddLabelToSelected(variantLabel);
                                 }
+                                if (GUILayout.Button("Remove Variant", GUILayout.Width(110)))
+                                    RemoveVariant(group, k);
                                 GUILayout.FlexibleSpace();
                                 if (GUILayout.Button("Apply", GUILayout.Width(70)))
                                 {
@@ -350,6 +362,100 @@ namespace Vortex.Unity.AssetSwapSystem
                 }
             }
             EditorGUILayout.Space();
+        }
+
+        private void ExportSettings()
+        {
+            FlushIfDirty();
+            var path = EditorUtility.SaveFilePanel("Экспорт настроек AssetSwap", "", "AssetSwapSettings", "txt");
+            if (!string.IsNullOrEmpty(path))
+            {
+                try
+                {
+                    System.IO.File.WriteAllText(path, AssetSwapSettings.instance.ToTransferText());
+                    Debug.Log($"[AssetSwap] Settings exported: {path}");
+                }
+                catch (System.IO.IOException e)
+                {
+                    EditorUtility.DisplayDialog("Экспорт настроек", $"Не удалось записать файл:\n{e.Message}", "OK");
+                }
+            }
+
+            // Модальный диалог посреди OnGUI ломает раскладку текущего кадра — выйти и перерисовать заново
+            GUIUtility.ExitGUI();
+        }
+
+        /// <summary>
+        /// Заменить группы группами из файла после подтверждения. Счётчики, выбор в панели управления и итоги Match
+        /// сбрасываются — они относились к прежним группам
+        /// </summary>
+        private void ImportSettings()
+        {
+            FlushIfDirty();
+            var path = EditorUtility.OpenFilePanel("Импорт настроек AssetSwap", "", "txt");
+            if (!string.IsNullOrEmpty(path) && EditorUtility.DisplayDialog("Импорт настроек",
+                    $"Заменить группы AssetSwap группами из файла?\n{path}\n\nТекущие группы будут перезаписаны. " +
+                    "Нужны — сперва сохраните их «Экспорт настроек». Метки ассетов не меняются: в этом проекте их " +
+                    "нужно расставить заново (Add label to Selected / Add label).", "Заменить", "Отмена"))
+            {
+                string error;
+                try
+                {
+                    if (AssetSwapSettings.instance.ApplyTransferText(System.IO.File.ReadAllText(path), out error))
+                    {
+                        _counts.Clear();
+                        _selectedVariant.Clear();
+                        _matchedVariant.Clear();
+                        Debug.Log($"[AssetSwap] Settings imported: {path}");
+                    }
+                }
+                catch (System.IO.IOException e)
+                {
+                    error = e.Message;
+                }
+
+                if (error != null)
+                    EditorUtility.DisplayDialog("Импорт настроек", $"Настройки не изменены: {error}", "OK");
+            }
+
+            GUIUtility.ExitGUI();
+        }
+
+        /// <summary>
+        /// Удалить вариант K группы после подтверждения. Номера вариантов после K сдвигаются вниз: вместе с ними
+        /// сдвигаются счётчики страницы; выбор в панели управления и итог Match группы сбрасываются — их номера
+        /// больше не те
+        /// </summary>
+        private void RemoveVariant(AssetSwapGroup group, int k)
+        {
+            var shifted = k < group.variantsCount
+                ? $"\n\nVariant{k + 1}…Variant{group.variantsCount} will be renumbered to " +
+                  $"Variant{k}…Variant{group.variantsCount - 1} (labels and comments move with them). " +
+                  "Build scripts that select variants of this group by number must be updated; " +
+                  "selection by comment is not affected."
+                : string.Empty;
+            if (!EditorUtility.DisplayDialog(
+                    "Remove variant",
+                    $"Remove {VariantTitle(group, k)} from AssetGroup{group.index}? " +
+                    $"Label '{AssetSwapLabelHelper.VariantLabel(group.index, k)}' will be stripped from project " +
+                    "assets. Content of variant-files and targets stays; can be undone via git." + shifted,
+                    "Remove", "Cancel"))
+                return;
+
+            FlushIfDirty();
+            var count = group.variantsCount;
+            if (AssetSwapController.RemoveVariant(group.index, k))
+            {
+                for (var j = k; j < count; j++)
+                    _counts[AssetSwapLabelHelper.VariantLabel(group.index, j)] =
+                        GetCount(AssetSwapLabelHelper.VariantLabel(group.index, j + 1));
+                _counts.Remove(AssetSwapLabelHelper.VariantLabel(group.index, count));
+                _selectedVariant.Remove(group.index);
+                _matchedVariant.Remove(group.index);
+                Debug.Log($"[AssetSwap] AssetGroup{group.index}: removed Variant{k}.");
+            }
+
+            GUIUtility.ExitGUI();
         }
 
         // === async-обёртки под fire-and-forget из OnGUI. Держат _busy, гарантируют

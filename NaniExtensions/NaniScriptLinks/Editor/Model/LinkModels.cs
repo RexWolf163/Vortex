@@ -30,10 +30,7 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor.Model
         CaseMismatch,
 
         /// <summary>Метка объявлена в сценарии больше одного раза — переход попадёт на первую</summary>
-        DuplicateLabel,
-
-        /// <summary>Логика квеста ссылается на удалённый ассет сценария</summary>
-        MissingAsset
+        DuplicateLabel
     }
 
     /// <summary>

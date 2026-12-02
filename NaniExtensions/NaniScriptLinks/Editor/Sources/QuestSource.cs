@@ -12,8 +12,8 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor.Sources
     /// <summary>
     /// Источник «квесты Vortex». Обходит все пресеты квестов проекта через сериализованные данные, включая вложенные
     /// объекты. Связь-запуск даёт каждый объект, реализующий <see cref="INaniScriptLaunch"/>; остальные (в т.ч. те, что
-    /// только ссылаются на сценарий) пропускаются. Пустой путь: ссылка на удалённый ассет сценария — битая ссылка,
-    /// сценарий не назначен — проблема.
+    /// только ссылаются на сценарий) пропускаются. Пустой путь — проблема «сценарий не назначен»; путь, которого нет
+    /// в реестре, разрешается общим порядком — битая ссылка «нет сценария».
     ///
     /// Подключается только при <c>USING_VORTEX_QUESTS</c>; ссылки на сборку квестов нет — пресеты ищутся по имени типа.
     /// </summary>
@@ -24,9 +24,6 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor.Sources
 
         /// <summary>Тип пресета квеста для поиска ассетов (<c>Vortex.Sdk.Quests.QuestPreset</c>)</summary>
         private const string PresetFilter = "t:QuestPreset";
-
-        /// <summary>Тип сериализованной ссылки на ассет сценария Naninovel</summary>
-        private const string ScriptReferenceType = "PPtr<$Script>";
 
         /// <summary>
         /// Собрать запуски всех пресетов. Возвращает число просмотренных пресетов; -1 — сборку отменили.
@@ -91,34 +88,9 @@ namespace Vortex.NaniExtensions.NaniScriptLinks.Editor.Sources
                 var scriptPath = launch.ScriptPath;
                 if (!string.IsNullOrEmpty(scriptPath))
                     links.Add(new ScriptLink(LinkSource.Quest, null, scriptPath, null, launch.GetType().Name, location));
-                else if (HasMissingScript(property))
-                    broken.Add(new BrokenLink(BrokenKind.MissingAsset, "Missing",
-                        "Логика запускает удалённый ассет сценария", location));
                 else
                     problems.Add(new BuildProblem("Логика-запуск без сценария — сценарий не назначен", location));
             }
-        }
-
-        /// <summary>
-        /// Есть ли внутри объекта ссылка на ассет сценария, которая записана, но не разрешается (Missing): идентификатор
-        /// объекта есть, самого объекта нет.
-        /// </summary>
-        private static bool HasMissingScript(SerializedProperty managedReference)
-        {
-            var child = managedReference.Copy();
-            var end = managedReference.GetEndProperty();
-            if (!child.Next(true))
-                return false;
-            while (!SerializedProperty.EqualContents(child, end))
-            {
-                if (child.propertyType == SerializedPropertyType.ObjectReference && child.type == ScriptReferenceType &&
-                    child.objectReferenceValue == null && child.objectReferenceInstanceIDValue != 0)
-                    return true;
-                if (!child.Next(child.propertyType != SerializedPropertyType.ManagedReference))
-                    break;
-            }
-
-            return false;
         }
 #else
         public static bool Enabled => false;
