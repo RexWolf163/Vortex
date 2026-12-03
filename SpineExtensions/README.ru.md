@@ -10,7 +10,7 @@
 - Переключение скина скелета через `UIStateSwitcher`
 - Рассинхрон однотипных анимаций (случайный сдвиг по времени трека)
 - Модель ссылки на анимацию (`SpineAnimationLink`: имя, трек, цикл) с выбором из скелета и тестовым запуском в инспекторе
-- Цепочка «вход → целевая» (`AnimationChain`): целевая анимация через вход, выбранный по текущей анимации канала, с самопроверкой и выбором имён из скелета в инспекторе
+- Цепочка «вход → целевая» (`AnimationChain`): целевая анимация через вход, выбранный по текущей анимации канала, с самопроверкой, выбором имён из скелета в инспекторе и хэндлером запуска по включению объекта
 
 Все Tween- и Scrub-классы реализованы парой `SkeletonGraphic` (UGUI) / `SkeletonAnimation` (MeshRenderer) поверх общей generic-базы.
 
@@ -24,17 +24,20 @@
 
 ## Сборка
 
-Единый asmdef на весь модуль: **`ru.vortex.spine`** (в корне `SpineExtensions/`). Исключение — подпакет `Cutscenes` со своей сборкой `ru.vortex.spine.cutscene`: ему нужны ссылки на пакет катсцен, звук и базу, которые остальному модулю не требуются.
+Единый asmdef на весь модуль: **`ru.vortex.spine`** (в корне `SpineExtensions/`). Исключения — подпакеты со своими сборками, чьи ссылки остальному модулю не требуются:
+- `Cutscenes` — `ru.vortex.spine.cutscene` (пакет катсцен, звук, база);
+- `Effects` — `ru.vortex.spine.effects` (пакет эффектов `ru.vortex.sdk.effectspawn`).
 
 ## Подпапки
 
 | Подпапка | Назначение |
 |----------|-----------|
 | TweenerSystem | `TweenLogic`-реализации: одиночная и взвешенная случайная анимация для `SkeletonGraphic` и `SkeletonAnimation` |
-| UIs | Хэндлеры сцены: скраб-анимация по `FloatData`, заморозка Spine/`Animator` по `GameStates`, рассинхрон, переключатели скина и порядка `MeshRenderer` |
+| UIs | Хэндлеры сцены: скраб-анимация по `FloatData`, заморозка Spine/`Animator` по `GameStates`, рассинхрон, переключатели скина и порядка `MeshRenderer`, включение объекта по завершении анимации (`ActivateOnSpineCompleteHandler`) |
 | Addressable | Addressable-поддержка Spine: типизированная ссылка `AssetReferenceSkeletonDataAsset`, гейт слоёв по готовности скелета `SpineReadyGateHandler` |
-| Links | Модель ссылки на анимацию `SpineAnimationLink`, атрибут `MasterLink`; цепочка «вход → целевая» `AnimationChain` с контроллером `Play` / `PlayInstant` и самопроверкой; Odin-drawer'ы с выпадашками анимаций и отладочным запуском |
+| Links | Модель ссылки на анимацию `SpineAnimationLink`, атрибут `MasterLink`, общие редакторские помощники выпадашек; Odin-drawer'ы с выпадашками анимаций и отладочным запуском. Подпапка `AnimationChains` — цепочка «вход → целевая» `AnimationChain`: модель с самопроверкой, контроллер `Play` / `PlayInstant`, хэндлер запуска по `OnEnable`, drawer'ы |
 | DefineSettings | Partial-расширение `SdkSettings` с тогглом `spineExt` (`USING_SPINE`) |
+| Effects | Spine-хэндлеры эффектов `EffectSpawnSystem`: `EffectTargetSpineHandler` — кость Spine на цели эффекта; `EffectReleaseOnSpineCompleteHandler` — конец эффекта по завершении анимации. Своя сборка `ru.vortex.spine.effects` |
 | [Cutscenes](Cutscenes/README.ru.md) *(экспериментальный)* | Spine-реализация катсцен для `CutsceneSystem`: автопереход фазы по концу анимации, звуки событий. Своя сборка `ru.vortex.spine.cutscene` |
 
 ## Зависимости
@@ -54,6 +57,7 @@
 | `UniTask` | асинхронная загрузка addressable-ассетов |
 | `ru.vortex.unity.datatests.selfcheck` | `ISelfCheck`, `SelfCheckIssue` — самопроверка `AnimationChain` (код только в редакторе) |
 | Sirenix Odin Inspector | `[InfoBox]`, `[OnValueChanged]`, `[OnInspectorGUI]`, `[HideReferenceObjectPicker]` |
+| `ru.vortex.sdk.effectspawn` | только подпакет `Effects` (своя сборка): `EffectView.Target` и `Release()`, база `EffectTargetFollowerBase` |
 
 > Модуль одновременно опирается на сборки слоя 2 (Unity) и слоя 3 (Sdk). Это сделано осознанно: единая сборка под `USING_SPINE` проще в управлении, изоляция от остального фреймворка обеспечивается constraint'ом, а не разделением слоёв.
 
@@ -245,6 +249,22 @@ Spine применяет позу в `LateUpdate`.
 
 В DropDown инспектора `UIStateSwitcher` пункт регистрируется как **Animator Control → Switch MeshRenderer Order**.
 
+### ActivateOnSpineCompleteHandler — включение объекта по завершении анимации
+
+При включении хэндлера выключает `target`, ждёт первое событие Spine `Complete` на канале `channel` скелета `skeleton` и через `delay` секунд включает `target`. Один раз за включение; таймера-объекта нет — событие скелета плюс отсчёт задержки в `Update`.
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `skeleton` | `Component` (`[ClassFilter(typeof(IHasSkeletonDataAsset))]`) | Скелет Spine (`SkeletonGraphic` / `SkeletonAnimation`), чьё завершение анимации ждём |
+| `channel` | `int` (`[Min(0)]`) | Канал (track) |
+| `delay` | `float` (`[Min(0)]`) | Задержка после завершения, секунды игрового времени (`Time.deltaTime`, как у скелета); 0 — сразу |
+| `target` | `GameObject` | Что включается |
+
+- Хэндлер — единственный, кто управляет активностью `target`: сам выключает его при каждом включении, поэтому объект из пула не начинает цикл включённым.
+- Анимацию скелета не запускает — это забота держателя (например, `AnimationChainOnEnableHandler`). Состояние анимации берётся через `SpineCompat` и создаётся при первом обращении, так что подписка работает и до `Awake` скелета.
+- Выключение хэндлера до срабатывания отменяет ожидание. Пауза игры задержку не останавливает (как и анимацию Spine).
+- Скелет без состояния анимации или пустой `target` — `Debug.LogError` при включении, `target` не включится.
+
 ---
 
 ## Addressable
@@ -332,6 +352,15 @@ private void PlayIdle()
 
 ### AnimationChain — цепочка «вход → целевая»
 
+Код лежит в подпапке `Links/AnimationChains/`; подпапка — сегмент неймспейса:
+
+| Подпапка | Namespace | Содержимое |
+|----------|-----------|-----------|
+| `Model` | `Vortex.SpineExtensions.Links.AnimationChains.Model` | `AnimationChain` (+ partial `AnimationChain.SelfCheck.cs`), `AnimationChainEntry` |
+| `Controllers` | `Vortex.SpineExtensions.Links.AnimationChains.Controllers` | `AnimationChainController` — методы-расширения `Play` / `PlayInstant` |
+| `Handlers` | `Vortex.SpineExtensions.Links.AnimationChains.Handlers` | `AnimationChainOnEnableHandler` — запуск цепочек по `OnEnable` |
+| `Editor` | `Vortex.SpineExtensions.Links.AnimationChains.Editor` | `AnimationChainDrawer`, `AnimationChainEntryDrawer` (под `#if UNITY_EDITOR`; своей сборки у папки нет) |
+
 `[Serializable]`-модель перехода к целевой анимации не более чем через одну входящую — на одном канале одного скелета. Скелет и канал модель держит сама: имена выбираются из анимаций этого скелета, опечатки и анимации чужого скелета исключены. Во время игры модель не меняется и состояния выполнения не хранит; запуск — методы-расширения `AnimationChainController`.
 
 | Член | Тип | Описание |
@@ -348,6 +377,9 @@ private void PlayIdle()
 Конструкторы для значений по умолчанию: `AnimationChain(target, defaultIncoming = "", loop = true, channel = 0)` — скелет назначается только в инспекторе; `AnimationChainEntry(condition, incoming)`.
 
 ```csharp
+using Vortex.SpineExtensions.Links.AnimationChains.Controllers; // Play / PlayInstant
+using Vortex.SpineExtensions.Links.AnimationChains.Model;       // AnimationChain
+
 [SerializeField] private AnimationChain stand = new("idle_stand");
 
 public void StandUp() => stand.Play();        // вход по текущей анимации канала, затем idle_stand
@@ -378,9 +410,33 @@ public void StandNow() => stand.PlayInstant(); // сразу idle_stand
 | Скелет выключен | очередь стоит; после включения вход доиграет и начнётся целевая. Прервать переход — забота держателя: перезаписать канал в своём `OnDisable` |
 | Очень большой номер канала | верхней границы нет: Spine выделяет массив каналов по номеру и проходит его каждый кадр |
 
+#### AnimationChainOnEnableHandler — запуск по включению
+
+`MonoBehaviour`-держатель списка цепочек `chains`: при каждом `OnEnable` вызывает `Play()` для каждой цепочки в порядке списка. Ошибки конфигурации цепочки пишет в лог контроллер, канал при этом не трогается. Начатый переход при выключении хэндлера не прерывается.
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `chains` | `AnimationChain[]` | Цепочки, запускаемые при включении, в порядке списка |
+| `disableOnComplete` | `bool` | Выключить свой GameObject, когда все запущенные цепочки разрешились |
+
+**`disableOnComplete`.** Таймеров нет — только события записей Spine. После `Play()` хэндлер находит на канале запись целевой (в очереди за входом или сразу на канале) и подписывается на её `Complete` и `Dispose`:
+- **доиграла** — первый `Complete` записи (у цикловой целевой — конец первого цикла; в том числе если её прервали, но она доиграла во время смешивания);
+- **сорвалась** — запись ушла в `Dispose`, не доиграв: убрана из очереди внешним `SetAnimation` / `ClearTrack`, перекрыта следующей цепочкой того же канала, прервана и снята. Сорванная цепочка не ожидается;
+- когда ждать больше нечего (все доиграли или сорвались) — `gameObject.SetActive(false)`. Повторное включение объекта запускает цепочки заново.
+
+| Ситуация | Поведение |
+|----------|-----------|
+| Запуск цепочки не состоялся (ошибка конфигурации, запись канала не изменилась) | цепочка в ожидание не попадает |
+| К концу `OnEnable` ждать нечего (ни одна цепочка не запустилась, список пуст или все сорвались уже при запуске следующих) | объект остаётся включённым: во время активации Unity не даёт менять активность, а отложенного выключения нет |
+| Объект выключили снаружи до завершения | подписки снимаются в `OnDisable`, ожидание сбрасывается |
+| Скелет на том же GameObject | выключится вместе с хэндлером |
+
+- Реализует `ISelfCheck` (только редактор): замечания всех цепочек с путями `chains[i].…` — компонент проверяется обходом «Self Checks» сам.
+- Скелет с данными из Addressables, ещё не загруженными на момент `OnEnable`, даст ошибку «нет состояния анимации» без отложенного запуска. Включайте хэндлер после готовности скелета (например, на объекте из `targets` у `SpineReadyGateHandler`).
+
 #### Самопроверка (`ISelfCheck`, только редактор)
 
-`AnimationChain` реализует `ISelfCheck` (partial-файл `AnimationChain.SelfCheck.cs`). Простой сериализуемый класс корнем обхода «Self Checks» не является — держатель добавляет замечания цепочки сам. Тот же метод — источник плашек инспектора.
+`AnimationChain` реализует `ISelfCheck` (partial-файл `Model/AnimationChain.SelfCheck.cs`). Простой сериализуемый класс корнем обхода «Self Checks» не является — держатель добавляет замечания цепочки сам. Тот же метод — источник плашек инспектора.
 
 ```csharp
 #if UNITY_EDITOR // ISelfCheck, SelfCheckIssue и AddNested существуют только в редакторе
@@ -414,7 +470,46 @@ public IReadOnlyList<SelfCheckIssue> SelfCheck()
 - Кнопки **Play** / **PlayInstant** — только при назначенном скелете Spine, активны в Play Mode; вызывают те же методы контроллера, данные не меняют, в билд не попадают.
 - Нечитаемые данные скелета (например, не переэкспортированный после перехода на Spine 4.3) прерывают отрисовку исключением — редакторский fast-fail.
 
-Общие помощники drawer'ов `SpineAnimationLink` и `AnimationChain` (`internal`, только редактор): `SpineSkeletonLookup` — признак «скелет Spine» и владелец свойства с пропуском списков; `SpineAnimationPopup` — выпадашка имён анимаций или текстовое поле.
+Общие помощники drawer'ов `SpineAnimationLink` и `AnimationChain` (`internal`, только редактор; лежат в `Links/`, namespace `Vortex.SpineExtensions.Links` — из `AnimationChains` видны без `using`): `SpineSkeletonLookup` — признак «скелет Spine» и владелец свойства с пропуском списков; `SpineAnimationPopup` — выпадашка имён анимаций или текстовое поле.
+
+---
+
+## Effects
+
+**Namespace:** `Vortex.SpineExtensions.Effects` · **Сборка:** `ru.vortex.spine.effects` (ссылки: `ru.vortex.sdk.effectspawn`, `ru.vortex.spine`, `ru.vortex.unity.editortools`, `spine-unity`, `spine-csharp`; `defineConstraints: USING_SPINE`)
+
+### EffectTargetSpineHandler — кость Spine на цели эффекта
+
+Хэндлер префаба эффекта `EffectSpawnSystem`: пока эффект активен, каждый кадр ставит объект кости Spine в мировую позицию цели эффекта (`EffectView.Target`, параметр спауна `effectTarget`). Наследник `EffectTargetFollowerBase` из пакета эффектов: поведение без цели, при потере цели и при ошибке настройки — общее, см. README `EffectSpawnSystem`, раздел «Цель эффекта».
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `effect` | `EffectView` | Эффект, чья цель задаёт позицию; пусто — `EffectView` родителей |
+| `bone` | `SkeletonUtilityBone` | Объект кости под внешним управлением |
+
+Кость выводится под внешнее управление средствами spine-unity:
+1. На объект скелета (`SkeletonGraphic` / `SkeletonAnimation`) — `SkeletonUtility`; под ним корень костей `SkeletonUtility-SkeletonRoot`.
+2. Под корнем — объект с `SkeletonUtilityBone`: имя кости, режим **Override**, включена **позиция** (поворот и масштаб — по задаче).
+3. Ссылку на этот объект — в поле `bone` хэндлера.
+
+Скелет берёт позицию кости из объекта в фазе `UpdateLocal`, поверх анимации. Хэндлер выполняется с порядком −1 — раньше компонентов Spine, поэтому кость встаёт на цель в том же кадре. Дальше её подхватывают констрейнты скелета: например, IK, нацеливающий снаряд на кость цели.
+
+Кость не в режиме Override или без позиции — ошибка настройки: лог при включении эффекта, кость в этом цикле не трогается.
+
+### EffectReleaseOnSpineCompleteHandler — конец эффекта по завершении анимации
+
+Первое событие Spine `Complete` на канале `channel` скелета `skeleton` после включения хэндлера возвращает эффект в пул (`EffectView.Release()`). Таймеров нет — только событие скелета. Для эффекта, который заканчивается только так, `EffectView.duration` ставится в 0 (без автозавершения); страховку от «зависшего» эффекта — см. README `EffectSpawnSystem`, раздел «Завершение эффекта компонентами».
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `effect` | `EffectView` | Эффект, который завершается; пусто — `EffectView` родителей |
+| `skeleton` | `Component` (`[ClassFilter(typeof(IHasSkeletonDataAsset))]`) | Скелет, чьё завершение анимации заканчивает эффект |
+| `channel` | `int` (`[Min(0)]`) | Канал (track) |
+
+- Анимацию скелета не запускает — это забота держателя (например, `AnimationChainOnEnableHandler`: Spine сам проигрывает начальную анимацию только при первой инициализации, эффекту из пула её нужно запускать заново).
+- Нет эффекта или у скелета нет состояния анимации — `Debug.LogError` при включении, эффект этим хэндлером не завершается.
+
+Пример последовательного эффекта (префаб `PersephoneAttackBolt`): `cast` играет при спауне; `ActivateOnSpineCompleteHandler` по его концу + 0,1 с включает `slash`; `EffectReleaseOnSpineCompleteHandler` по концу `slash` завершает эффект; страховочный слой `[SafetyTimer]` завершает его, если штатный конец не наступил.
 
 ---
 

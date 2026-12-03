@@ -57,6 +57,19 @@ public class Weapon : MonoBehaviour
 }
 ```
 
+### С целью эффекта
+
+```csharp
+public class Caster : MonoBehaviour
+{
+    [EffectKey] [SerializeField] private string bolt;
+
+    // Эффект паркуется и появляется у заклинателя; цель (враг) уходит компонентам эффекта —
+    // например, EffectTargetTransformHandler или EffectTargetSpineHandler поставят на неё свой объект
+    private void Cast(Transform enemy) => EffectSpawn.Spawn(transform, bolt, effectTarget: enemy);
+}
+```
+
 ### Регистрация каталога
 
 Регистрация **автоматическая** — код в бутстрапе не нужен. `EffectSpawn.RegisterCatalog()` помечен `[RuntimeInitializeOnLoadMethod]` и при старте сам загружает singleton-каталог через `AssetDatabaseExt.GetSingletonAsset<EffectsCatalog>()`. Достаточно, чтобы в проекте был единственный ассет `EffectsCatalog`. Ручной перегрузки с параметром и метода `UnregisterCatalog` нет.
@@ -155,19 +168,65 @@ EffectSpawn.Spawn(target, prefab, hitPoint, Quaternion.LookRotation(normal));
 
 ```
 EffectView (RequireComponent TweenerHub)
-  ├── duration: float                 — длительность активного цикла, unscaled-время
+  ├── duration: float                 — длительность активного цикла, unscaled-время; ≤ 0 — без автозавершения
   ├── tweenerHub: TweenerHub
+  ├── Target: Transform               — цель эффекта из спауна (effectTarget), null — цели нет
   │
   ├── OnEnable  → enabled=true, _spawnTime=Time.unscaledTime, tweenerHub.Forward()
   │              + проверка EffectSpawn.IsPaused → старт сразу в _paused=true если игра в паузе
   ├── OnDisable → tweenerHub.Back(skip:true)
   ├── Update    → отсчитывает duration в unscaled-времени, копит _pausedAccum при паузе,
-  │               по достижении вызывает Release()
+  │               по достижении вызывает Release(); duration ≤ 0 — не отсчитывает
   └── Release() → enabled=false (флаг "уже освобождён в этом цикле")
                   + EffectSpawn.Release(this)
 ```
 
 Никаких `LifetimeStrategy`/`maxPoolSize`/`prewarmCount`/`useUnscaledTime` — только `duration` и связь с `TweenerHub`. Активация всегда через `OnEnable` (parent stack даёт это автоматически).
+
+### Цель эффекта (`effectTarget`)
+
+Все методы спауна (`Spawn` ×3, `SpawnWithData` ×2) последним параметром принимают необязательный `Transform effectTarget` — цель эффекта для его компонентов: куда бьёт, за кем следит. На парковку и позицию эффекта цель не влияет — их по-прежнему задаёт `target`.
+
+- Пул записывает цель в `EffectView.Target` до `OnEnable` компонентов эффекта и обнуляет после возврата в пул (после их `OnDisable` — в нём цель ещё доступна).
+- Как использовать цель, решает сам эффект: сам пул и `EffectView` её не читают.
+
+Готовые хэндлеры «объект эффекта на цели» (namespace `Vortex.Sdk.EffectSpawnSystem.Handlers`):
+
+| Хэндлер | Где | Что ставит на цель |
+|---|---|---|
+| `EffectTargetTransformHandler` | этот пакет | указанный `Transform` (поле `follower`) |
+| `EffectTargetSpineHandler` | `SpineExtensions/Effects` (сборка `ru.vortex.spine.effects`) | кость Spine: объект `SkeletonUtilityBone` в режиме Override с включённой позицией |
+
+Общее поведение (база `EffectTargetFollowerBase`):
+- поле `effect` — `EffectView`, чья цель задаёт позицию; пусто — подставляется `EffectView` родителей при валидации;
+- цель задана — при `OnEnable` и затем каждый кадр (`Update`, порядок выполнения −1) объект ставится в мировую позицию цели;
+- цели нет — объект возвращается в исходную локальную позицию префаба: эффект из пула не наследует цель прошлого цикла;
+- цель уничтожена во время эффекта — объект остаётся в последней позиции;
+- ошибка настройки (нет эффекта или объекта; у Spine-хэндлера — кость не в Override или без позиции) — `Debug.LogError` при включении эффекта, объект в этом цикле не трогается.
+
+### Завершение эффекта компонентами (`duration` ≤ 0)
+
+По умолчанию эффект завершается таймером `EffectView.duration`. Если конец задаёт сам эффект (например, конец анимации), `duration` ставится в 0 или меньше: таймера нет, эффект заканчивает его компонент вызовом `EffectView.Release()`.
+
+| Хэндлер | Где | Когда завершает эффект |
+|---|---|---|
+| `EffectReleaseOnSpineCompleteHandler` | `SpineExtensions/Effects` (сборка `ru.vortex.spine.effects`) | первое событие Spine `Complete` на канале скелета после включения хэндлера |
+| `EffectReleaseOnEnableHandler` | этот пакет (`Vortex.Sdk.EffectSpawnSystem.Handlers`) | при включении своего объекта — в ближайшем `Update` |
+
+`EffectReleaseOnEnableHandler` завершает эффект не в самом `OnEnable`: возврат в пул меняет родителя эффекта, а менять иерархию во время активации объекта Unity запрещает. Выключение хэндлера до `Update` отменяет завершение. Поле `effect` — `EffectView`; пусто — подставляется `EffectView` родителей при валидации.
+
+**Страховка.** Без таймера эффект, который не завершился штатно (анимация не доиграла, ошибка настройки), в пул не вернётся. Страховочный слой — `EnableGameDelayForChild` (`Vortex.Sdk.Core.UIHandlers`) с выключенным ребёнком, на котором `EffectReleaseOnEnableHandler`:
+
+```
+Effect (корень, EffectView: duration = 0)
+├── … (визуал, хэндлеры штатного завершения)
+└── [SafetyTimer]     ← EnableGameDelayForChild, delay — с запасом сверх штатной длительности
+    └── Release       ← EffectReleaseOnEnableHandler, выключен
+```
+
+- `EnableGameDelayForChild` считает задержку игровым `Timer`: на `GameStates.Paused` отсчёт заморожен, после снятия паузы досчитывается остаток. Пауза останавливает только страховку — анимации Spine идут своим временем.
+- Штатное завершение возвращает эффект в пул — слой выключается, отсчёт снимается.
+- `EnableGameDelayForChild` работает и в редакторе вне Play Mode (включает детей в открытом префабе); хэндлер завершения в редакторе не срабатывает.
 
 ### Рекомендованная структура префаба эффекта
 
@@ -217,6 +276,8 @@ EffectSpawn (static)
   ├── Spawn(target, prefab)  → EffectView     ← target обязателен
   ├── Spawn(target, key)     → EffectView
   ├── Spawn(rectTarget, key) → EffectView     ← UI-вариант: случайный разброс в пределах rect
+  ├── SpawnWithData(target, prefab|key, data) → EffectView   ← данные в DataStorage эффекта до OnEnable
+  │      (все Spawn/SpawnWithData: опциональный effectTarget → EffectView.Target)
   ├── Release(view)
   │
   └── (static-ctor)
@@ -239,6 +300,7 @@ GAME-CODE
     v
 [Pool] Acquire:
     ├── stack.Pop() или Instantiate(prefab, Storage)
+    ├── view.Target = effectTarget                  ← цель эффекта (может быть null)
     ├── ResolveLayerTarget(target): GetComponentInParent<EffectsLayer> → Target | layer.transform | target
     ├── view.transform.SetParent(layer)             ← parent active → Unity дёрнет OnEnable
     ├── SetAsLastSibling
@@ -259,6 +321,7 @@ GAME-CODE
 [Pool] Return:
     ├── _activePrefab.Remove(view)
     ├── view.transform.SetParent(Storage)            ← parent inactive → Unity дёрнет OnDisable
+    ├── view.Target = null                           ← после OnDisable компонентов эффекта
     ├── _idle[prefab].Push(view)
     ↓
 [Unity] OnDisable вызывается автоматически:
@@ -297,6 +360,9 @@ GAME-CODE
 | Pause TweenerHub'а | Не реализовано в первой версии — TweenerHub продолжает играть. Завязано на наличие Pause/Resume в TweenerHub (TODO) |
 | `Object.Destroy(view.gameObject)` извне | При следующем Acquire `_idle.Pop()` отдаст null-ссылку, Pool отбросит её и Instantiate новый |
 | Перезагрузка домена в Editor | static-поля сбросятся, `_pool = null`, lazy-create при следующем Spawn |
+| Spawn без `effectTarget` | `EffectView.Target == null`; хэндлеры цели возвращают свой объект в исходную позицию префаба |
+| Цель уничтожена, пока эффект активен | `EffectView.Target` становится Unity-null; хэндлеры цели оставляют объект в последней позиции |
+| `duration` ≤ 0, а компонент так и не вызвал `Release()` | эффект не возвращается в пул; нужен страховочный слой (см. «Завершение эффекта компонентами») |
 
 ---
 
@@ -335,11 +401,16 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         public static void RegisterCatalog(); // авто-загрузка singleton-каталога через AssetDatabaseExt.GetSingletonAsset<EffectsCatalog>()
 
         public static EffectView Spawn(Transform target, GameObject prefab,
-            Vector3? position = null, Quaternion? rotation = null);
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static EffectView Spawn(Transform target, string key,
-            Vector3? position = null, Quaternion? rotation = null);
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static EffectView Spawn(RectTransform target, string key,
-            Vector3? deltaPosition = null, Quaternion? rotation = null); // UI-вариант: случайный разброс в пределах rect
+            Vector3? deltaPosition = null, Quaternion? rotation = null,
+            Transform effectTarget = null); // UI-вариант: случайный разброс в пределах rect
+        public static EffectView SpawnWithData(Transform target, GameObject prefab, object data,
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
+        public static EffectView SpawnWithData(Transform target, string key, object data,
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static void Release(EffectView view);
     }
 }
@@ -348,7 +419,8 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
 {
     public class EffectView : MonoBehaviour
     {
-        public float Duration { get; }
+        public float Duration { get; }   // ≤ 0 — без автозавершения
+        public Transform Target { get; } // цель эффекта из спауна; задаёт пул
         public void Release();
     }
 
@@ -371,6 +443,19 @@ namespace Vortex.Sdk.EffectSpawnSystem.Catalog
 namespace Vortex.Sdk.EffectSpawnSystem.Attributes
 {
     public class EffectKeyAttribute : PropertyAttribute { }
+}
+
+namespace Vortex.Sdk.EffectSpawnSystem.Handlers
+{
+    public abstract class EffectTargetFollowerBase : MonoBehaviour
+    {
+        protected abstract Transform Follower { get; }
+        protected virtual string CheckSetup(); // null — настройка годна, иначе причина
+    }
+
+    public sealed class EffectTargetTransformHandler : EffectTargetFollowerBase { }
+
+    public sealed class EffectReleaseOnEnableHandler : MonoBehaviour { } // Release() в Update после включения
 }
 ```
 

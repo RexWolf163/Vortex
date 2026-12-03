@@ -31,10 +31,11 @@ namespace Vortex.Sdk.EffectSpawnSystem.Pool
         /// Достать эффект из пула (или создать новый), припарковать в найденный target-layer
         /// и выставить заданные мировые <paramref name="position"/> / <paramref name="rotation"/>.
         /// </summary>
+        /// <param name="effectTarget">Цель эффекта для его компонентов (<see cref="EffectView.Target"/>); может быть null</param>
         /// <param name="beforeActivate">Вызывается с инстансом, пока он ещё в неактивном Storage — до OnEnable
         /// компонентов эффекта (например, залить данные)</param>
         internal EffectView Acquire(GameObject prefab, Transform target, Vector3 position, Quaternion rotation,
-            Action<EffectView> beforeActivate = null)
+            Transform effectTarget = null, Action<EffectView> beforeActivate = null)
         {
             if (prefab == null || target == null) return null;
 
@@ -52,6 +53,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Pool
             }
 
             _activePrefab[view] = prefab;
+            view.Target = effectTarget;
             beforeActivate?.Invoke(view);
 
             var layer = ResolveLayerTarget(target);
@@ -73,6 +75,8 @@ namespace Vortex.Sdk.EffectSpawnSystem.Pool
 
             view.transform.SetParent(Storage, worldPositionStays: false);
             // Деактивация автоматическая: Storage inactive → OnDisable на EffectView сработает сам.
+            // Цель сбрасывается после OnDisable компонентов эффекта: в нём она ещё доступна.
+            view.Target = null;
 
             if (_idle.TryGetValue(prefab, out var stack))
                 stack.Push(view);

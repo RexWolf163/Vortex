@@ -57,6 +57,19 @@ public class Weapon : MonoBehaviour
 }
 ```
 
+### With an effect target
+
+```csharp
+public class Caster : MonoBehaviour
+{
+    [EffectKey] [SerializeField] private string bolt;
+
+    // The effect is parked and appears at the caster; the target (enemy) goes to the effect's components —
+    // e.g. EffectTargetTransformHandler or EffectTargetSpineHandler put their object on it
+    private void Cast(Transform enemy) => EffectSpawn.Spawn(transform, bolt, effectTarget: enemy);
+}
+```
+
 ### Catalog registration
 
 Registration is **automatic** — no bootstrap code required. `EffectSpawn.RegisterCatalog()` is marked `[RuntimeInitializeOnLoadMethod]` and loads the singleton catalog at startup via `AssetDatabaseExt.GetSingletonAsset<EffectsCatalog>()`. It is enough to have a single `EffectsCatalog` asset in the project. There is no parameterized overload and no `UnregisterCatalog`.
@@ -155,19 +168,65 @@ Typical scenarios:
 
 ```
 EffectView (RequireComponent TweenerHub)
-  ├── duration: float                 — active cycle length, unscaled time
+  ├── duration: float                 — active cycle length, unscaled time; ≤ 0 — no auto-release
   ├── tweenerHub: TweenerHub
+  ├── Target: Transform               — effect target from the spawn (effectTarget), null — no target
   │
   ├── OnEnable  → enabled=true, _spawnTime=Time.unscaledTime, tweenerHub.Forward()
   │              + checks EffectSpawn.IsPaused → starts in _paused=true if game already paused
   ├── OnDisable → tweenerHub.Back(skip:true)
   ├── Update    → counts duration in unscaled time, accumulates _pausedAccum during pause,
-  │               on threshold calls Release()
+  │               on threshold calls Release(); duration ≤ 0 — no countdown
   └── Release() → enabled=false (flag "already released this cycle")
                   + EffectSpawn.Release(this)
 ```
 
 No `LifetimeStrategy`/`maxPoolSize`/`prewarmCount`/`useUnscaledTime` — only `duration` and the `TweenerHub` link. Activation always through `OnEnable` (the parent stack provides this automatically).
+
+### Effect target (`effectTarget`)
+
+Every spawn method (`Spawn` ×3, `SpawnWithData` ×2) takes an optional last parameter `Transform effectTarget` — the effect's target for its components: what it hits, what it follows. The target does not affect parking or the effect's position — those are still set by `target`.
+
+- The pool writes the target into `EffectView.Target` before the effect components' `OnEnable` and clears it after the return to the pool (after their `OnDisable` — the target is still available there).
+- How to use the target is up to the effect: the pool and `EffectView` never read it.
+
+Ready-made "effect object on the target" handlers (namespace `Vortex.Sdk.EffectSpawnSystem.Handlers`):
+
+| Handler | Where | What it puts on the target |
+|---|---|---|
+| `EffectTargetTransformHandler` | this package | the given `Transform` (field `follower`) |
+| `EffectTargetSpineHandler` | `SpineExtensions/Effects` (assembly `ru.vortex.spine.effects`) | a Spine bone: a `SkeletonUtilityBone` object in Override mode with position enabled |
+
+Shared behavior (base `EffectTargetFollowerBase`):
+- field `effect` — the `EffectView` whose target sets the position; empty — the parents' `EffectView` is filled in on validation;
+- target set — on `OnEnable` and then every frame (`Update`, execution order −1) the object is placed at the target's world position;
+- no target — the object returns to its original local position in the prefab: a pooled effect does not inherit the previous cycle's target;
+- target destroyed while the effect is active — the object stays at its last position;
+- setup error (no effect or object; for the Spine handler — the bone is not in Override or has no position) — `Debug.LogError` when the effect is enabled, the object is left untouched for this cycle.
+
+### Ending the effect from its components (`duration` ≤ 0)
+
+By default the effect ends by the `EffectView.duration` timer. When the effect defines its own end (e.g. the end of an animation), `duration` is set to 0 or less: there is no timer, and an effect component ends it by calling `EffectView.Release()`.
+
+| Handler | Where | When it ends the effect |
+|---|---|---|
+| `EffectReleaseOnSpineCompleteHandler` | `SpineExtensions/Effects` (assembly `ru.vortex.spine.effects`) | the first Spine `Complete` event on the skeleton's channel after the handler is enabled |
+| `EffectReleaseOnEnableHandler` | this package (`Vortex.Sdk.EffectSpawnSystem.Handlers`) | when its object is enabled — in the next `Update` |
+
+`EffectReleaseOnEnableHandler` does not end the effect in `OnEnable` itself: returning to the pool reparents the effect, and Unity forbids changing the hierarchy while an object is being activated. Disabling the handler before `Update` cancels the release. Field `effect` — the `EffectView`; empty — the parents' `EffectView` is filled in on validation.
+
+**Safety net.** Without a timer, an effect that did not end normally (the animation did not finish, a setup error) never returns to the pool. The safety layer is `EnableGameDelayForChild` (`Vortex.Sdk.Core.UIHandlers`) with a disabled child carrying `EffectReleaseOnEnableHandler`:
+
+```
+Effect (root, EffectView: duration = 0)
+├── … (visuals, normal-end handlers)
+└── [SafetyTimer]     ← EnableGameDelayForChild, delay — with a margin over the normal length
+    └── Release       ← EffectReleaseOnEnableHandler, disabled
+```
+
+- `EnableGameDelayForChild` counts the delay with the game `Timer`: on `GameStates.Paused` the countdown is frozen, after unpausing the remainder is counted. Pause stops only the safety net — Spine animations run on their own time.
+- A normal end returns the effect to the pool — the layer is disabled and the countdown is removed.
+- `EnableGameDelayForChild` also runs in the editor outside Play Mode (enables children in an open prefab); the release handler does not fire in the editor.
 
 ### Recommended effect prefab layout
 
@@ -217,6 +276,8 @@ EffectSpawn (static)
   ├── Spawn(target, prefab)  → EffectView     ← target is required
   ├── Spawn(target, key)     → EffectView
   ├── Spawn(rectTarget, key) → EffectView     ← UI variant: random spread within rect
+  ├── SpawnWithData(target, prefab|key, data) → EffectView   ← data into the effect's DataStorage before OnEnable
+  │      (all Spawn/SpawnWithData: optional effectTarget → EffectView.Target)
   ├── Release(view)
   │
   └── (static-ctor)
@@ -239,6 +300,7 @@ GAME-CODE
     v
 [Pool] Acquire:
     ├── stack.Pop() or Instantiate(prefab, Storage)
+    ├── view.Target = effectTarget                  ← effect target (may be null)
     ├── ResolveLayerTarget(target): GetComponentInParent<EffectsLayer> → Target | layer.transform | target
     ├── view.transform.SetParent(layer)             ← parent active → Unity fires OnEnable
     ├── SetAsLastSibling
@@ -259,6 +321,7 @@ GAME-CODE
 [Pool] Return:
     ├── _activePrefab.Remove(view)
     ├── view.transform.SetParent(Storage)            ← parent inactive → Unity fires OnDisable
+    ├── view.Target = null                           ← after the effect components' OnDisable
     ├── _idle[prefab].Push(view)
     ↓
 [Unity] OnDisable fires automatically:
@@ -297,6 +360,9 @@ On unpause — `Pool.ResumeAll`, `_paused = false`, the duration counter resumes
 | TweenerHub pause | Not implemented in v1 — TweenerHub continues to play. Depends on Pause/Resume support in TweenerHub (TODO) |
 | `Object.Destroy(view.gameObject)` from outside | Next Acquire `_idle.Pop()` returns a null reference, Pool drops it and Instantiates a new one |
 | Editor domain reload | Static fields reset, `_pool = null`, lazy-create on next Spawn |
+| Spawn without `effectTarget` | `EffectView.Target == null`; target handlers return their object to the prefab's original position |
+| Target destroyed while the effect is active | `EffectView.Target` becomes Unity-null; target handlers leave the object at its last position |
+| `duration` ≤ 0 and no component ever called `Release()` | the effect never returns to the pool; a safety layer is needed (see "Ending the effect from its components") |
 
 ---
 
@@ -335,11 +401,16 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         public static void RegisterCatalog(); // auto-loads the singleton catalog via AssetDatabaseExt.GetSingletonAsset<EffectsCatalog>()
 
         public static EffectView Spawn(Transform target, GameObject prefab,
-            Vector3? position = null, Quaternion? rotation = null);
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static EffectView Spawn(Transform target, string key,
-            Vector3? position = null, Quaternion? rotation = null);
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static EffectView Spawn(RectTransform target, string key,
-            Vector3? deltaPosition = null, Quaternion? rotation = null); // UI variant: random spread within rect
+            Vector3? deltaPosition = null, Quaternion? rotation = null,
+            Transform effectTarget = null); // UI variant: random spread within rect
+        public static EffectView SpawnWithData(Transform target, GameObject prefab, object data,
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
+        public static EffectView SpawnWithData(Transform target, string key, object data,
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null);
         public static void Release(EffectView view);
     }
 }
@@ -348,7 +419,8 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
 {
     public class EffectView : MonoBehaviour
     {
-        public float Duration { get; }
+        public float Duration { get; }   // ≤ 0 — no auto-release
+        public Transform Target { get; } // effect target from the spawn; set by the pool
         public void Release();
     }
 
@@ -371,6 +443,19 @@ namespace Vortex.Sdk.EffectSpawnSystem.Catalog
 namespace Vortex.Sdk.EffectSpawnSystem.Attributes
 {
     public class EffectKeyAttribute : PropertyAttribute { }
+}
+
+namespace Vortex.Sdk.EffectSpawnSystem.Handlers
+{
+    public abstract class EffectTargetFollowerBase : MonoBehaviour
+    {
+        protected abstract Transform Follower { get; }
+        protected virtual string CheckSetup(); // null — setup is valid, otherwise the reason
+    }
+
+    public sealed class EffectTargetTransformHandler : EffectTargetFollowerBase { }
+
+    public sealed class EffectReleaseOnEnableHandler : MonoBehaviour { } // Release() in Update after enabling
 }
 ```
 

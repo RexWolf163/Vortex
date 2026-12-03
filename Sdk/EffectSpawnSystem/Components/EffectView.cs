@@ -9,6 +9,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
     /// Управляет жизнью одного активного цикла:
     ///  • <see cref="OnEnable"/> запускает <see cref="TweenerHub.Forward"/>, фиксирует <see cref="_spawnTime"/>;
     ///  • <see cref="Update"/> отсчитывает <see cref="duration"/> в unscaled-времени и вызывает <see cref="Release"/>;
+    ///    <see cref="duration"/> ≤ 0 — автозавершения нет, эффект заканчивают его компоненты (<see cref="Release"/>);
     ///  • <see cref="OnDisable"/> мгновенно сбрасывает анимацию через <c>tweenerHub.Back(skip: true)</c>.
     ///
     /// Активация / деактивация управляются переносом между активным parent (target) и неактивным <c>Storage</c>
@@ -17,7 +18,9 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
     [DisallowMultipleComponent, RequireComponent(typeof(TweenerHub))]
     public class EffectView : MonoBehaviour
     {
-        [SerializeField, Tooltip("Длительность активного цикла в секундах (unscaled-время).")]
+        [SerializeField,
+         Tooltip("Длительность активного цикла в секундах (unscaled-время). 0 и меньше — без автозавершения: " +
+                 "эффект заканчивают его компоненты вызовом Release().")]
         private float duration = 1.0f;
 
         [SerializeField, Tooltip("TweenerHub-источник анимации эффекта. Заполняется автоматически в OnValidate.")]
@@ -28,6 +31,13 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
         private bool _paused;
 
         public float Duration => duration;
+
+        /// <summary>
+        /// Цель эффекта, переданная при спауне (параметр <c>effectTarget</c>); <c>null</c> — цели нет. Как её
+        /// использовать, решают компоненты эффекта. Задаётся пулом до <c>OnEnable</c> компонентов эффекта и сбрасывается
+        /// после возврата в пул (после их <c>OnDisable</c>)
+        /// </summary>
+        public Transform Target { get; internal set; }
 
         private void OnValidate()
         {
@@ -56,6 +66,10 @@ namespace Vortex.Sdk.EffectSpawnSystem.Components
                 _pausedAccum += Time.unscaledDeltaTime;
                 return;
             }
+
+            // Длительность не задана — эффект заканчивают его компоненты (Release)
+            if (duration <= 0f)
+                return;
 
             if (Time.unscaledTime - _spawnTime - _pausedAccum >= duration)
                 Release();

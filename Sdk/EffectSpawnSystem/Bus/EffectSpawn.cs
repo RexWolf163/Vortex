@@ -67,9 +67,11 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         /// <param name="prefab">Префаб эффекта с компонентом <see cref="EffectView"/>. Не может быть null.</param>
         /// <param name="position">Опциональная мировая позиция. По умолчанию — <c>target.position</c>.</param>
         /// <param name="rotation">Опциональная мировая ротация. По умолчанию — <see cref="Quaternion.identity"/>.</param>
+        /// <param name="effectTarget">Опциональная цель эффекта для его компонентов (<see cref="EffectView.Target"/>):
+        /// куда бьёт, за кем следит — решает сам эффект. Не влияет на парковку и позицию.</param>
         /// <returns>Активированный <see cref="EffectView"/> либо null при ошибке валидации.</returns>
         public static EffectView Spawn(Transform target, GameObject prefab,
-            Vector3? position = null, Quaternion? rotation = null)
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null)
         {
             if (target == null)
             {
@@ -85,7 +87,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
 
             var pos = position ?? target.position;
             var rot = rotation ?? Quaternion.identity;
-            return Pool.Acquire(prefab, target, pos, rot);
+            return Pool.Acquire(prefab, target, pos, rot, effectTarget);
         }
 
         /// <summary>
@@ -93,10 +95,11 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         /// Без зарегистрированного каталога или для незнакомого ключа — Logger.Error + null.
         ///
         /// По умолчанию мировая позиция = <c>target.position</c>, ротация = <see cref="Quaternion.identity"/>.
-        /// Опциональные <paramref name="position"/> / <paramref name="rotation"/> переопределяют дефолты.
+        /// Опциональные <paramref name="position"/> / <paramref name="rotation"/> переопределяют дефолты;
+        /// <paramref name="effectTarget"/> — цель эффекта, см. <see cref="Spawn(Transform,GameObject,Vector3?,Quaternion?,Transform)"/>.
         /// </summary>
         public static EffectView Spawn(Transform target, string key,
-            Vector3? position = null, Quaternion? rotation = null)
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null)
         {
             if (target == null)
             {
@@ -120,7 +123,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
 
             var pos = position ?? target.position;
             var rot = rotation ?? Quaternion.identity;
-            return Pool.Acquire(prefab, target, pos, rot);
+            return Pool.Acquire(prefab, target, pos, rot, effectTarget);
         }
 
         /// <summary>
@@ -128,10 +131,11 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         /// Без зарегистрированного каталога или для незнакомого ключа — Logger.Error + null.
         ///
         /// По умолчанию мировая позиция = <c>target.position</c>, ротация = <see cref="Quaternion.identity"/>.
-        /// Опциональные <paramref name="deltaPosition"/> / <paramref name="rotation"/> добавляют смещение и переопределяют дефолтный поворот.
+        /// Опциональные <paramref name="deltaPosition"/> / <paramref name="rotation"/> добавляют смещение и переопределяют дефолтный поворот;
+        /// <paramref name="effectTarget"/> — цель эффекта, см. <see cref="Spawn(Transform,GameObject,Vector3?,Quaternion?,Transform)"/>.
         /// </summary>
         public static EffectView Spawn(RectTransform target, string key,
-            Vector3? deltaPosition = null, Quaternion? rotation = null)
+            Vector3? deltaPosition = null, Quaternion? rotation = null, Transform effectTarget = null)
         {
             if (target == null)
             {
@@ -160,7 +164,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
             pos.y += Random.Range(-target.rect.height / 2, target.rect.height / 2);
 
             var rot = rotation ?? Quaternion.identity;
-            return Pool.Acquire(prefab, target, pos, rot);
+            return Pool.Acquire(prefab, target, pos, rot, effectTarget);
         }
 
         /// <summary>
@@ -168,11 +172,11 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
         /// заливаются в хранилище эффекта — первый <see cref="DataStorage"/> в префабе (корень или потомки, включая
         /// выключенные; <c>SetData</c> заменяет данные прошлого цикла пула). Хранилища нет — <c>Debug.LogError</c>,
         /// эффект всё равно показывается.
-        /// Позиция и ротация — как у <see cref="Spawn(Transform,GameObject,Vector3?,Quaternion?)"/>.
+        /// Позиция, ротация и цель эффекта — как у <see cref="Spawn(Transform,GameObject,Vector3?,Quaternion?,Transform)"/>.
         /// </summary>
         /// <param name="data">Данные эффекта: читаются из его хранилища по типу (<c>GetData&lt;T&gt;</c>)</param>
         public static EffectView SpawnWithData(Transform target, GameObject prefab, object data,
-            Vector3? position = null, Quaternion? rotation = null)
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null)
         {
             if (target == null)
             {
@@ -187,15 +191,15 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
             }
 
             return Pool.Acquire(prefab, target, position ?? target.position, rotation ?? Quaternion.identity,
-                view => FillData(view, data));
+                effectTarget, view => FillData(view, data));
         }
 
         /// <summary>
-        /// Спаун эффекта по ключу каталога с данными — см. <see cref="SpawnWithData(Transform,GameObject,object,Vector3?,Quaternion?)"/>.
+        /// Спаун эффекта по ключу каталога с данными — см. <see cref="SpawnWithData(Transform,GameObject,object,Vector3?,Quaternion?,Transform)"/>.
         /// Без зарегистрированного каталога или для незнакомого ключа — <c>Debug.LogError</c> + null
         /// </summary>
         public static EffectView SpawnWithData(Transform target, string key, object data,
-            Vector3? position = null, Quaternion? rotation = null)
+            Vector3? position = null, Quaternion? rotation = null, Transform effectTarget = null)
         {
             if (target == null)
             {
@@ -217,7 +221,7 @@ namespace Vortex.Sdk.EffectSpawnSystem.Bus
                 return null;
             }
 
-            return SpawnWithData(target, prefab, data, position, rotation);
+            return SpawnWithData(target, prefab, data, position, rotation, effectTarget);
         }
 
         /// <summary>
