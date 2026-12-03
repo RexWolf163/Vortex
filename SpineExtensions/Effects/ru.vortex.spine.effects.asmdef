@@ -1,0 +1,22 @@
+{
+    "name": "ru.vortex.spine.effects",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.sdk.effectspawn",
+        "ru.vortex.spine",
+        "ru.vortex.unity.editortools",
+        "spine-unity",
+        "spine-csharp"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_SPINE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
