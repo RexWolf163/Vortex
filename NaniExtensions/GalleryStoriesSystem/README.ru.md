@@ -15,7 +15,7 @@
 - **`GalleryStoryModel`** реализует `IGalleryEntry` из GallerySystem — попадает в галлерейный пул автоматически.
 - **`GalleryStoryPreset`** держит стандартные поля `RecordPreset<T>` + строковый путь к nani-скрипту (`Script.Path`).
 - **Driver-нейтральный путь** вместо прямой ссылки на `Naninovel.Script`. Причина: naninovel сам управляет жизненным циклом Script-инстансов (`ScriptPlayer.ResetService()` в `OnLoadGame` может выгрузить загруженный скрипт), после чего прямая ссылка становится fake-null. Строка живёт всегда.
-- **Дизайнерский UX**: вспомогательное поле `Naninovel.Script script` (non-serialized) в инспекторе. Бросил ассет — Odin-callback скопировал `Path` в сериализуемое поле и обнулил ссылку.
+- **Дизайнерский UX**: путь выбирается выпадашкой реестра сценариев Naninovel (`ResourcePopup`, как в логиках квестов); кнопка «Find» рядом выделяет ассет сценария в окне Project.
 - **InfoBox-валидация**: пресет показывает статус пути (пусто / ok / не найден) с найденным именем скрипта.
 - **Прямой вызов `NaniWrapper`** без промежуточного bus/viewer'а: `model.Show()` → `NaniWrapper.PlayScript(scriptPath)`, `model.Hide()` → `ScriptPlayer.Stop()`. Naninovel сам держит UI, координировать нечего.
 
@@ -37,7 +37,7 @@
 | `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom` |
 | `Vortex.NaniExtensions.Core` | `NaniWrapper.PlayScript`, `NaniWrapper.ScriptPlayer.Stop` |
 | Naninovel | `Script` (auto-referenced) |
-| Odin Inspector | `[ShowInInspector]`, `[OnValueChanged]`, `[InfoBox]` (auto-referenced) |
+| Odin Inspector | `[InlineButton]`, `[InfoBox]` (auto-referenced) |
 | UniTask | Для `Forget()` fire-and-forget |
 
 ---
@@ -46,10 +46,7 @@
 
 1. **Создать пресет:** Project → Create → Vortex → Presets → Gallery → Story. Получится `GalleryStoryPreset`.
 2. **Заполнить базовые поля:** Name, Description, Icon (превью для галлерейной плитки).
-3. **Перетащить nani-скрипт** в поле `script` в инспекторе. Odin-callback сразу:
-   - Копирует `script.Path` в поле `scriptPath` (сериализуемое).
-   - Обнуляет `script` (не сериализуется).
-   - Помечает пресет dirty для сохранения.
+3. **Выбрать nani-скрипт** в выпадашке поля `Script Path` — список сценариев из реестра Naninovel. В поле пишется путь сценария (`Script.Path`). Кнопка «Find» рядом с заданным путём выделяет ассет сценария в окне Project.
 4. **Проверить InfoBox под полем `scriptPath`:**
    - Зелёный (Info) — «OK: `<имя_скрипта>` (Path: `<путь>`)» — путь корректен, скрипт найден в проекте.
    - Жёлтый (Warning) — «Путь к скрипту не задан».
@@ -65,12 +62,8 @@
 ```
 GalleryStoryPreset (SO)
     ├── [SerializeField] Icon (превью)          — из базы RecordPreset<T>
-    ├── [SerializeField, ReadOnly, InfoBox]     — driver-нейтральная строка Script.Path
-    │   private string scriptPath
-    └── [NonSerialized, ShowInInspector, OnValueChanged]  — UX-помощник (drag&drop)
-        private Script script
-                    │
-                    │   OnValueChanged: scriptPath = script.Path; script = null
+    └── [SerializeField, ResourcePopup, InlineButton("Find"), InfoBox]
+        private string scriptPath                — driver-нейтральная строка Script.Path (выпадашка реестра)
                     │
                     │   Database.GetRecords → RecordPreset<T>.GetData()
                     │       ↓
@@ -119,9 +112,9 @@ public class GalleryStoryModel : Record, IGalleryEntry
 ```csharp
 public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
 {
-    [SerializeField, ReadOnly, InfoBox(...)] private string scriptPath;
-    [NonSerialized, ShowInInspector, OnValueChanged(nameof(OnScriptChanged))]
-    private Script script;
+    [SerializeField, ResourcePopup(ScriptsConfiguration.DefaultPathPrefix)]
+    [InlineButton("FindScript", "Find", ShowIf = ...), InfoBox(...)]
+    private string scriptPath;
 
     public string ScriptPathTemplate => scriptPath;
 }
@@ -144,7 +137,7 @@ public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
 |---|---|
 | Пустой `ScriptPath` | `NaniWrapper.PlayScript` выведет LogError и вернётся; скрипт не запустится |
 | `ScriptPath` указывает на удалённый nani-скрипт | Naninovel бросит «Failed to get resource» в лог; NaniWrapper обработает как отсутствие |
-| Дизайнер перетащил Script вручную | `OnValueChanged` копирует `Path` в `scriptPath` и очищает `script`. Дальше видимо только сериализованное поле |
+| «Find» при пути, по которому сценария нет | Предупреждение в консоль, выделение не меняется; InfoBox под полем — красный |
 | Nani-скрипт выгружен между показами | Пакет хранит только строку; следующий `Show` заставит Naninovel перезагрузить скрипт по пути. Проблема выгрузки решена этой архитектурой |
 | Клик «Смотреть» во время активного скрипта | `NaniWrapper.PlayScript` шлюзует запуски: пока один Load→Play не завершился, следующий ждёт |
 | Наш скрипт реально стартовал | `OnNaniStart` с `PlayedScript.Path == ScriptPath` → `_active = true`, отписка от `OnNaniStart` |

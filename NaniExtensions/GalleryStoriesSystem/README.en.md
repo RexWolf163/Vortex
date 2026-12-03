@@ -15,7 +15,7 @@ Features:
 - **`GalleryStoryModel`** implements `IGalleryEntry` from GallerySystem — enters the gallery pool automatically.
 - **`GalleryStoryPreset`** holds the standard `RecordPreset<T>` fields plus a string path to the nani script (`Script.Path`).
 - **Driver-neutral path** instead of a direct reference to `Naninovel.Script`. Reason: Naninovel manages Script instance lifetime itself (`ScriptPlayer.ResetService()` in `OnLoadGame` may unload a loaded script), after which the direct reference becomes fake-null. The string is always valid.
-- **Designer UX**: a helper `Naninovel.Script script` field (non-serialized) in the inspector. Drag the asset — an Odin callback copies its `Path` to the serialized field and nulls the reference.
+- **Designer UX**: the path is picked from a dropdown of the Naninovel script registry (`ResourcePopup`, as in the quest logics); the "Find" button next to it selects the script asset in the Project window.
 - **InfoBox validation**: the preset shows path status (empty / ok / not found) with the found script name.
 - **Direct `NaniWrapper` call** — no bus/viewer intermediary: `model.Show()` → `NaniWrapper.PlayScript(scriptPath)`, `model.Hide()` → `ScriptPlayer.Stop()`. Naninovel owns the UI, nothing to coordinate.
 
@@ -37,7 +37,7 @@ Out of scope:
 | `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom` |
 | `Vortex.NaniExtensions.Core` | `NaniWrapper.PlayScript`, `NaniWrapper.ScriptPlayer.Stop` |
 | Naninovel | `Script` (auto-referenced) |
-| Odin Inspector | `[ShowInInspector]`, `[OnValueChanged]`, `[InfoBox]` (auto-referenced) |
+| Odin Inspector | `[InlineButton]`, `[InfoBox]` (auto-referenced) |
 | UniTask | For `Forget()` fire-and-forget |
 
 ---
@@ -46,10 +46,7 @@ Out of scope:
 
 1. **Create the preset:** Project → Create → Vortex → Presets → Gallery → Story. You get a `GalleryStoryPreset`.
 2. **Fill the base fields:** Name, Description, Icon (preview for the gallery tile).
-3. **Drag the nani script** into the `script` field in the inspector. The Odin callback immediately:
-   - Copies `script.Path` into the `scriptPath` (serialized) field.
-   - Nulls `script` (not serialized).
-   - Marks the preset dirty for saving.
+3. **Pick the nani script** in the `Script Path` dropdown — the list of scripts from the Naninovel registry. The field stores the script path (`Script.Path`). With a path set, the "Find" button next to it selects the script asset in the Project window.
 4. **Check the InfoBox under `scriptPath`:**
    - Green (Info) — "OK: `<script_name>` (Path: `<path>`)" — the path is correct, the script is found in the project.
    - Yellow (Warning) — "Path to the script is not set".
@@ -65,12 +62,8 @@ The card enters `GalleryView` automatically when its type is allowed and its `Gu
 ```
 GalleryStoryPreset (SO)
     ├── [SerializeField] Icon (preview)         — from RecordPreset<T> base
-    ├── [SerializeField, ReadOnly, InfoBox]     — driver-neutral Script.Path string
-    │   private string scriptPath
-    └── [NonSerialized, ShowInInspector, OnValueChanged]  — UX helper (drag&drop)
-        private Script script
-                    │
-                    │   OnValueChanged: scriptPath = script.Path; script = null
+    └── [SerializeField, ResourcePopup, InlineButton("Find"), InfoBox]
+        private string scriptPath                — driver-neutral Script.Path string (registry dropdown)
                     │
                     │   Database.GetRecords → RecordPreset<T>.GetData()
                     │       ↓
@@ -119,9 +112,9 @@ public class GalleryStoryModel : Record, IGalleryEntry
 ```csharp
 public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
 {
-    [SerializeField, ReadOnly, InfoBox(...)] private string scriptPath;
-    [NonSerialized, ShowInInspector, OnValueChanged(nameof(OnScriptChanged))]
-    private Script script;
+    [SerializeField, ResourcePopup(ScriptsConfiguration.DefaultPathPrefix)]
+    [InlineButton("FindScript", "Find", ShowIf = ...), InfoBox(...)]
+    private string scriptPath;
 
     public string ScriptPathTemplate => scriptPath;
 }
@@ -144,7 +137,7 @@ public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
 |---|---|
 | Empty `ScriptPath` | `NaniWrapper.PlayScript` logs an error and returns; the script won't start |
 | `ScriptPath` points to a deleted nani script | Naninovel throws "Failed to get resource" to the log; NaniWrapper treats it as absence |
-| Designer dragged Script manually | `OnValueChanged` copies `Path` into `scriptPath` and clears `script`. Only the serialized field is visible after |
+| "Find" with a path that has no script | Warning in the console, selection unchanged; the InfoBox under the field is red |
 | Nani script unloaded between shows | The package stores only the string; the next `Show` makes Naninovel reload the script by path. This architecture solves the unload issue |
 | "Show" clicked while a script is active | `NaniWrapper.PlayScript` gates launches: until one Load→Play completes, the next one waits |
 | Our script has actually started | `OnNaniStart` with `PlayedScript.Path == ScriptPath` → `_active = true`, unsubscribe from `OnNaniStart` |

@@ -36,6 +36,12 @@ namespace Vortex.Unity.DataTestsSystem.Views
         private readonly bool _settingsPage;
         private PropertyTree _settingsTree;
 
+        // Настройки в том виде, в каком они последний раз записаны на диск страницей; null — ещё не записывались.
+        // Сохранение — по отличию от него, а не по сигналу «изменилось» из Odin: значение, выбранное пикером объекта
+        // или перетаскиванием в список, приходит отдельным событием, и этот сигнал не поднимался — правка жила до
+        // перезапуска редактора
+        private string _savedState;
+
         private DataTestsSettingsProvider(string path, bool settingsPage) : base(path, SettingsScope.Project)
         {
             _settingsPage = settingsPage;
@@ -65,8 +71,21 @@ namespace Vortex.Unity.DataTestsSystem.Views
         {
             DataTestsController.OnReportChanged -= HandleChanged;
             DataTestsController.OnIgnoredChanged -= Repaint;
+            if (_settingsPage && _settingsTree != null)
+                SaveIfChanged(DataTestsController.LoadSettings());
             _settingsTree?.Dispose();
             _settingsTree = null;
+        }
+
+        /// <summary>Записать настройки на диск, если они отличаются от последнего записанного состояния.</summary>
+        private void SaveIfChanged(DataTestsSettings settings)
+        {
+            var state = EditorJsonUtility.ToJson(settings);
+            if (state == _savedState)
+                return;
+
+            settings.SaveToDisk();
+            _savedState = state;
         }
 
         private void HandleChanged(string _) => Repaint();
@@ -170,15 +189,17 @@ namespace Vortex.Unity.DataTestsSystem.Views
             {
                 _settingsTree?.Dispose();
                 _settingsTree = PropertyTree.Create(settings);
+                // Что сейчас на диске, неизвестно: в памяти могла остаться несохранённая правка. Первая проверка
+                // записывает настройки один раз
+                _savedState = null;
             }
 
             EditorGUILayout.LabelField("Хранятся в ProjectSettings/DataTestsSettings.asset", EditorStyles.miniLabel);
             EditorGUILayout.Space();
 
-            EditorGUI.BeginChangeCheck();
             _settingsTree.Draw(false);
-            if (EditorGUI.EndChangeCheck() | _settingsTree.ApplyChanges())
-                settings.SaveToDisk();
+            _settingsTree.ApplyChanges();
+            SaveIfChanged(settings);
 
             EditorGUILayout.Space();
             var ignored = settings.Ignored;
