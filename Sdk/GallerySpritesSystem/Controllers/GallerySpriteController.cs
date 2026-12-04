@@ -6,11 +6,10 @@ using Vortex.Sdk.GallerySpritesSystem.Models;
 namespace Vortex.Sdk.GallerySpritesSystem.Controllers
 {
     /// <summary>
-    /// Extension-контроллер публичного API для viewer'а. Живёт в той же сборке, что и
-    /// <see cref="GallerySpriteModel"/> — видит internal <c>Fullscreen</c>. Инкапсулирует
-    /// handle-lifecycle: viewer работает через методы модели (`await model.LoadFullscreenAsync()`,
-    /// `model.ReleaseFullscreen()`), сам handle-инстанс не покидает сборку пакета — single-holder
-    /// гарантирован на уровне видимости типа.
+    /// Extension-контроллер публичного API для viewer'а. Инкапсулирует handle-lifecycle: viewer работает
+    /// через методы модели (`await model.LoadFullscreenAsync()`, `model.ReleaseFullscreen()`).
+    /// <c>Fullscreen</c> модели снаружи читается (сеттер internal — подменить нельзя), но грузить и
+    /// отпускать ассет — только через эти методы, чтобы держатель загрузки оставался один.
     /// </summary>
     public static class GallerySpriteController
     {

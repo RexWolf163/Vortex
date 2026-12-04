@@ -4,11 +4,9 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using Vortex.Core.DatabaseSystem.Model;
-using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.NaniExtensions.Core;
 using Vortex.NaniExtensions.GalleryStoriesSystem.Presets;
 using Vortex.Sdk.GallerySystem;
-using Vortex.Unity.Extensions.Abstractions;
 
 namespace Vortex.NaniExtensions.GalleryStoriesSystem.Models
 {
@@ -28,14 +26,13 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Models
     /// </summary>
     public class GalleryStoryModel : Record, IGalleryEntry
     {
-        /// <summary>Иконка-превью в галлерее (из <see cref="Presets.GalleryStoryPreset"/> базовым CopyFrom).</summary>
-        public Sprite Icon { get; protected set; }
-
         /// <summary>
-        /// Путь к nani-скрипту в формате <see cref="Naninovel.Script.Path"/>. Owner-lock: internal —
-        /// доступ только внутри сборки пакета.
+        /// Путь к nani-скрипту в формате <see cref="Naninovel.Script.Path"/>. Заполняется базовым
+        /// <c>RecordPreset&lt;T&gt;.GetData()</c> из одноимённого свойства <see cref="GalleryStoryPreset.ScriptPath"/>:
+        /// он вызывает общий <c>ObjectExtCopy.CopyFrom</c>, который пишет только в публичные по имени свойства
+        /// (сеттер может быть непубличным). Owner-lock: сеттер internal — менять путь вне сборки пакета нельзя.
         /// </summary>
-        internal string ScriptPath { get; set; }
+        public string ScriptPath { get; internal set; }
 
         /// <summary>
         /// Флаг: наш скрипт реально стартовал в Naninovel (пришёл <c>OnNaniStart</c> с совпадением <c>PlayedScript.Path</c>).
@@ -43,20 +40,6 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Models
         /// <c>HandleAutoStop</c> его игнорирует. Non-serialized — runtime-only, в сохранение не входит.
         /// </summary>
         [NonSerialized] private bool _active;
-
-        /// <summary>
-        /// Кастомный <c>CopyFrom</c>: базовое <see cref="ObjectExtCopy.CopyFrom"/> копирует public
-        /// property (Guid, Name, Description, Icon) через reflection. <see cref="ScriptPath"/>
-        /// — internal, public reflection его не видит; поэтому копируем явно из
-        /// <see cref="GalleryStoryPreset.ScriptPathTemplate"/>. String immutable — deep-clone не нужен.
-        /// </summary>
-        public bool CopyFrom(SoData source)
-        {
-            var ok = ObjectExtCopy.CopyFrom(this, source);
-            if (source is GalleryStoryPreset preset)
-                ScriptPath = preset.ScriptPathTemplate;
-            return ok;
-        }
 
         /// <summary>Каталог статичен, в тело сейва не входит. Статус «разблокирована» живёт в RecordMarksSystem.</summary>
         public override string GetDataForSave() => null;

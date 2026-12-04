@@ -5,6 +5,7 @@ using System.Reflection;
 using UnityEngine;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.Extensions.ReactiveValues;
+using Vortex.Sdk.GallerySystem.View.Config;
 using Vortex.Sdk.RecordMarksSystem.Bus;
 using Vortex.Sdk.RecordMarksSystem.Config;
 using Vortex.Unity.DatabaseSystem.Attributes;
@@ -147,8 +148,11 @@ namespace Vortex.Sdk.GallerySystem.View
                 ? new HashSet<string>(deniedGuids)
                 : null;
 
+            var galleryOpened = IsGalleryOpenedBySettings();
+
             // (entry, unlocked): статус метки считается один раз здесь и переиспользуется
             // и фильтром lockedMode, и BoolData isLocked ниже — без повторного IsMarkedByAny.
+            // Открытая настройкой сборки галерея отметки не спрашивает: все карточки открыты.
             var filtered = new List<(IGalleryEntry entry, bool unlocked)>(raw.Length);
             for (var i = 0; i < raw.Length; i++)
             {
@@ -160,7 +164,7 @@ namespace Vortex.Sdk.GallerySystem.View
                 var entry = (IGalleryEntry)rec;
                 if (deniedGuidsSet != null && deniedGuidsSet.Contains(entry.GuidPreset)) continue;
 
-                var unlocked = IsMarkedByAny(entry.GuidPreset);
+                var unlocked = galleryOpened || IsMarkedByAny(entry.GuidPreset);
                 if (lockedMode == LockedMode.Hide && !unlocked) continue;
 
                 filtered.Add((entry, unlocked));
@@ -227,6 +231,21 @@ namespace Vortex.Sdk.GallerySystem.View
         /// </summary>
         protected virtual void HandleShow(string guid)
         {
+        }
+
+        /// <summary>
+        /// Тоггл «Открыть галерею» из <see cref="GallerySettings"/> текущей сборки. Ассета нет — предупреждение
+        /// и обычная работа по отметкам: без настройки арт не раскрывается.
+        /// </summary>
+        private bool IsGalleryOpenedBySettings()
+        {
+            var settings = Resources.Load<GallerySettings>(GallerySettings.ResourcePath);
+            if (settings != null)
+                return settings.OpenGallery;
+
+            Debug.LogWarning($"[GalleryView] '{name}': GallerySettings не найден в Resources/" +
+                             $"{GallerySettings.ResourcePath} — галерея работает по отметкам.", this);
+            return false;
         }
 
         private bool IsMarkedByAny(string guid)

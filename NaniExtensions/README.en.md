@@ -21,7 +21,7 @@ Out of scope: Naninovel scripts, scene content, Spine asset configuration.
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Localization driver with channels |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | `NaniPlayerState` quest condition — reacts to Nani player start/stop; quest logics on Naninovel variables: `NaniVariableValueComparation` (compare), `NaniVariableValueWait` (wait for a comparison), `NaniExpressionComparation` (Naninovel expression with a formula check button); quest logics on scripts: `RunNaniScript` (launches a script via `NaniWrapper.PlayScript`, implements `INaniScriptLaunch`), `WaitStopNaniScript` (waits for a script to stop) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` | 3 | `NaniDataSaveController` — saves/restores Nani variables via `GameController` |
-| [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Scene-glue handlers (active speaker, dialog bubble, emotions, Z-position, gallery test tools, Naninovel input mute) |
+| [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Scene-glue handlers (active speaker, dialog bubble, emotions, Z-position, gallery test tools, Naninovel input mute, script player control) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Naninovel variables panel: values in Play Mode, a link map to `.nani` scripts and Vortex quests, "lost" variables. The `INaniVariableReference` contract for quest objects |
 | [NaniScriptLinks](NaniScriptLinks/) | `ru.vortex.nani.script.links` (+ `.editor`) | 3 | `.nani` script link validator: orphans (nothing launches or jumps into them), unused labels, broken `@goto`/`@gosub`/`@choice` links, exclusions. The `INaniScriptLaunch` contract for quest logics that launch a script |
 
@@ -192,4 +192,24 @@ A grab-bag of small handlers that glue a Naninovel scene to project UI and logic
 | `AutoPlaySwitcher` | Toggle for Naninovel "auto-play mode". Wires up to a `UIComponent` (Switcher On/Off). On click invokes `IScriptPlayer.SetAutoPlayEnabled(!cached)`; on the `OnAutoPlay` event syncs the visual with the player's real state. |
 | `SkipDialogueSwitcher` | Toggle for dialogue "skip mode". On top of its own state, respects `PlayerSkipMode`: with `Everything` skip is always allowed, otherwise only if the current position has already been played (`Player.HasPlayed(path, index+1)`). An additional `UIStateSwitcher` (`enableSwitcher`) reflects "available / unavailable" — useful for dimming the button on yet-unread lines. On `OnStop` (script switch) the skip flag is force-reset. |
 | `NaniInputMuteHandler` | Disables Naninovel input while the object is enabled (`NaniWrapper.MuteInput` / `UnmuteInput`). Put it on the layer shown during text input, next to the input bus map mutes. |
+| `NaniScriptPlayerHandler` | Script player control through `NaniWrapper` — public methods for UI and `EventFire`, inspector buttons (Odin) in Play Mode. See below. |
+
+### NaniScriptPlayerHandler
+
+The script for `Play` is set as a registry path string (`scriptPath`, a `ResourcePopup` dropdown), not a reference to the `Script` asset: Naninovel unloads the asset during playback, and the reference would turn fake-null.
+
+| Method | What it does |
+|---|---|
+| `Play()` | starts `scriptPath` from the beginning through `NaniWrapper.PlayScript` (the start gate); a running script is replaced |
+| `Stop()` | a full stop — `ScriptPlayer.ResetService()`: halts playback, cancels executing commands, resets waiting for input, auto play, skip and the current script |
+| `Resume()` | resumes from the current command a script stopped by itself (`@stop`) |
+| `SetSkip(bool)` | turns skip mode on / off |
+| `SetAutoPlay(bool)` | turns auto play on / off |
+| `SetWaitingForInput(bool)` | turns waiting for input before the next command on / off |
+
+- **Why `Stop` is `ResetService`, not `ScriptPlayer.Stop()`.** A bare `Stop()` only halts the playback routine. Stopping on a line leaves `WaitingForInput` set, and the next started script waits on its first command for a player click: the player is `Playing`, `NaniIsPlaying()` is true, starts through `RunNaniScript` wait forever.
+- **There is nothing to resume after `Stop`:** the script is reset, `Resume` logs an error.
+- **`Stop` does not hide a visible choice or printers.** Stopping on a choice leaves it on screen, and `NaniIsPlaying()` stays true. A full scene cleanup — `NaniWrapper.ResetNani()` (which also stops all Naninovel audio and hides actors) — is not part of the handler.
+- Before the engine is initialized every method does nothing and logs an error; so does `Play` with an empty path.
+- Inspector buttons are enabled only in Play Mode.
 

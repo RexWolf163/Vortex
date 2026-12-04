@@ -20,10 +20,11 @@ namespace Vortex.Sdk.GallerySpritesSystem.Presets
         [SerializeReference] private AssetHandle<Sprite> fullscreen;
 
         /// <summary>
-        /// Read-only accessor для <see cref="GallerySpriteModel.CopyFrom"/>: модель делает
-        /// deep-clone этого handle-шаблона, чтобы runtime-инстанс имел своё состояние загрузки
-        /// (<c>_cached</c>) и не разделял его с пресетом.
+        /// Handle-шаблон fullscreen-ассета. Имя совпадает с <see cref="GallerySpriteModel.Fullscreen"/>: базовый
+        /// <c>RecordPreset&lt;T&gt;.GetData()</c> копирует публичные свойства пресета в модель по имени, через
+        /// <c>DeepCopy</c> — runtime-инстанс модели получает своё состояние загрузки (<c>_cached</c>) и не
+        /// разделяет его с пресетом.
         /// </summary>
-        public AssetHandle<Sprite> FullscreenTemplate => fullscreen;
+        public AssetHandle<Sprite> Fullscreen => fullscreen;
     }
 }

@@ -5,6 +5,7 @@ using Spine.Unity;
 using UnityEngine;
 using Vortex.Core.AudioSystem.Bus;
 using Vortex.Unity.AudioSystem.Model;
+using Vortex.Unity.CutsceneSystem.Handlers;
 using Vortex.Unity.DatabaseSystem.Attributes;
 using AnimationState = Spine.AnimationState;
 using Event = Spine.Event;
@@ -19,7 +20,10 @@ namespace Vortex.SpineExtensions.Cutscenes
     /// «событие → звук» настраивается в префабе контента.
     ///
     /// Звуки событий лёгкие и повторяются между катсценами, поэтому берутся из общей базы и вместе с контентом
-    /// не выгружаются. На паузе скелет заморожен (<c>SpinePauseHandler</c>) — событий, а значит и новых звуков, нет
+    /// не выгружаются. На паузе скелет заморожен (<c>SpinePauseHandler</c>) — событий, а значит и новых звуков, нет.
+    ///
+    /// Каждый звук отдаётся на учёт хэндлеру контента: смена фазы его не обрывает, а закрытие показа
+    /// (выключение контента) останавливает
     /// </summary>
     public class SpineCutsceneEventSounds : MonoBehaviour
     {
@@ -46,6 +50,9 @@ namespace Vortex.SpineExtensions.Cutscenes
             private string[] GetEvents() => _events != null ? _events() : new string[0];
 #endif
         }
+
+        [SerializeField, Tooltip("Хэндлер контента катсцены — держит звуки и останавливает их при закрытии показа.")]
+        private CutsceneContentHandler content;
 
         [SerializeField, Tooltip("Скелет в UI. Задаётся либо он, либо Skeleton Animation.")]
         private SkeletonGraphic skeletonGraphic;
@@ -77,7 +84,7 @@ namespace Vortex.SpineExtensions.Cutscenes
                 if (item.EventName != e.Data.Name)
                     continue;
                 if (!string.IsNullOrEmpty(item.SoundId))
-                    AudioController.PlaySound(item.SoundId);
+                    content.AddSound(AudioController.PlaySoundWithControl(item.SoundId));
                 return;
             }
         }

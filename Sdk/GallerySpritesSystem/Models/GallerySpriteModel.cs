@@ -2,11 +2,9 @@ using System.Threading;
 using UnityEngine;
 using Vortex.Core.AssetHandleSystem;
 using Vortex.Core.DatabaseSystem.Model;
-using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Sdk.GallerySpritesSystem.Bus;
 using Vortex.Sdk.GallerySpritesSystem.Presets;
 using Vortex.Sdk.GallerySystem;
-using Vortex.Unity.Extensions.Abstractions;
 
 namespace Vortex.Sdk.GallerySpritesSystem.Models
 {
@@ -17,39 +15,25 @@ namespace Vortex.Sdk.GallerySpritesSystem.Models
     ///
     /// Fullscreen-ассет обёрнут в <see cref="AssetHandle{T}"/>: дизайнер per-preset выбирает
     /// <c>DirectAssetHandle&lt;Sprite&gt;</c> или <c>AddressableAssetHandle&lt;Sprite&gt;</c>.
-    /// Handle-инстанс модели — независимый deep-clone от инстанса пресета (см. <see cref="CopyFrom"/>).
+    /// Handle-инстанс модели — независимый deep-clone от инстанса пресета (см. <see cref="Fullscreen"/>).
     ///
-    /// Публичный доступ к handle — только через extension-контроллер
-    /// <c>GallerySpriteController</c> (в той же сборке, видит internal). Внешние потребители
-    /// работают с моделью как с обычным IGalleryEntry.
+    /// Загрузка и освобождение handle — через extension-контроллер <c>GallerySpriteController</c>
+    /// (<c>LoadFullscreenAsync</c> / <c>ReleaseFullscreen</c>). Внешние потребители работают с моделью
+    /// как с обычным IGalleryEntry.
     /// </summary>
     public class GallerySpriteModel : Record, IGalleryEntry
     {
-        /// <summary>Иконка-превью в галлерее (заполняется из <see cref="Presets.GallerySpritePreset"/> базовым CopyFrom).</summary>
-        public Sprite Icon { get; protected set; }
+        // GuidPreset, Name, Description и Icon (превью в галлерее) унаследованы от Record.
 
         /// <summary>
-        /// Fullscreen-ассет карточки. Owner-lock: internal — доступ только внутри сборки пакета.
-        /// Deep-clone-инстанс от пресета, полученный в <see cref="CopyFrom"/>. Мутируется только
-        /// зарегистрированным viewer'ом через <c>GallerySpriteController</c>.
+        /// Fullscreen-ассет карточки. Заполняется базовым <c>RecordPreset&lt;T&gt;.GetData()</c> из одноимённого
+        /// <see cref="GallerySpritePreset.Fullscreen"/>: тот вызывает общий <c>ObjectExtCopy.CopyFrom</c> (свой
+        /// <c>CopyFrom</c> модели он не видит — вызов на <c>T : Record</c> привязан к расширению), который копирует
+        /// публичные свойства по имени через <c>DeepCopy</c> — у модели свой инстанс handle и своё состояние
+        /// загрузки. Сеттер internal: подменить handle вне сборки пакета нельзя. Грузить и отпускать — через
+        /// <c>GallerySpriteController</c>.
         /// </summary>
-        internal AssetHandle<Sprite> Fullscreen { get; set; }
-
-        /// <summary>
-        /// Кастомный <c>CopyFrom</c>: базовое <see cref="ObjectExtCopy.CopyFrom"/> копирует public
-        /// property (Guid, Name, Description, Icon) через reflection. <see cref="Fullscreen"/>
-        /// — internal, public reflection его не видит; поэтому deep-clone делаем явно из
-        /// <see cref="GallerySpritePreset.FullscreenTemplate"/>. Instance-метод перекрывает
-        /// одноимённый extension по правилу разрешения C# при вызове <c>record.CopyFrom(preset)</c>
-        /// из <c>RecordPreset&lt;T&gt;.GetData()</c>.
-        /// </summary>
-        public bool CopyFrom(SoData source)
-        {
-            var ok = ObjectExtCopy.CopyFrom(this, source);
-            if (source is GallerySpritePreset preset)
-                Fullscreen = preset.FullscreenTemplate.DeepCopy();
-            return ok;
-        }
+        public AssetHandle<Sprite> Fullscreen { get; internal set; }
 
         /// <summary>Каталог статичен, в тело сейва не входит. Статус «разблокирована» живёт в RecordMarksSystem.</summary>
         public override string GetDataForSave() => null;

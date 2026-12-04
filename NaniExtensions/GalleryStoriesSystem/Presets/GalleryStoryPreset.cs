@@ -38,10 +38,10 @@ namespace Vortex.NaniExtensions.GalleryStoriesSystem.Presets
         private string scriptPath;
 
         /// <summary>
-        /// Read-only accessor для <see cref="GalleryStoryModel.CopyFrom"/>: модель копирует
-        /// строку пути (string immutable — deep-clone не нужен).
+        /// Путь nani-скрипта. Имя совпадает с <see cref="GalleryStoryModel.ScriptPath"/>: базовый
+        /// <c>RecordPreset&lt;T&gt;.GetData()</c> копирует в модель публичные свойства пресета по имени.
         /// </summary>
-        public string ScriptPathTemplate => scriptPath;
+        public string ScriptPath => scriptPath;
 
 #if UNITY_EDITOR
         // Кнопка «Find» у поля: выделить ассет сценария в окне Project; не найден — предупреждение

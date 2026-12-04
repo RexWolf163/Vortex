@@ -34,7 +34,7 @@ Out of scope:
 | `Vortex.Core.AssetHandleSystem` | Fullscreen asset abstraction |
 | `Vortex.Core.DatabaseSystem` | `Record`, entry into the gallery pool |
 | `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` |
+| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` — `RecordPreset<T>.GetData()` uses them to carry preset fields into the model |
 | `Vortex.Core.LoggerSystem` | Warning when no viewer, LogError on re-registration |
 | UniTask | Async contract for `LoadFullscreenAsync` |
 
@@ -42,7 +42,7 @@ Out of scope:
 
 ## Creating a card (for the designer)
 
-1. **Create a preset:** Project → Create → Vortex → Presets → Gallery → Sprite. You get a `GallerySpritePreset`.
+1. **Create a preset:** Project → Create → Database → Gallery → Sprite. You get a `GallerySpritePreset`.
 2. **Fill the base fields:** Name, Description, Icon (preview for the gallery tile).
 3. **Pick an `AssetHandle<Sprite>` implementation:** click the `fullscreen` field in the inspector; the Odin picker offers:
    - **`DirectAssetHandle<Sprite>`** — direct reference. Fullscreen always in memory. Good for light / always-needed sprites.
@@ -65,8 +65,8 @@ GallerySpritePreset (SO)
                     │       ↓
                     ▼
 GallerySpriteModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — public (from Record + CopyFrom)
-    ├── internal Fullscreen                     — deep-clone of preset's FullscreenTemplate
+    ├── GuidPreset, Icon, Name, Description     — from Record, filled by GetData() → ObjectExtCopy.CopyFrom
+    ├── Fullscreen { get; internal set; }       — deep-clone of the preset's same-named handle (same CopyFrom)
     ├── Show()  → GallerySpritesBus.RequestShow(this, ct)
     └── Hide()  → GallerySpritesBus.RequestHide(this)
                     │
@@ -96,10 +96,9 @@ Viewer (MonoBehaviour in the app UI layer — not in this package)
 ```csharp
 public class GallerySpriteModel : Record, IGalleryEntry
 {
-    public Sprite Icon { get; protected set; }
-    internal AssetHandle<Sprite> Fullscreen { get; set; }
+    // GuidPreset, Name, Description, Icon — inherited from Record
+    public AssetHandle<Sprite> Fullscreen { get; internal set; }   // deep-clone of GallerySpritePreset.Fullscreen
 
-    public bool CopyFrom(SoData source);       // override, deep-clone for Fullscreen
     public void Show();
     public void Show(CancellationToken ct);
     public void Hide();
@@ -112,7 +111,7 @@ public class GallerySpriteModel : Record, IGalleryEntry
 public class GallerySpritePreset : RecordPreset<GallerySpriteModel>
 {
     [SerializeReference] private AssetHandle<Sprite> fullscreen;
-    public AssetHandle<Sprite> FullscreenTemplate => fullscreen;
+    public AssetHandle<Sprite> Fullscreen => fullscreen;
 }
 ```
 
@@ -145,8 +144,8 @@ public static class GallerySpriteController
 
 ### Invariants
 
-- **I1.** `Fullscreen` is internal; from outside the assembly it can neither be read nor mutated.
-- **I2.** The model's handle is an independent deep-clone of the preset's handle: the load state (`_cached`) is not shared.
+- **I1.** `Fullscreen` is read-only from outside: the setter is internal, the handle cannot be replaced outside the assembly. Loading and releasing go only through `GallerySpriteController` (`LoadFullscreenAsync` / `ReleaseFullscreen`), so there is a single load holder. The property name must match on the model and the preset: `RecordPreset<T>.GetData()` calls the shared `ObjectExtCopy.CopyFrom` (it never sees a model's own `CopyFrom` — a call on `T : Record` binds to the extension), which copies the preset's public properties into same-named model properties.
+- **I2.** The model's handle is an independent deep-clone of the preset's handle (`CopyFrom` copies values via `DeepCopy`): the load state (`_cached`) is not shared.
 - **I3.** Only one viewer is active at a time (registry).
 - **I4.** `Show`/`Hide` are synchronous (as `IGalleryEntry` requires); inside — only a bus call.
 
@@ -249,5 +248,5 @@ public class FullscreenSpriteViewer : MonoBehaviour
 | Viewer destroyed without `Unregister` | The handler delegates keep a reference to the destroyed MonoBehaviour → NRE on the next `RequestShow`. **Always `Unregister` in OnDestroy** |
 | A new entry arrives while loading the previous one | The viewer checks `_current` after the await; if it changed, the previous Show is cancelled |
 | `AddressableAssetHandle` in a project without Addressables | On deserialization the field is null; `LoadFullscreenAsync` throws NRE. Decide up-front in the project (see AssetHandle README) |
-| `Fullscreen` handle instance in model vs preset | Different objects (deep-clone in CopyFrom). Release on the model doesn't affect the preset's handle |
-| `LoadFullscreenAsync` called outside the package assembly | Compile error — the extension method is visible, but it requires internal `Fullscreen`, which is inaccessible from outside. Always go through the model as the handle holder |
+| `Fullscreen` handle instance in model vs preset | Different objects (deep-clone in `GetData()`). Release on the model doesn't affect the preset's handle |
+| `model.Fullscreen.LoadAsync()` / `Release()` called directly outside the package | Compiles (the property is readable) but bypasses the controller — a second load holder. Only through `LoadFullscreenAsync` / `ReleaseFullscreen` |

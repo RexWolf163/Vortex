@@ -33,8 +33,7 @@
 |---|---|
 | `Vortex.Sdk.GallerySystem` | Контракт `IGalleryEntry` |
 | `Vortex.Core.DatabaseSystem` | `Record`, попадание в галлерейный пул |
-| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom` |
+| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` (его `GetData()` копирует поля пресета в модель через `ObjectExtCopy.CopyFrom`) |
 | `Vortex.NaniExtensions.Core` | `NaniWrapper.PlayScript`, `NaniWrapper.ScriptPlayer.Stop` |
 | Naninovel | `Script` (auto-referenced) |
 | Odin Inspector | `[InlineButton]`, `[InfoBox]` (auto-referenced) |
@@ -44,7 +43,7 @@
 
 ## Создание карточки (для дизайнера)
 
-1. **Создать пресет:** Project → Create → Vortex → Presets → Gallery → Story. Получится `GalleryStoryPreset`.
+1. **Создать пресет:** Project → Create → Database → Gallery → Story. Получится `GalleryStoryPreset`.
 2. **Заполнить базовые поля:** Name, Description, Icon (превью для галлерейной плитки).
 3. **Выбрать nani-скрипт** в выпадашке поля `Script Path` — список сценариев из реестра Naninovel. В поле пишется путь сценария (`Script.Path`). Кнопка «Find» рядом с заданным путём выделяет ассет сценария в окне Project.
 4. **Проверить InfoBox под полем `scriptPath`:**
@@ -69,8 +68,8 @@ GalleryStoryPreset (SO)
                     │       ↓
                     ▼
 GalleryStoryModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — публичные (из Record + CopyFrom)
-    ├── internal ScriptPath                     — копия строки из пресета
+    ├── GuidPreset, Icon, Name, Description     — из Record, заполняет GetData() → ObjectExtCopy.CopyFrom
+    ├── ScriptPath { get; internal set; }       — копия строки из одноимённого свойства пресета (тем же CopyFrom)
     ├── [NonSerialized] _active                 — наш скрипт реально стартовал (гонка-гард)
     ├── Show()      → Show(CancellationToken.None)
     ├── Show(ct)    → _active=false; +sub OnNaniStart/OnNaniStop → PlayScript(ScriptPath, token: ct).Forget()
@@ -97,10 +96,9 @@ Naninovel (сам держит UI-канал: принтеры, актёры, з
 ```csharp
 public class GalleryStoryModel : Record, IGalleryEntry
 {
-    public Sprite Icon { get; protected set; }
-    internal string ScriptPath { get; set; }
+    // GuidPreset, Name, Description, Icon — унаследованы от Record
+    public string ScriptPath { get; internal set; }   // из GalleryStoryPreset.ScriptPath
 
-    public bool CopyFrom(SoData source);       // копирует Path из пресета
     public void Show();                        // NaniWrapper.PlayScript(ScriptPath).Forget()
     public void Show(CancellationToken ct);    // с токеном отмены
     public void Hide();                        // Stop только если PlayedScript.Path == ScriptPath
@@ -116,13 +114,13 @@ public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
     [InlineButton("FindScript", "Find", ShowIf = ...), InfoBox(...)]
     private string scriptPath;
 
-    public string ScriptPathTemplate => scriptPath;
+    public string ScriptPath => scriptPath;
 }
 ```
 
 ### Инварианты
 
-- **I1.** `ScriptPath` — internal; извне сборки недоступен.
+- **I1.** `ScriptPath` извне только читается: сеттер internal. Имя свойства у модели и пресета обязано совпадать — `RecordPreset<T>.GetData()` вызывает общий `ObjectExtCopy.CopyFrom` (свой `CopyFrom` модели он не видит: вызов на `T : Record` привязан к расширению), а тот копирует публичные свойства пресета в одноимённые свойства модели.
 - **I2.** В сериализованном SO хранится только строка `scriptPath`; ссылки на `Naninovel.Script` не сохраняются.
 - **I3.** `Show`/`Hide` — синхронные (требование `IGalleryEntry`). Асинхронный `PlayScript` уходит в `Forget()` — модель не блокирует вызывающего.
 - **I4.** `Show` подписывает модель на `NaniWrapper.OnNaniStart` и `OnNaniStop`; при завершении **нашего** скрипта — авто-`Hide()`. Lifecycle симметричен: `Show → (nani закончилась) → Hide()`, без ручного вмешательства.

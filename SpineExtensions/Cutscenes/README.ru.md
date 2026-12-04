@@ -30,8 +30,8 @@
 | Зависимость | Назначение |
 |---|---|
 | `spine-unity`, `spine-csharp` | скелет, `AnimationState`, события |
-| `Vortex.Unity.CutsceneSystem` | `CutsceneContentHandler.Next` — сигнал автоперехода |
-| `Vortex.Core.AudioSystem`, `Vortex.Unity.AudioSystem` | `AudioController.PlaySound`, тип записи `Sound` |
+| `Vortex.Unity.CutsceneSystem` | `CutsceneContentHandler`: `Next` — сигнал автоперехода, `AddSound` — учёт звуков событий |
+| `Vortex.Core.AudioSystem`, `Vortex.Unity.AudioSystem` | `AudioController.PlaySoundWithControl`, тип записи `Sound` |
 | `Vortex.Core.DatabaseSystem`, `Vortex.Unity.DatabaseSystem` | `[DbRecord]` — выбор записи звука |
 
 ---
@@ -61,13 +61,15 @@
 
 | Поле | Назначение |
 |---|---|
+| `content` | хэндлер контента катсцены — держит звуки событий |
 | `skeletonGraphic` / `skeletonAnimation` | скелет катсцены |
 | `sounds` | таблица: имя события → запись `Sound` |
 
 - Имя события выбирается из списка событий скелета.
 - Звуки событий лёгкие и повторяются между катсценами, поэтому берутся из общей базы и вместе с контентом не выгружаются.
 - Событие без строки в таблице или с пустым звуком пропускается.
-- Уже звучащий звук события на паузе доигрывает; новых на паузе не появляется.
+- **Каждый звук отдаётся на учёт хэндлеру контента** (`CutsceneContentHandler.AddSound`, см. «Звуки контента» в [CutsceneSystem](../../Unity/CutsceneSystem/README.ru.md)). Смена фазы звук не обрывает; закрытие показа — останавливает.
+- **Пауза.** Скелет на паузе заморожен (`SpinePauseHandler`) — новых событий нет. Уже звучащие звуки встают на паузу, если вёрстка подаёт хэндлеру контента `PauseSounds` / `UnpauseSounds` — в основах это объект `[PauseControl]` (см. «Пример»). Без него звук на паузе доигрывает.
 
 ---
 
@@ -79,7 +81,18 @@
 baseSpine42Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
 ├── [AudioControl]      AdvancedMusicHandler, SpineCutsceneEventSounds; выключен
 ├── [AutoNextControl]   SpineCutsceneAutoNext; выключен
-└── spine               SkeletonAnimation, SpinePauseHandler; выключен
+├── spine               SkeletonAnimation, SpinePauseHandler; выключен
+└── [PauseControl]      UIStateSwitcher, GameStateHandler
+```
+
+Основа 4.3 — UI-объект: корень — `RectTransform`, скелет — `SkeletonGraphic` вместе с `SkeletonAnimation` на одном объекте.
+
+```
+baseSpine43Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
+├── [AudioControl]      AdvancedMusicHandler, SpineCutsceneEventSounds; выключен
+├── [AutoNextControl]   SpineCutsceneAutoNext; выключен
+├── SkeletonGraphic     SkeletonGraphic, SkeletonAnimation, SpinePauseHandler
+└── [PauseControl]      UIStateSwitcher, GameStateHandler
 ```
 
 | Состояние | Элементы |
@@ -91,6 +104,7 @@ baseSpine42Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
 - **Порядок элементов состояния важен:** сначала включение `spine`, потом `SpineAnimationSwitch`. Скелет создаёт `AnimationState` при включении объекта.
 - **`[AutoNextControl]` выключается без задержки**, остальные объекты — с отложенным выключением. Поэтому автопереход взводится заново в каждой фазе, а скелет и звук между фазами не перезапускаются.
 - **Звук** — хэндлеры [`AudioAdvancedControl`](../../Sdk/AudioAdvancedControl/README.ru.md) из SDK. На `[AudioControl]` — музыка (`AdvancedMusicHandler`) и таблица звуков событий. Эмбиента в основе нет: эмбиент фазы — дочерний слой `[AudioControl]` с `AdvancedSoundHandler`, его включает состояние фазы элементом `GameObjectsSwitch` с отложенным выключением.
+- **Пауза.** Скелет замораживает `SpinePauseHandler` по `GameStates.Paused`; музыку и эмбиент — сами хэндлеры `AudioAdvancedControl`. Звуки событий ставит на паузу `[PauseControl]`: `GameStateHandler` ведёт его свитчер по `GameStates`, в состоянии `Paused` элемент `EventFire` зовёт `CutsceneContentHandler.PauseSounds()`, в `Play` — `UnpauseSounds()`. Остальные состояния пусты. Пауза ставится только из `GameStates.Play`: вне игровой сессии (`Off`) её нет.
 - **Граф катсцены** в основе не задан: у каждой катсцены свой. `StateGraphView` в режиме `Restart` без задержки переключения.
 
 Своя катсцена:
@@ -122,3 +136,5 @@ baseSpine42Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
 | Анимация трека сменилась до конца прохода | ждётся конец новой анимации |
 | Анимация не доигрывает (пустая, трек не задан) | сигнала нет; замок «дальше» заперт, пока объект не выключат — команды сценария ждут |
 | Событие встречается в таблице дважды | играет первая строка; если звук в ней пуст, не играет ничего |
+| У `SpineCutsceneEventSounds` не задан `content` (копия основы, а не вариант) | `NullReferenceException` на первом событии со звуком |
+| В варианте префаба нет `[PauseControl]` | звуки событий на паузе доигрывают; скелет и звуки `AudioAdvancedControl` встают на паузу как обычно |

@@ -34,7 +34,7 @@
 | `Vortex.Core.AssetHandleSystem` | Абстракция fullscreen-ассета |
 | `Vortex.Core.DatabaseSystem` | `Record`, попадание в галлерейный пул |
 | `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` |
+| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` — через них `RecordPreset<T>.GetData()` переносит поля пресета в модель |
 | `Vortex.Core.LoggerSystem` | Warning при отсутствии viewer'а, LogError при повторной регистрации |
 | UniTask | Async-контракт `LoadFullscreenAsync` |
 
@@ -42,7 +42,7 @@
 
 ## Создание карточки (для дизайнера)
 
-1. **Создать пресет:** Project → Create → Vortex → Presets → Gallery → Sprite. Получится `GallerySpritePreset`.
+1. **Создать пресет:** Project → Create → Database → Gallery → Sprite. Получится `GallerySpritePreset`.
 2. **Заполнить базовые поля:** Name, Description, Icon (превью для галлерейной плитки).
 3. **Выбрать реализацию `AssetHandle<Sprite>`:** в инспекторе кликнуть по полю `fullscreen`, Odin picker предложит:
    - **`DirectAssetHandle<Sprite>`** — прямая ссылка. Fullscreen всегда в памяти. Подходит для лёгких/всегда-нужных.
@@ -65,8 +65,8 @@ GallerySpritePreset (SO)
                     │       ↓
                     ▼
 GallerySpriteModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — публичные (из Record + CopyFrom)
-    ├── internal Fullscreen                     — deep-clone от FullscreenTemplate пресета
+    ├── GuidPreset, Icon, Name, Description     — из Record, заполняет GetData() → ObjectExtCopy.CopyFrom
+    ├── Fullscreen { get; internal set; }       — deep-clone одноимённого handle пресета (тем же CopyFrom)
     ├── Show()  → GallerySpritesBus.RequestShow(this, ct)
     └── Hide()  → GallerySpritesBus.RequestHide(this)
                     │
@@ -96,10 +96,9 @@ Viewer (MonoBehaviour в UI-слое приложения — не в пакет
 ```csharp
 public class GallerySpriteModel : Record, IGalleryEntry
 {
-    public Sprite Icon { get; protected set; }
-    internal AssetHandle<Sprite> Fullscreen { get; set; }
+    // GuidPreset, Name, Description, Icon — унаследованы от Record
+    public AssetHandle<Sprite> Fullscreen { get; internal set; }   // deep-clone GallerySpritePreset.Fullscreen
 
-    public bool CopyFrom(SoData source);       // override, deep-clone для Fullscreen
     public void Show();
     public void Show(CancellationToken ct);
     public void Hide();
@@ -112,7 +111,7 @@ public class GallerySpriteModel : Record, IGalleryEntry
 public class GallerySpritePreset : RecordPreset<GallerySpriteModel>
 {
     [SerializeReference] private AssetHandle<Sprite> fullscreen;
-    public AssetHandle<Sprite> FullscreenTemplate => fullscreen;
+    public AssetHandle<Sprite> Fullscreen => fullscreen;
 }
 ```
 
@@ -145,8 +144,8 @@ public static class GallerySpriteController
 
 ### Инварианты
 
-- **I1.** `Fullscreen` — internal; извне сборки недоступен ни для чтения, ни для мутации.
-- **I2.** Handle модели — независимый deep-clone handle пресета: состояние загрузки (`_cached`) не разделяется.
+- **I1.** `Fullscreen` извне только читается: сеттер internal, подменить handle вне сборки нельзя. Загрузка и освобождение — только через `GallerySpriteController` (`LoadFullscreenAsync` / `ReleaseFullscreen`), чтобы держатель загрузки был один. Имя свойства у модели и пресета обязано совпадать: `RecordPreset<T>.GetData()` вызывает общий `ObjectExtCopy.CopyFrom` (свой `CopyFrom` модели он не видит — вызов на `T : Record` привязан к расширению), а тот копирует публичные свойства пресета в одноимённые свойства модели.
+- **I2.** Handle модели — независимый deep-clone handle пресета (`CopyFrom` копирует значения через `DeepCopy`): состояние загрузки (`_cached`) не разделяется.
 - **I3.** Только один viewer активен в момент времени (registry).
 - **I4.** `Show`/`Hide` — синхронные (требование `IGalleryEntry`), внутри — только зов bus.
 
@@ -249,5 +248,5 @@ public class FullscreenSpriteViewer : MonoBehaviour
 | Viewer уничтожен без `Unregister` | Handler-делегаты держат ссылку на destroyed MonoBehaviour → NRE при следующем `RequestShow`. **Обязательно `Unregister` в OnDestroy** |
 | Переход на новый entry во время загрузки предыдущего | Viewer проверяет `_current` после await; если поменялся — предыдущий Show отменяется |
 | `AddressableAssetHandle` в проекте без Addressables | При десериализации пресета поле = null; `LoadFullscreenAsync` бросит NRE. Заранее решать в проекте (см. AssetHandle README) |
-| `Fullscreen` handle-инстанс в модели vs пресете | Разные объекты (deep-clone в CopyFrom). Release в модели не влияет на пресетный handle |
-| `LoadFullscreenAsync` вызван вне сборки пакета | Compile error — extension метод виден, но требует internal `Fullscreen`, к которому доступа нет извне. Всегда через модель как handle-holder |
+| `Fullscreen` handle-инстанс в модели vs пресете | Разные объекты (deep-clone при `GetData()`). Release в модели не влияет на пресетный handle |
+| `model.Fullscreen.LoadAsync()` / `Release()` напрямую снаружи пакета | Компилируется (свойство читается), но обходит контроллер — второй держатель загрузки. Только через `LoadFullscreenAsync` / `ReleaseFullscreen` |

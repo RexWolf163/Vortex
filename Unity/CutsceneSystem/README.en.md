@@ -24,7 +24,7 @@ Out of scope:
 - **The graph itself.** Its structure, validation and editor belong to [`StateGraphSystem`](../StateGraphSystem/README.en.md).
 - **Who starts a cutscene.** A script, UI or game logic calls `CutsceneBus` itself; Naninovel commands live in `NaniExtensions/CutsceneSystem`.
 - **Saving.** The show state is not saved.
-- **Pause.** Freezing visuals and sound is the content handlers' job.
+- **Pause.** Freezing visuals and sound is the content handlers' job. The package does not track game pause: sounds registered with `CutsceneContentHandler` are paused by its methods, the signal comes from the content layout (see "Content sounds").
 
 ---
 
@@ -40,6 +40,7 @@ Out of scope:
 | `Vortex.Unity.AppSystem` | `TimeController` — deferred refusal of an open that arrived while the slot was empty |
 | `Vortex.Core.UIProviderSystem`, `Vortex.Unity.UIProviderSystem` | `UnityUserInterfaceCondition`, `ConditionAnswer` — the `NoneCutscene` interface condition |
 | `Vortex.Unity.EditorTools` | `[ClassLabel]` — index entry label in the inspector |
+| `Vortex.Core.AudioSystem` | `AudioSampleWrapper` — content sounds registered with `CutsceneContentHandler` |
 | `UniTask` | async content loading |
 
 ---
@@ -64,6 +65,7 @@ The graph is edited in the visualizer. Cutscene prefabs and graphs can be create
 - `UIStateSwitcher`: a state per graph node, with the same name, including the empty `End` state.
 - A node's visuals and sound are the items and objects of its state.
 - A node with an auto transition has a signal source: a `CutsceneContentHandler.Next()` call from the state (`EventFire`) or a dedicated handler (for Spine — `SpineCutsceneAutoNext`). A dedicated handler locks the "next" lock for the node's duration (see "The "next" lock").
+- Sounds that do not stop when their object is disabled (database sounds played on events) are registered with `CutsceneContentHandler`: it stops them when the show closes and pauses them on a command from the layout (see "Content sounds").
 
 Ready-made content prefab bases live one layer up, because their sound uses SDK handlers:
 
@@ -94,6 +96,15 @@ CutsceneBus.OnShowFinished += key => { };   // show finished or did not happen
 
 A request is executed not at call time but on the nearest orchestrator `LateUpdate`. Events come after that.
 
+### 5. UI layout handlers
+
+| Handler | Field | What it does |
+|---|---|---|
+| `Cutscene2StateSwitcherHandler` | `switcher` — a `UIStateSwitcher` with `SwitcherState` states | `On` while a cutscene is opening or running (`CutsceneBus.IsActive`), `Off` without one. Re-checked on enable, on `OnShowOpening` and `OnShowFinished` — like the `NoneCutscene` condition |
+| `CutsceneSkipHandler` | — | public `Skip()` → `CutsceneBus.Skip()`: a call point for a button, `EventFire`, `UnityEvent`. No cutscene — nothing |
+
+A skip button is best kept under the `NoneCutscene` condition with `invert`: it is visible only during a cutscene.
+
 ---
 
 ## Architecture
@@ -109,7 +120,10 @@ Models/
 Handlers/
   CutsceneOrchestrator             — request intake and the whole show: loading, graph signals, closing
   CutsceneContentHandler           — auto-transition source: "next" signal with the shown node Id;
-                                     gateway of the "next" lock for dedicated handlers
+                                     gateway of the "next" lock for dedicated handlers;
+                                     content sound registry: pause and stop on show close
+  Cutscene2StateSwitcherHandler    — SwitcherState switcher driven by "cutscene open" (IsActive)
+  CutsceneSkipHandler              — public Skip() for UI and switcher states
 
 UIConditions/
   NoneCutscene                     — interface condition: open without a cutscene (with Invert — only during it)
@@ -228,6 +242,16 @@ An external command arriving while a node with an auto transition is still playi
 - **Time.** The lock lasts as long as the node plays — on the time the content runs on. A Spine skeleton runs on game time, so under speed-up (`Time.timeScale`, Naninovel fast-forward) the node and the lock end sooner.
 - **Show end.** Content is disabled on close — holders release the lock on disable. The reset at game start clears the lock together with the bus statics.
 
+### Content sounds
+
+`AudioAdvancedControl` handlers stop their own audio when their object is disabled. A sound started on an event (a database sound record, `AudioController.PlaySoundWithControl`) belongs to no object and, unregistered, would play on after the show closes. Such a sound is handed to `CutsceneContentHandler`.
+
+- **Registration.** `AddSound(sound)` registers a sound; `null` or an already finished one — nothing. Finished sounds are cleared from the registry when a new one is added. Disabled content does not take a sound — it stops it at once: otherwise the sound would outlive its show.
+- **Stop.** On the handler's `OnDisable` — that is, when the show closes and the content unloads — registered sounds still playing are stopped. A node change does not cut them.
+- **Pause.** `PauseSounds()` pauses the registered sounds, `UnpauseSounds()` resumes them from where they stopped. A sound registered during the pause is paused at once. Disabling the content resets the pause. Disabled content ignores the calls.
+- **Who pauses.** The package does not track game pause: `GameController` is one layer up. The signal comes from the content layout — in the Spine bases this is the `[PauseControl]` object (`GameStateHandler` + a switcher with `EventFire` in the `Paused` and `Play` states, see [SpineExtensions/Cutscenes](../../SpineExtensions/Cutscenes/README.en.md)).
+- **Who registers sounds.** `SpineCutsceneEventSounds` — every skeleton event sound.
+
 ### Show events
 
 | Event | When |
@@ -294,6 +318,7 @@ The slot is free from the moment of disabling: another orchestrator may take it 
 - **One "next" request — one signal to the graph.** The first accepted request in a node is executed, repeats until then have no effect.
 - **One close.** All paths — graph end, skip, failure, orchestrator disable — go through one place: content unloads, show data resets, the event is raised.
 - **Content unloads** when the show closes and when the orchestrator is disabled. It is disabled at once, without waiting for destruction at frame end: graph conditions go out with `StateGraphView`, and deferred content signals do not reach the next show.
+- **Registered sounds do not outlive the show.** The content handler stops them on disable — on any close.
 - **The node name is written in one place.** `CutsceneControl` is locked by the bus owner key; the slot holder reports the node.
 - **Signals are bound to the show and the node.** A progress request for one show and an auto transition from an already passed node have no effect on the running show.
 - **A stale load affects nothing.** The result of a cancelled load — success or failure — is discarded.
@@ -372,6 +397,13 @@ The slot is free from the moment of disabling: another orchestrator may take it 
 | Second orchestrator | `Debug.LogError`, not registered |
 | A new node earlier than `switchDelay` | when the delay ends, the latest node is shown at once |
 | Cutscene finished while content waits for the delay | content unloads, the deferred switch does not happen |
+| A registered sound is playing when the show closes | stopped on the content handler's disable |
+| `AddSound` on disabled content | the sound is stopped at once, not registered |
+| `AddSound` while sounds are paused | the sound is paused at once |
+| `PauseSounds` / `UnpauseSounds` on disabled content | nothing |
+| A sound started bypassing `AddSound` (`AudioController.PlaySound`) | the handler does not know it: it is not paused and not stopped on close |
+| `Cutscene2StateSwitcherHandler` without a switcher | `Debug.LogError` on enable, no subscription |
+| `CutsceneSkipHandler.Skip()` with no open cutscene | nothing |
 
 ---
 
@@ -418,6 +450,16 @@ namespace Vortex.Unity.CutsceneSystem.Handlers
         public void Next();                                   // auto transition: the shown node Id — to the bus
         public void Lock(Object holder);                      // lock "next" for the node's duration
         public void Unlock(Object holder);                    // release the lock
+        public void AddSound(AudioSampleWrapper sound);       // register a content sound
+        public void PauseSounds();                            // pause registered sounds
+        public void UnpauseSounds();                          // resume registered sounds
+    }
+
+    public class Cutscene2StateSwitcherHandler : MonoBehaviour { }  // SwitcherState switcher by IsActive
+
+    public class CutsceneSkipHandler : MonoBehaviour
+    {
+        public void Skip();                                   // CutsceneBus.Skip()
     }
 }
 

@@ -30,8 +30,8 @@ The subpackage has its own assembly rather than the shared `ru.vortex.spine`: it
 | Dependency | Purpose |
 |---|---|
 | `spine-unity`, `spine-csharp` | the skeleton, `AnimationState`, events |
-| `Vortex.Unity.CutsceneSystem` | `CutsceneContentHandler.Next` — the auto-transition signal |
-| `Vortex.Core.AudioSystem`, `Vortex.Unity.AudioSystem` | `AudioController.PlaySound`, the `Sound` record type |
+| `Vortex.Unity.CutsceneSystem` | `CutsceneContentHandler`: `Next` — the auto-transition signal, `AddSound` — event sound registration |
+| `Vortex.Core.AudioSystem`, `Vortex.Unity.AudioSystem` | `AudioController.PlaySoundWithControl`, the `Sound` record type |
 | `Vortex.Core.DatabaseSystem`, `Vortex.Unity.DatabaseSystem` | `[DbRecord]` — picking a sound record |
 
 ---
@@ -61,13 +61,15 @@ Plays a sound database record on a skeleton event.
 
 | Field | Purpose |
 |---|---|
+| `content` | the cutscene content handler — holds the event sounds |
 | `skeletonGraphic` / `skeletonAnimation` | the cutscene skeleton |
 | `sounds` | the table: event name → `Sound` record |
 
 - The event name is picked from the skeleton's event list.
 - Event sounds are light and repeat across cutscenes, so they come from the shared database and are not unloaded with the content.
 - An event with no table row or with an empty sound is skipped.
-- An event sound already playing finishes during pause; no new ones appear while paused.
+- **Every sound is registered with the content handler** (`CutsceneContentHandler.AddSound`, see "Content sounds" in [CutsceneSystem](../../Unity/CutsceneSystem/README.en.md)). A phase change does not cut the sound; the show closing stops it.
+- **Pause.** On pause the skeleton is frozen (`SpinePauseHandler`) — no new events. Sounds already playing are paused if the layout sends `PauseSounds` / `UnpauseSounds` to the content handler — in the bases this is the `[PauseControl]` object (see "Example"). Without it a sound plays to the end during pause.
 
 ---
 
@@ -79,7 +81,18 @@ Plays a sound database record on a skeleton event.
 baseSpine42Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
 ├── [AudioControl]      AdvancedMusicHandler, SpineCutsceneEventSounds; disabled
 ├── [AutoNextControl]   SpineCutsceneAutoNext; disabled
-└── spine               SkeletonAnimation, SpinePauseHandler; disabled
+├── spine               SkeletonAnimation, SpinePauseHandler; disabled
+└── [PauseControl]      UIStateSwitcher, GameStateHandler
+```
+
+The 4.3 base is a UI object: the root is a `RectTransform`, the skeleton is a `SkeletonGraphic` together with a `SkeletonAnimation` on the same object.
+
+```
+baseSpine43Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
+├── [AudioControl]      AdvancedMusicHandler, SpineCutsceneEventSounds; disabled
+├── [AutoNextControl]   SpineCutsceneAutoNext; disabled
+├── SkeletonGraphic     SkeletonGraphic, SkeletonAnimation, SpinePauseHandler
+└── [PauseControl]      UIStateSwitcher, GameStateHandler
 ```
 
 | State | Items |
@@ -91,6 +104,7 @@ baseSpine42Cutscene     StateGraphView, CutsceneContentHandler, UIStateSwitcher
 - **The order of state items matters:** enabling `spine` first, then `SpineAnimationSwitch`. The skeleton creates its `AnimationState` when the object is enabled.
 - **`[AutoNextControl]` is switched off without delay**, the other objects use delayed switch-off. So the auto-transition is re-armed in every phase, while the skeleton and audio do not restart between phases.
 - **Audio** uses [`AudioAdvancedControl`](../../Sdk/AudioAdvancedControl/README.en.md) handlers from the SDK. `[AudioControl]` holds the music (`AdvancedMusicHandler`) and the event sound table. The base has no ambient: a phase's ambient is a child layer of `[AudioControl]` with an `AdvancedSoundHandler`, enabled by the phase state through a `GameObjectsSwitch` with delayed switch-off.
+- **Pause.** The skeleton is frozen by `SpinePauseHandler` on `GameStates.Paused`; music and ambient — by the `AudioAdvancedControl` handlers themselves. Event sounds are paused by `[PauseControl]`: `GameStateHandler` drives its switcher by `GameStates`, in the `Paused` state an `EventFire` item calls `CutsceneContentHandler.PauseSounds()`, in `Play` — `UnpauseSounds()`. The other states are empty. Pause is set only from `GameStates.Play`: outside a game session (`Off`) there is none.
 - **The cutscene graph** is not set in the base: every cutscene has its own. `StateGraphView` is in `Restart` mode without a switch delay.
 
 Your own cutscene:
@@ -122,3 +136,5 @@ The base for a sprite cutscene lives in [`Sdk/CutsceneSystem`](../../Sdk/Cutscen
 | The track animation changed before the pass ended | the end of the new animation is awaited |
 | The animation never finishes (empty, track not set) | no signal; the "next" lock stays locked until the object is disabled — script commands wait |
 | An event appears in the table twice | the first row plays; if its sound is empty, nothing plays |
+| `SpineCutsceneEventSounds` has no `content` set (a copy of the base, not a variant) | `NullReferenceException` on the first event with a sound |
+| A prefab variant has no `[PauseControl]` | event sounds play to the end during pause; the skeleton and `AudioAdvancedControl` sounds pause as usual |

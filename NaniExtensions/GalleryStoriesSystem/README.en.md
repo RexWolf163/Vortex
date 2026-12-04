@@ -33,8 +33,7 @@ Out of scope:
 |---|---|
 | `Vortex.Sdk.GallerySystem` | `IGalleryEntry` contract |
 | `Vortex.Core.DatabaseSystem` | `Record`, entry into the gallery pool |
-| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom` |
+| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` (its `GetData()` copies preset fields into the model via `ObjectExtCopy.CopyFrom`) |
 | `Vortex.NaniExtensions.Core` | `NaniWrapper.PlayScript`, `NaniWrapper.ScriptPlayer.Stop` |
 | Naninovel | `Script` (auto-referenced) |
 | Odin Inspector | `[InlineButton]`, `[InfoBox]` (auto-referenced) |
@@ -44,7 +43,7 @@ Out of scope:
 
 ## Creating a card (for the designer)
 
-1. **Create the preset:** Project → Create → Vortex → Presets → Gallery → Story. You get a `GalleryStoryPreset`.
+1. **Create the preset:** Project → Create → Database → Gallery → Story. You get a `GalleryStoryPreset`.
 2. **Fill the base fields:** Name, Description, Icon (preview for the gallery tile).
 3. **Pick the nani script** in the `Script Path` dropdown — the list of scripts from the Naninovel registry. The field stores the script path (`Script.Path`). With a path set, the "Find" button next to it selects the script asset in the Project window.
 4. **Check the InfoBox under `scriptPath`:**
@@ -69,8 +68,8 @@ GalleryStoryPreset (SO)
                     │       ↓
                     ▼
 GalleryStoryModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — public (from Record + CopyFrom)
-    ├── internal ScriptPath                     — copy of the string from the preset
+    ├── GuidPreset, Icon, Name, Description     — from Record, filled by GetData() → ObjectExtCopy.CopyFrom
+    ├── ScriptPath { get; internal set; }       — copy of the preset's same-named property (same CopyFrom)
     ├── [NonSerialized] _active                 — our script has actually started (race guard)
     ├── Show()      → Show(CancellationToken.None)
     ├── Show(ct)    → _active=false; +sub OnNaniStart/OnNaniStop → PlayScript(ScriptPath, token: ct).Forget()
@@ -97,10 +96,9 @@ Two layers shorter than `GallerySpritesSystem`: no bus, no viewer, no controller
 ```csharp
 public class GalleryStoryModel : Record, IGalleryEntry
 {
-    public Sprite Icon { get; protected set; }
-    internal string ScriptPath { get; set; }
+    // GuidPreset, Name, Description, Icon — inherited from Record
+    public string ScriptPath { get; internal set; }   // from GalleryStoryPreset.ScriptPath
 
-    public bool CopyFrom(SoData source);       // copies Path from the preset
     public void Show();                        // NaniWrapper.PlayScript(ScriptPath).Forget()
     public void Show(CancellationToken ct);    // with cancellation token
     public void Hide();                        // Stop only if PlayedScript.Path == ScriptPath
@@ -116,13 +114,13 @@ public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
     [InlineButton("FindScript", "Find", ShowIf = ...), InfoBox(...)]
     private string scriptPath;
 
-    public string ScriptPathTemplate => scriptPath;
+    public string ScriptPath => scriptPath;
 }
 ```
 
 ### Invariants
 
-- **I1.** `ScriptPath` is internal; unreachable from outside the assembly.
+- **I1.** `ScriptPath` is read-only from outside: the setter is internal. The property name must match on the model and the preset — `RecordPreset<T>.GetData()` calls the shared `ObjectExtCopy.CopyFrom` (it never sees a model's own `CopyFrom`: a call on `T : Record` binds to the extension), which copies the preset's public properties into same-named model properties.
 - **I2.** The serialized SO stores only the `scriptPath` string; references to `Naninovel.Script` are not saved.
 - **I3.** `Show`/`Hide` are synchronous (as `IGalleryEntry` requires). The async `PlayScript` goes into `Forget()` — the model doesn't block its caller.
 - **I4.** `Show` subscribes the model to `NaniWrapper.OnNaniStart` and `OnNaniStop`; when **our** script finishes — auto-`Hide()`. Lifecycle is symmetric: `Show → (nani finished) → Hide()`, no external call required.

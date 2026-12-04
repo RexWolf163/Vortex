@@ -21,7 +21,7 @@
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Драйвер локализации с каналами |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | Условие квеста `NaniPlayerState` — реакция на старт/стоп Nani-плеера; логики квеста по переменным Naninovel: `NaniVariableValueComparation` (сравнение), `NaniVariableValueWait` (ожидание сравнения), `NaniExpressionComparation` (выражение Naninovel с кнопкой проверки формулы); логики квеста по сценариям: `RunNaniScript` (запуск сценария через `NaniWrapper.PlayScript`, реализует `INaniScriptLaunch`), `WaitStopNaniScript` (ожидание остановки сценария) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` | 3 | `NaniDataSaveController` — сохранение/восстановление Nani-переменных через `GameController` |
-| [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Точечные хэндлеры сцены (активный говорящий, баббл, эмоции, ZPosition, тестовые тулзы галереи, отключение ввода Naninovel) |
+| [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Точечные хэндлеры сцены (активный говорящий, баббл, эмоции, ZPosition, тестовые тулзы галереи, отключение ввода Naninovel, управление плеером сценариев) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Панель переменных Naninovel: значения в Play Mode, карта связей со сценариями `.nani` и квестами Vortex, «потеряшки». Контракт `INaniVariableReference` для объектов квеста |
 | [NaniScriptLinks](NaniScriptLinks/) | `ru.vortex.nani.script.links` (+ `.editor`) | 3 | Валидатор связей сценариев `.nani`: сироты (никто не запускает и не переходит), неиспользуемые метки, битые ссылки `@goto`/`@gosub`/`@choice`, исключения. Контракт `INaniScriptLaunch` для логик квеста, запускающих сценарий |
 
@@ -192,4 +192,24 @@ public static event Action<string> OnVoiceStop;    // authorId говоряще�
 | `AutoPlaySwitcher` | Тоггл «авто-режима» Naninovel. Привязывается к `UIComponent` (Switcher On/Off). На клике переключает `IScriptPlayer.SetAutoPlayEnabled(!cached)`, по событию `OnAutoPlay` синхронизирует визуал с реальным состоянием плеера. |
 | `SkipDialogueSwitcher` | Тоггл «скип-режима» диалогов. Кроме собственного состояния учитывает `PlayerSkipMode`: при `Everything` скип всегда доступен, иначе — только если текущая позиция уже была воспроизведена (`Player.HasPlayed(path, index+1)`). Дополнительный `UIStateSwitcher` (`enableSwitcher`) показывает «доступно/недоступно» — для затемнения кнопки на ещё непрочитанных репликах. По `OnStop` (смене скрипта) скип принудительно сбрасывается. |
 | `NaniInputMuteHandler` | Отключает ввод Naninovel, пока объект включён (`NaniWrapper.MuteInput` / `UnmuteInput`). Вешается на слой, который показывается на время ввода текста, рядом с заглушками карт шины ввода. |
+| `NaniScriptPlayerHandler` | Управление плеером сценариев через `NaniWrapper` — публичные методы для UI и `EventFire`, в Play Mode — кнопки инспектора (Odin). См. ниже. |
+
+### NaniScriptPlayerHandler
+
+Сценарий для `Play` задаётся строкой пути реестра (`scriptPath`, выпадашка `ResourcePopup`), а не ссылкой на ассет `Script`: Naninovel выгружает ассет по ходу проигрывания, и ссылка стала бы fake-null.
+
+| Метод | Что делает |
+|---|---|
+| `Play()` | запускает `scriptPath` с начала через `NaniWrapper.PlayScript` (шлюз запусков); идущий сценарий сменяется |
+| `Stop()` | полный останов — `ScriptPlayer.ResetService()`: прерывает проигрывание, отменяет выполняемые команды, сбрасывает ожидание ввода, авточтение, промотку и текущий сценарий |
+| `Resume()` | возобновляет с текущей команды сценарий, остановленный им самим (`@stop`) |
+| `SetSkip(bool)` | включает / выключает промотку |
+| `SetAutoPlay(bool)` | включает / выключает авточтение |
+| `SetWaitingForInput(bool)` | включает / выключает ожидание ввода перед следующей командой |
+
+- **Почему `Stop` — `ResetService`, а не `ScriptPlayer.Stop()`.** Голый `Stop()` только обрывает цикл проигрывания. Остановка на реплике оставляет `WaitingForInput`, и следующий запущенный сценарий стоит на первой команде до клика игрока: плеер `Playing`, `NaniIsPlaying()` истинно, запуски через `RunNaniScript` ждут бесконечно.
+- **После `Stop` возобновлять нечего:** сценарий сброшен, `Resume` пишет ошибку в лог.
+- **Видимый выбор и принтеры `Stop` не скрывает.** Остановка на выборе оставляет его на экране, и `NaniIsPlaying()` остаётся истинным. Полная зачистка сцены — `NaniWrapper.ResetNani()` (гасит заодно весь звук Naninovel и скрывает актёров) — в хэндлер не входит.
+- До инициализации движка любой метод ничего не делает и пишет ошибку в лог; `Play` с пустым путём — тоже.
+- Кнопки инспектора активны только в Play Mode.
 
