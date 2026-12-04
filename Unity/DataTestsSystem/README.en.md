@@ -31,7 +31,7 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Addressable Groups | `Addressable Groups` | this, `Checks/Addressables` | Empty and missing groups |
 | Missing Scripts | `Missing Scripts` | this, `Checks/Assets` | Component or ScriptableObject without a script; script file without a class |
 | Broken References | `Broken References` | this, `Checks/Assets` | Reference to an object missing in its file (Missing); overrides without a target |
-| Database GUIDs | `Database GUIDs` | this, `Checks/Database` | Empty and duplicate database preset GUIDs; with the Addressables database driver — presets it will not load (not Addressable, no database label) |
+| Database GUIDs | `Database GUIDs` | this, `Checks/Database` | Empty and duplicate database preset GUIDs; with the Addressables database driver — database preset rule violations (not Addressable, via folder, no database label, several database labels, not in the database group) |
 | Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
 | Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; environment errors of every connection settings asset; http allowed by the platform or http hosts while it is forbidden; `QueryTarget` fields with an unknown or empty host |
 | Self Checks | `Self Checks` | this, `Checks/SelfCheck` | Issues reported by `ISelfCheck` self-checks of components in prefabs and open scenes and of ScriptableObjects |
@@ -54,7 +54,7 @@ Out of scope:
 | Unity editor | `AssetDatabase`, `TypeCache`, `EditorWindow`, `SettingsProvider`, `ScriptableSingleton` |
 | Odin Inspector (`Sirenix`) | Settings page drawing |
 | `Unity.Addressables` + `Unity.Addressables.Editor` | Addressables checks assembly only |
-| `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset`; with `ENABLE_ADDRESSABLES` — `DatabasePresetAddressables` (whether the Addressables driver will load a preset) |
+| `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset`; with `ENABLE_ADDRESSABLES` — `DatabasePresetAddressables` (the database preset rule and bringing presets to it) |
 | `Vortex.Unity.AudioSystem` | Sound Samples only: `SoundSamplePreset` type |
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` and `NetworkSettingsAsset` types |
 
@@ -353,23 +353,26 @@ An error in one file is logged to the console and does not stop the others.
 
 All asset implementations of `IRecordPreset` (except excluded folders), not only those loaded by the driver: a preset the driver will not load is a finding too.
 
-With the Addressables database driver active (and `ENABLE_ADDRESSABLES`), loading is checked as well: the driver loads presets with `Addressables.LoadAssetsAsync` by the `DatabaseSettings.databaseLabels` labels, so a preset must be Addressable (an explicit entry or via a folder) and carry at least one of these labels. The answer comes from the database package — `DatabasePresetAddressables`; the check holds no knowledge of the driver. With the Resources driver only GUIDs are checked.
+With the Addressables database driver active (and `ENABLE_ADDRESSABLES`), the database preset rule is checked as well: own Addressables entry (not via a folder — folders are not added to Addressables), exactly one label from `DatabaseSettings.databaseLabels`, the `DatabaseSettings.databaseGroup` group (if set). The rule and the answer come from the database package — `DatabasePresetAddressables.GetState`; the check holds no knowledge of the driver. With the Resources driver only GUIDs are checked.
 
 | Category | Severity | Condition |
 |---|---|---|
-| OK | ok | The preset has no findings: the GUID is unique and, with the Addressables driver, it is loaded |
+| OK | ok | The preset has no findings: the GUID is unique and, with the Addressables driver, the rule holds |
 | Duplicate GUID | error | Another preset has the same GUID — usually an asset copy (the GUID comes from a field initializer). On database load the record registry keeps the first preset, the preset index — the last one |
 | Empty GUID | error | The GUID is not set |
-| Not Addressable | error | Addressables driver: the preset is not Addressable — the driver will not load it. Target — the expected database labels. Fix — the "Fix" button or the "Mark as DatabasePreset" menu item |
-| No database label | error | Addressables driver: the preset is Addressable but carries none of the `DatabaseSettings.databaseLabels` labels. Target — the expected database labels. Fix — the "Fix" button or the "Mark as DatabasePreset" menu item; a preset included via an Addressable folder — label the folder entry manually |
+| Not Addressable | error | Addressables driver: the preset is not Addressable — the driver will not load it |
+| Via folder | error | Addressables driver: the preset is Addressable only via a folder entry. Not fixed by the button — remove the folder from Addressables manually (it may hold more than the database), then mark the preset |
+| No database label | error | Addressables driver: the preset has its own entry, but no database label on it — the driver will not load it |
+| Several database labels | error | Addressables driver: the entry carries more than one database label — the driver loads the preset once per label |
+| Not in the database group | error | Addressables driver: the database group is set, but the preset entry is in another group |
 
-GUID and loading findings of one preset are separate rows (field `guid` and `Addressables`). Category titles in the report are in Russian: «Не Addressable», «Нет метки базы».
+The target of rule findings is the expected database labels. Fix — the "Fix" button or the "Mark as DatabasePreset" menu item. GUID and rule findings of one preset are separate rows (field `guid` and `Addressables`); a rule violation is one row per preset, the first one in table order (bringing to the rule fixes all at once). Category titles in the report are in Russian: «Не Addressable», «Через папку», «Нет метки базы», «Несколько меток базы», «Не в группе базы».
 
-"Fix" on "Not Addressable" and "No database label" does the same as the "Mark as DatabasePreset" menu item, with the same code (`DatabasePresetAddressables.MarkAsDatabasePresets`): every preset among the findings gets the **first** database label from `DatabaseSettings`; a non-Addressable one first becomes Addressable in the default group, one with its own entry stays in its group. Skipped, with the reason in the console summary:
+"Fix" on all rule violations except "Via folder" does the same as the "Mark as DatabasePreset" menu item, with the same code (`DatabasePresetAddressables.MarkAsDatabasePresets`): the preset is brought to the rule as a whole — no entry — one is created in the database group (not set — in the default group); exactly one database label stays on the entry (the first one in `databaseLabels` order among those present, none present — the first database label); the entry is moved to the database group if one is set. Skipped, with the reason in the console summary:
 - a preset with a confirmed deviation of this category (the whole file — marking is per asset);
-- a preset included in Addressables via a folder ("No database label"): labels come from the folder entry, and an entry of its own would duplicate the asset in the build — label the folder manually.
+- a preset included in Addressables via a folder: remove the folder from Addressables, otherwise an entry of its own would duplicate the asset in the build.
 
-No database labels or no Addressable Asset Settings — nothing is marked, the reason is in the summary.
+No database labels, no Addressable Asset Settings, or the database group is set but not found or read-only — nothing is marked, the reason is in the summary.
 
 ### Sound Samples (`SoundSamplesCheck`)
 
@@ -485,10 +488,11 @@ Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the t
 | The finding occurs again | The "stale" mark is removed |
 | No `ENABLE_ADDRESSABLES` | Addressables checks are not compiled; the framework and other checks work |
 | No Addressable Asset Settings | The Addressables check fails with a hint where to create them |
-| Database GUIDs: Resources database driver or no `ENABLE_ADDRESSABLES` | Only GUIDs are checked; the loading categories stay empty in the legend |
-| Database GUIDs: Addressables driver, no labels set in `DatabaseSettings` | No preset is loaded: "Not Addressable" or "No database label", target — «метки базы не заданы в DatabaseSettings» (labels not set) |
-| Database GUIDs, "Fix" without database labels or Addressable Asset Settings | Nothing is marked, the reason is in the console summary |
-| Database GUIDs, "Fix" on "No database label": the preset is in Addressables via a folder | Skipped, the reason is in the summary; label the folder entry |
+| Database GUIDs: Resources database driver or no `ENABLE_ADDRESSABLES` | Only GUIDs are checked; the rule categories stay empty in the legend |
+| Database GUIDs: Addressables driver, no labels set in `DatabaseSettings` | No preset passes: "Not Addressable", "Via folder" or "No database label", target — «метки базы не заданы в DatabaseSettings» (labels not set) |
+| Database GUIDs: no database group set in `DatabaseSettings` | The group is not checked — "Not in the database group" never occurs |
+| Database GUIDs, "Fix" without database labels, without Addressable Asset Settings, or with the database group not found | Nothing is marked, the reason is in the console summary |
+| Database GUIDs: the preset is in Addressables via a folder | "Via folder", not fixed by the button; remove the folder from Addressables, then mark |
 | Cancel in the fix progress bar | What was fixed stays, the check is rerun |
 | "Fix": the file has a confirmed deviation of the category | The file is skipped entirely, the reason is in the console summary |
 | "Fix": the file is open with unsaved changes | The file is skipped, the reason is in the summary |

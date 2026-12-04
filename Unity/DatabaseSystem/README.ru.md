@@ -53,7 +53,10 @@ public class ProductPreset : RecordPreset<ProductRecord>
 
 1. В ассете `DatabaseSettings` указать метки в `databaseLabels`
 2. Назначить драйвер в `DriverConfig`
-3. Пометить пресеты: пункт **Mark as DatabasePreset** (см. «Редакторские инструменты») или вручную в окне Addressables
+3. Опционально: выбрать группу базы в `databaseGroup` — тогда правило пресета базы требует, чтобы записи пресетов лежали в ней
+4. Пометить пресеты: пункт **Mark as DatabasePreset** (см. «Редакторские инструменты»), кнопка «Исправить» проверки Data Tests «Database GUIDs» или вручную в окне Addressables по правилу пресета базы (см. ниже). Уже существующие записи собрать в группу базы — кнопкой **«Перенести все записи базы в группу»**
+
+**Правило пресета базы** (Addressables-драйвер): у пресета своя запись в Addressables — не через папку (папки в Addressables не встраиваются); на записи ровно одна метка из `databaseLabels` (с двумя драйвер загрузит пресет дважды); запись в группе `databaseGroup`, если она задана. Драйвер в рантайме правило не проверяет — грузит всё, что несёт метку базы; правило проверяет Data Tests «Database GUIDs» и применяют пометка и «Исправить».
 
 ### 4. Атрибут DbRecord
 
@@ -196,7 +199,9 @@ public Sprite Icon { get; protected set; }
 
 - `databaseLabels` — `string[]`, метки Addressable-ассетов
 - В Editor: `[ValueDropdown("GetLabels")]` — dropdown из всех меток, назначенных ассетам в Addressable Asset Settings
-- `SettingsModelExtDatabase` (partial `SettingsModel`) — `DatabaseLabels` property
+- `databaseGroup` — `string`, группа Addressables для записей базы. Хранится GUID группы (переименование группы выбор не ломает). В Editor — dropdown групп Addressable Asset Settings по именам, без групп только для чтения (Built In Data). Нужна только редактору (правило пресета базы, пометка, перенос), драйвер её не читает. Не задана — группа правилом не проверяется, новые записи — в группу по умолчанию
+- Кнопка **«Перенести все записи базы в группу»** (Editor, активна при выбранной группе) — `DatabasePresetAddressables.MoveDatabaseEntriesToGroup(databaseGroup)`; число перенесённых записей — в лог, ошибки — `Debug.LogError`
+- `SettingsModelExtDatabase` (partial `SettingsModel`) — свойства `DatabaseLabels` и `DatabaseGroup`
 
 ## Редакторские инструменты
 
@@ -207,8 +212,8 @@ public Sprite Icon { get; protected set; }
 - `IDriverEditor.ReloadDatabase()` — обновление кеша без перезапуска
 - `IDriverEditor.GetPresetForRecord(guid)` — получение пресета по GUID
 - Кодогенерация: `Assets/Create/Vortex Templates/Record`, `Assets/Create/Vortex Templates/Preset for Record`
-- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, только Addressables) — пункт контекстного меню ассетов в окне Project (`Assets/Mark as DatabasePreset`, работает на всё выделение) и меню инспектора ассета (⋮). Делает пресеты базы (`IRecordPreset`) Addressable и вешает на них **первую** метку из `DatabaseSettings.databaseLabels`. Ассет со своей записью в Addressables остаётся в своей группе; новый попадает в группу по умолчанию. Ассет, входящий в Addressables через папку, пропускается с предупреждением в консоли: метки несёт запись папки, а своя запись ассета задвоила бы его в сборке. Отсутствующая в настройках Addressables метка создаётся. Пункт доступен, только когда активен Addressables-драйвер базы и метки заданы.
-- `DatabasePresetAddressables` (только Addressables, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — загрузит ли Addressables-драйвер пресет: `IsDriverActive` (активен ли этот драйвер), `Labels` (метки базы из `DatabaseSettings`, не заданы — пустой массив), `GetState(assetPath, labels)` → `PresetAddressablesState`: `Loaded` (Addressable явно или через папку и несёт хотя бы одну из меток), `NotAddressable`, `NoDatabaseLabel`; `MarkAsDatabasePresets(assetPaths, skipped = null)` — пометка пресетов (сделать Addressable и повесить первую метку базы; возвращает число помеченных, без настроек Addressables или меток — `InvalidOperationException`). Путь без ассета и ассет, входящий в Addressables через папку, пропускаются; причины — в `skipped`, если передан. Это единственная реализация пометки: её вызывают и пункт **Mark as DatabasePreset**, и кнопка «Исправить» проверки Data Tests «Database GUIDs», которая по `GetState` находит пресеты, которые драйвер не загрузит ([DataTestsSystem](../DataTestsSystem/README.ru.md)).
+- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, только Addressables) — пункт контекстного меню ассетов в окне Project (`Assets/Mark as DatabasePreset`, работает на всё выделение) и меню инспектора ассета (⋮). Приводит пресеты базы (`IRecordPreset`) к правилу пресета базы (`MarkAsDatabasePresets`, см. ниже): своя запись в Addressables, ровно одна метка базы, группа базы. Ассет, входящий в Addressables через папку, пропускается с предупреждением в консоли: папку надо убрать из Addressables (папки не встраиваются), иначе своя запись ассета задвоила бы его в сборке. Пункт доступен, только когда активен Addressables-драйвер базы и метки заданы.
+- `DatabasePresetAddressables` (только Addressables, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — правило пресета базы и его применение: `IsDriverActive` (активен ли этот драйвер), `Labels` (метки базы из `DatabaseSettings` — без пустых и повторов, в порядке настроек; не заданы — пустой массив), `GroupGuid` (группа базы, не задана — пусто), `GetState(assetPath, labels, groupGuid)` → `PresetAddressablesState`: `Valid` (соответствует правилу), `NotAddressable`, `ViaFolder` (Addressable только через запись папки), `NoDatabaseLabel`, `SeveralDatabaseLabels`, `WrongGroup` (запись не в группе базы; пустой `groupGuid` — не проверяется). `MarkAsDatabasePresets(assetPaths, skipped = null)` — приведение к правилу: нет записи — создаётся в группе базы (не задана — в группе по умолчанию); на записи остаётся ровно одна метка базы — первая по порядку `databaseLabels` из уже стоящих, нет ни одной — первая метка базы (отсутствующая в настройках Addressables создаётся); запись переносится в группу базы, если она задана. Возвращает число приведённых; без настроек Addressables, без меток, с ненайденной группой базы или группой только для чтения — `InvalidOperationException`. Путь без ассета и ассет, входящий в Addressables через папку, пропускаются; причины — в `skipped`, если передан. Это единственная реализация приведения: её вызывают и пункт **Mark as DatabasePreset**, и кнопка «Исправить» проверки Data Tests «Database GUIDs», которая по `GetState` находит нарушения правила ([DataTestsSystem](../DataTestsSystem/README.ru.md)). `GetGroups()` — группы Addressables, доступные для переноса (имя, GUID; без групп только для чтения). `MoveDatabaseEntriesToGroup(groupGuid)` — перенос всех записей базы в группу: явные записи пресетов базы (`IRecordPreset`), несущие хотя бы одну метку базы. Записи папок (даже с меткой базы — папка не пресет) и записи других ассетов не трогаются; записи, уже стоящие в группе, и записи групп только для чтения — тоже. Возвращает число перенесённых; без настроек Addressables, без меток, с ненайденной группой или группой только для чтения — `InvalidOperationException`.
 
 ### Preset for Record — генерация свойств
 
@@ -230,8 +235,14 @@ public Sprite Icon { get; protected set; }
 |----------|-----------|
 | Пустая папка `Resources/Database` | Драйвер инициализируется без данных, `OnInit` вызывается |
 | Пустой `databaseLabels` (Addressables) | Лог ошибки, загрузка не выполняется; пункт **Mark as DatabasePreset** неактивен |
-| Несколько меток в `databaseLabels` | **Mark as DatabasePreset** вешает только первую |
-| **Mark as DatabasePreset** на ассете, входящем в Addressables через папку | Пропущен, предупреждение в консоли; метку вешают на запись папки |
+| Несколько меток в `databaseLabels` | Пометка оставляет на записи одну: первую по порядку из уже стоящих, нет ни одной — первую метку базы |
+| На записи пресета две метки базы | Драйвер загружает пресет дважды (`Singleton` — перезапись, `MultiInstance` — лог ошибки о дубле GUID); Data Tests — «Несколько меток базы», пометка снимает лишние |
+| **Mark as DatabasePreset** на ассете, входящем в Addressables через папку | Пропущен, предупреждение в консоли; папку убрать из Addressables, затем пометить |
+| Выбранной `databaseGroup` нет в Addressables | Пометка и «Исправить» — `InvalidOperationException` («группа не найдена»), ничего не меняется; выбрать группу заново |
+| Перенос в группу: запись папки с меткой базы | Не трогается — папка не пресет; пресеты внутри неё (без своих записей) не переносятся |
+| Перенос в группу: запись не-пресета с меткой базы | Не трогается |
+| Перенос в группу: выбранной группы больше нет в Addressables | Лог ошибки, ничего не переносится |
+| **Mark as DatabasePreset** при выбранной `databaseGroup` | Новая запись создаётся в группе базы, существующая переносится в неё |
 | Дубликат GUID в Singleton | `AddNew` — последний перезаписывает |
 | Дубликат GUID в MultiInstance | Лог ошибки, GUID не добавляется повторно |
 | `GetNewRecord` с несуществующим GUID | `null` + лог ошибки |

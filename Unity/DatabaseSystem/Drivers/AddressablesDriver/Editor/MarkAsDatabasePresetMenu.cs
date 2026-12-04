@@ -11,9 +11,10 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
 {
     /// <summary>
     /// Пункт «Mark as DatabasePreset» — в контекстном меню ассетов (окно Project) и в меню инспектора ассета.
-    /// Делает выделенные пресеты базы (<see cref="IRecordPreset"/>) Addressable и вешает на них лейбл базы данных
-    /// из <c>DatabaseSettings</c>. Доступен, только когда активен Addressables-драйвер базы и лейбл задан.
-    /// Ассет, уже лежащий в Addressables, остаётся в своей группе; новый попадает в группу по умолчанию.
+    /// Приводит выделенные пресеты базы (<see cref="IRecordPreset"/>) к правилу пресета базы
+    /// (<see cref="DatabasePresetAddressables.MarkAsDatabasePresets"/>): своя запись в Addressables, ровно одна метка
+    /// базы, группа базы из <c>DatabaseSettings</c> (не задана — новая запись в группе по умолчанию, существующая
+    /// остаётся в своей). Доступен, только когда активен Addressables-драйвер базы и метка задана.
     /// </summary>
     public static class MarkAsDatabasePresetMenu
     {
@@ -37,15 +38,10 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
             IsAvailable() && command.context is IRecordPreset && EditorUtility.IsPersistent(command.context);
 
         /// <summary>Активен Addressables-драйвер базы, и в настройках задан лейбл базы.</summary>
-        private static bool IsAvailable()
-        {
-            if (!DatabasePresetAddressables.IsDriverActive)
-                return false;
-            var labels = DatabasePresetAddressables.Labels;
-            return labels.Length > 0 && !string.IsNullOrEmpty(labels[0]);
-        }
+        private static bool IsAvailable() =>
+            DatabasePresetAddressables.IsDriverActive && DatabasePresetAddressables.Labels.Length > 0;
 
-        /// <summary>Сделать ассеты Addressable и повесить лейбл базы.</summary>
+        /// <summary>Привести ассеты к правилу пресета базы.</summary>
         private static void Mark(IEnumerable<Object> assets)
         {
             try

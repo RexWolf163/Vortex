@@ -53,7 +53,10 @@ Place presets in `Assets/Resources/Database/`. Assign driver in `DriverConfig`.
 
 1. Specify labels in `DatabaseSettings.databaseLabels`
 2. Assign driver in `DriverConfig`
-3. Mark presets: the **Mark as DatabasePreset** item (see "Editor Tools") or manually in the Addressables window
+3. Optional: pick the database group in `databaseGroup` — then the database preset rule requires preset entries to be in it
+4. Mark presets: the **Mark as DatabasePreset** item (see "Editor Tools"), the "Fix" button of the Data Tests "Database GUIDs" check, or manually in the Addressables window following the database preset rule (below). Gather existing entries into the database group with the **"Перенести все записи базы в группу"** (move all database entries to the group) button
+
+**Database preset rule** (Addressables driver): the preset has its own Addressables entry — not via a folder (folders are not added to Addressables); the entry carries exactly one label from `databaseLabels` (with two, the driver loads the preset twice); the entry is in the `databaseGroup` group if one is set. The driver does not check the rule at runtime — it loads everything carrying a database label; the rule is checked by Data Tests "Database GUIDs" and applied by marking and "Fix".
 
 ### 4. DbRecord attribute
 
@@ -196,7 +199,9 @@ Properties:
 
 - `databaseLabels` — `string[]`, Addressable asset labels
 - In Editor: `[ValueDropdown("GetLabels")]` — dropdown from all labels assigned in Addressable Asset Settings
-- `SettingsModelExtDatabase` (partial `SettingsModel`) — `DatabaseLabels` property
+- `databaseGroup` — `string`, the Addressables group for database entries. The group GUID is stored (renaming the group does not break the choice). In Editor — a dropdown of Addressable Asset Settings groups by name, without read-only groups (Built In Data). Used by the editor only (the database preset rule, marking, moving); the driver does not read it. Not set — the group is not checked by the rule, new entries go to the default group
+- **"Перенести все записи базы в группу"** button (Editor, enabled when a group is chosen) — `DatabasePresetAddressables.MoveDatabaseEntriesToGroup(databaseGroup)`; the number of moved entries goes to the log, errors — `Debug.LogError`
+- `SettingsModelExtDatabase` (partial `SettingsModel`) — `DatabaseLabels` and `DatabaseGroup` properties
 
 ## Editor Tools
 
@@ -207,8 +212,8 @@ Properties:
 - `IDriverEditor.ReloadDatabase()` — cache refresh without restart
 - `IDriverEditor.GetPresetForRecord(guid)` — get preset by GUID
 - Code generation: `Assets/Create/Vortex Templates/Record`, `Assets/Create/Vortex Templates/Preset for Record`
-- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, Addressables only) — an item in the asset context menu of the Project window (`Assets/Mark as DatabasePreset`, applies to the whole selection) and in the asset inspector menu (⋮). Makes database presets (`IRecordPreset`) Addressable and puts the **first** label from `DatabaseSettings.databaseLabels` on them. An asset with its own Addressables entry stays in its group; a new one goes to the default group. An asset included in Addressables via a folder is skipped with a console warning: labels come from the folder entry, and an entry of its own would duplicate the asset in the build. A label missing from the Addressables settings is created. The item is available only when the Addressables database driver is active and labels are set.
-- `DatabasePresetAddressables` (Addressables only, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — whether the Addressables driver will load a preset: `IsDriverActive` (this driver is active), `Labels` (database labels from `DatabaseSettings`, empty array if not set), `GetState(assetPath, labels)` → `PresetAddressablesState`: `Loaded` (Addressable explicitly or via a folder and carries at least one of the labels), `NotAddressable`, `NoDatabaseLabel`; `MarkAsDatabasePresets(assetPaths, skipped = null)` — marks presets (makes them Addressable and puts the first database label on them; returns the number marked, throws `InvalidOperationException` without Addressables settings or labels). A path without an asset and an asset included via an Addressable folder are skipped; the reasons go to `skipped` if passed. This is the only marking implementation: both the **Mark as DatabasePreset** item and the "Fix" button of the Data Tests "Database GUIDs" check call it; the check uses `GetState` to find presets the driver will not load ([DataTestsSystem](../DataTestsSystem/README.en.md)).
+- **Mark as DatabasePreset** (`MarkAsDatabasePresetMenu`, Addressables only) — an item in the asset context menu of the Project window (`Assets/Mark as DatabasePreset`, applies to the whole selection) and in the asset inspector menu (⋮). Brings database presets (`IRecordPreset`) to the database preset rule (`MarkAsDatabasePresets`, below): own Addressables entry, exactly one database label, the database group. An asset included in Addressables via a folder is skipped with a console warning: remove the folder from Addressables (folders are not added), otherwise an entry of its own would duplicate the asset in the build. The item is available only when the Addressables database driver is active and labels are set.
+- `DatabasePresetAddressables` (Addressables only, `UNITY_EDITOR && ENABLE_ADDRESSABLES`) — the database preset rule and its application: `IsDriverActive` (this driver is active), `Labels` (database labels from `DatabaseSettings` — without empty ones and repeats, in settings order; empty array if not set), `GroupGuid` (the database group, empty if not set), `GetState(assetPath, labels, groupGuid)` → `PresetAddressablesState`: `Valid` (follows the rule), `NotAddressable`, `ViaFolder` (Addressable only via a folder entry), `NoDatabaseLabel`, `SeveralDatabaseLabels`, `WrongGroup` (the entry is not in the database group; an empty `groupGuid` — not checked). `MarkAsDatabasePresets(assetPaths, skipped = null)` — brings presets to the rule: no entry — one is created in the database group (not set — in the default group); exactly one database label stays on the entry — the first one in `databaseLabels` order among those present, none present — the first database label (created in the Addressables settings if missing); the entry is moved to the database group if one is set. Returns the number processed; throws `InvalidOperationException` without Addressables settings, without labels, or when the database group is not found or read-only. A path without an asset and an asset included via an Addressable folder are skipped; the reasons go to `skipped` if passed. This is the only implementation: both the **Mark as DatabasePreset** item and the "Fix" button of the Data Tests "Database GUIDs" check call it; the check uses `GetState` to find rule violations ([DataTestsSystem](../DataTestsSystem/README.en.md)). `GetGroups()` — Addressables groups available as a move target (name, GUID; without read-only groups). `MoveDatabaseEntriesToGroup(groupGuid)` — moves all database entries to the group: explicit entries of database presets (`IRecordPreset`) carrying at least one database label. Folder entries (even with a database label — a folder is not a preset) and entries of other assets are left untouched; so are entries already in the group and entries of read-only groups. Returns the number moved; throws `InvalidOperationException` without Addressables settings, without labels, or when the group is not found or read-only.
 
 ### Preset for Record — Property Generation
 
@@ -230,8 +235,14 @@ Immutability is determined via `ObjectExtDeepClone.IsImmutable` (primitives + pl
 |-----------|----------|
 | Empty `Resources/Database` folder | Driver initializes without data, `OnInit` fires |
 | Empty `databaseLabels` (Addressables) | Error log, loading skipped; the **Mark as DatabasePreset** item is disabled |
-| Several labels in `databaseLabels` | **Mark as DatabasePreset** applies only the first one |
-| **Mark as DatabasePreset** on an asset included via an Addressable folder | Skipped, console warning; label the folder entry |
+| Several labels in `databaseLabels` | Marking leaves one on the entry: the first one among those present, none present — the first database label |
+| Two database labels on a preset entry | The driver loads the preset twice (`Singleton` — overwrite, `MultiInstance` — duplicate GUID error log); Data Tests — «Несколько меток базы», marking removes the extra ones |
+| **Mark as DatabasePreset** on an asset included via an Addressable folder | Skipped, console warning; remove the folder from Addressables, then mark |
+| The chosen `databaseGroup` is missing from Addressables | Marking and "Fix" — `InvalidOperationException` ("group not found"), nothing changes; pick the group again |
+| Move to group: a folder entry with a database label | Left untouched — a folder is not a preset; presets inside it (without entries of their own) are not moved |
+| Move to group: a non-preset entry with a database label | Left untouched |
+| Move to group: the chosen group no longer exists in Addressables | Error log, nothing is moved |
+| **Mark as DatabasePreset** with `databaseGroup` set | A new entry is created in the database group, an existing one is moved into it |
 | Duplicate GUID in Singleton | `AddNew` — last one overwrites |
 | Duplicate GUID in MultiInstance | Error log, GUID not added again |
 | `GetNewRecord` with non-existent GUID | `null` + error log |

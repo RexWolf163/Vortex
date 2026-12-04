@@ -16,7 +16,8 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
 {
     /// <summary>
     /// GUID пресетов базы данных (<see cref="IRecordPreset.GuidPreset"/>): не пустой и уникальный. При активном
-    /// Addressables-драйвере базы — ещё и загрузка: пресет Addressable и помечен одной из меток базы.
+    /// Addressables-драйвере базы — ещё и правило пресета базы (<see cref="DatabasePresetAddressables"/>): своя запись в
+    /// Addressables (не через папку), ровно одна метка базы, группа базы из <c>DatabaseSettings</c> (если задана).
     /// </summary>
     /// <remarks>
     /// GUID задаётся инициализатором поля, поэтому копия ассета получает тот же GUID. При загрузке базы
@@ -24,9 +25,9 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
     /// Проверяются все ассеты-пресеты проекта (кроме исключённых папок), не только загружаемые драйвером: пресет,
     /// который драйвер не загрузит, — тоже находка. OK — пресет без единой находки.
     ///
-    /// «Не Addressable» и «Нет метки базы» исправляются тем же, что пункт «Mark as DatabasePreset»: пресет получает
-    /// первую метку базы (не Addressable — сперва становится им в группе по умолчанию). Пресет, входящий в Addressables
-    /// через папку, пропускается: метку несёт запись папки.
+    /// Нарушения правила (кроме «Через папку») исправляются тем же, что пункт «Mark as DatabasePreset»: пресет
+    /// приводится к правилу целиком (<see cref="DatabasePresetAddressables.MarkAsDatabasePresets"/>). «Через папку» не
+    /// исправляется: папку надо убрать из Addressables вручную — в ней может быть не только база.
     /// </remarks>
     public sealed class GuidPresetsCheck : IFixableCheck
     {
@@ -37,6 +38,9 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
         private const string CategoryEmpty = "empty-guid";
         private const string CategoryNotAddressable = "not-addressable";
         private const string CategoryNoLabel = "no-database-label";
+        private const string CategoryViaFolder = "via-folder";
+        private const string CategorySeveralLabels = "several-database-labels";
+        private const string CategoryWrongGroup = "wrong-group";
 
         private static readonly FindingCategory[] Categories =
         {
@@ -44,7 +48,10 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
             new(CategoryDuplicate, "Дубль GUID", FindingSeverity.Error),
             new(CategoryEmpty, "Пустой GUID", FindingSeverity.Error),
             new(CategoryNotAddressable, "Не Addressable", FindingSeverity.Error),
+            new(CategoryViaFolder, "Через папку", FindingSeverity.Error),
             new(CategoryNoLabel, "Нет метки базы", FindingSeverity.Error),
+            new(CategorySeveralLabels, "Несколько меток базы", FindingSeverity.Error),
+            new(CategoryWrongGroup, "Не в группе базы", FindingSeverity.Error),
         };
 
         public string Id => CheckId;
@@ -61,6 +68,7 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
 #if ENABLE_ADDRESSABLES
             var addressables = DatabasePresetAddressables.IsDriverActive;
             var labels = addressables ? DatabasePresetAddressables.Labels : null;
+            var groupGuid = addressables ? DatabasePresetAddressables.GroupGuid : null;
 #endif
 
             var findings = new List<CheckFinding>();
@@ -83,7 +91,7 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
 #if ENABLE_ADDRESSABLES
                 if (addressables)
                     AddAddressablesFinding(findings, new FindingLocation(path, 0, owner, "Addressables", typeName),
-                        labels);
+                        labels, groupGuid);
 #endif
 
                 if (findings.Count == before)
@@ -95,25 +103,38 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
 
 #if ENABLE_ADDRESSABLES
         /// <summary>
-        /// Находка, если активный Addressables-драйвер базы пресет не загрузит: не Addressable или без метки базы.
+        /// Находка, если пресет нарушает правило пресета базы (<see cref="DatabasePresetAddressables.GetState"/>)
         /// </summary>
         private static void AddAddressablesFinding(List<CheckFinding> findings, FindingLocation location,
-            string[] labels)
+            string[] labels, string groupGuid)
         {
             var expected = labels.Length > 0
                 ? string.Join(", ", labels)
                 : "метки базы не заданы в DatabaseSettings";
-            switch (DatabasePresetAddressables.GetState(location.AssetPath, labels))
+            const string fix = "; пункт «Mark as DatabasePreset» в контекстном меню ассета";
+            switch (DatabasePresetAddressables.GetState(location.AssetPath, labels, groupGuid))
             {
                 case PresetAddressablesState.NotAddressable:
                     findings.Add(new CheckFinding(location, expected, null, CategoryNotAddressable,
-                        "пресет не Addressable — Addressables-драйвер базы его не загрузит; пункт «Mark as " +
-                        "DatabasePreset» в контекстном меню ассета"));
+                        "пресет не Addressable — Addressables-драйвер базы его не загрузит" + fix));
+                    break;
+                case PresetAddressablesState.ViaFolder:
+                    findings.Add(new CheckFinding(location, expected, null, CategoryViaFolder,
+                        "пресет Addressable только через запись папки — папки в Addressables не встраиваются: " +
+                        "убрать папку из Addressables, затем пометить пресет" + fix));
                     break;
                 case PresetAddressablesState.NoDatabaseLabel:
                     findings.Add(new CheckFinding(location, expected, null, CategoryNoLabel,
                         "пресет Addressable, но без метки базы — драйвер грузит только по меткам " +
-                        "DatabaseSettings; пункт «Mark as DatabasePreset» в контекстном меню ассета"));
+                        "DatabaseSettings" + fix));
+                    break;
+                case PresetAddressablesState.SeveralDatabaseLabels:
+                    findings.Add(new CheckFinding(location, expected, null, CategorySeveralLabels,
+                        "на записи пресета больше одной метки базы — драйвер загрузит его по разу на каждую" + fix));
+                    break;
+                case PresetAddressablesState.WrongGroup:
+                    findings.Add(new CheckFinding(location, expected, null, CategoryWrongGroup,
+                        "запись пресета не в группе базы из DatabaseSettings" + fix));
                     break;
             }
         }
@@ -121,17 +142,14 @@ namespace Vortex.Unity.DataTestsSystem.Checks.Database
 
 #if ENABLE_ADDRESSABLES
         public bool CanFix(string categoryId) =>
-            categoryId == CategoryNotAddressable || categoryId == CategoryNoLabel;
+            categoryId is CategoryNotAddressable or CategoryNoLabel or CategorySeveralLabels or CategoryWrongGroup;
 
         public string DescribeFix(string categoryId) =>
-            "Для каждого пресета из находок — то же, что пункт «Mark as DatabasePreset»: " +
-            (categoryId == CategoryNotAddressable
-                ? "пресет становится Addressable в группе по умолчанию и получает первую метку базы из DatabaseSettings."
-                : "пресет остаётся в своей группе и получает первую метку базы из DatabaseSettings.") +
-            "\n\nПропускаются пресеты с подтверждёнными отклонениями этой категории" +
-            (categoryId == CategoryNoLabel
-                ? " и пресеты, входящие в Addressables через папку: метку вешать на запись папки вручную."
-                : ".");
+            "Для каждого пресета из находок — то же, что пункт «Mark as DatabasePreset»: пресет приводится к правилу " +
+            "пресета базы. Нет записи в Addressables — создаётся в группе базы из DatabaseSettings (не задана — в группе " +
+            "по умолчанию); на записи остаётся ровно одна метка базы (первая по порядку DatabaseSettings из стоящих, нет " +
+            "ни одной — первая метка базы); запись переносится в группу базы, если она задана." +
+            "\n\nПропускаются пресеты с подтверждёнными отклонениями этой категории.";
 
         public string Fix(string categoryId, IReadOnlyList<CheckFinding> findings, IReadOnlyList<CheckFinding> ignored,
             ICheckProgress progress)

@@ -7,6 +7,7 @@ using Vortex.Unity.SettingsSystem.Presets;
 using UnityEditor.AddressableAssets;
 using System.Collections.Generic;
 using System.Linq;
+using Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor;
 #endif
 
 namespace Vortex.Unity.DatabaseSystem.DbSettings
@@ -19,7 +20,21 @@ namespace Vortex.Unity.DatabaseSystem.DbSettings
         [SerializeField, ValueDropdown("GetLabels")]
         private string[] databaseLabels;
 
+        /// <summary>
+        /// Группа Addressables для записей базы (GUID группы — переименование группы ссылку не ломает). Нужна только
+        /// редактору: правило пресета базы (запись пресета — в этой группе), пометка пресетов и перенос записей базы.
+        /// Не задана — группа правилом не проверяется, новые записи — в группу по умолчанию
+        /// </summary>
+        [BoxGroup("Addressable Database Driver")]
+        [SerializeField, ValueDropdown("GetGroups")]
+        private string databaseGroup;
+
         public string[] DatabaseLabels => databaseLabels;
+
+        /// <summary>
+        /// GUID группы Addressables для записей базы; не задана — пусто
+        /// </summary>
+        public string DatabaseGroup => databaseGroup;
 
 #if UNITY_EDITOR
         private string[] GetLabels()
@@ -44,6 +59,35 @@ namespace Vortex.Unity.DatabaseSystem.DbSettings
             }
 
             return labels.OrderBy(l => l).ToArray();
+        }
+
+        /// <summary>
+        /// Выпадающий список групп Addressables (без групп только для чтения): имя группы → её GUID
+        /// </summary>
+        private ValueDropdownList<string> GetGroups()
+        {
+            var list = new ValueDropdownList<string>();
+            foreach (var (name, guid) in DatabasePresetAddressables.GetGroups())
+                list.Add(name, guid);
+            return list;
+        }
+
+        /// <summary>
+        /// Перенести все записи базы (записи Addressables с меткой базы) в выбранную группу
+        /// </summary>
+        [BoxGroup("Addressable Database Driver")]
+        [Button("Перенести все записи базы в группу"), EnableIf("@!string.IsNullOrEmpty(databaseGroup)")]
+        private void MoveDatabaseEntriesToGroup()
+        {
+            try
+            {
+                var moved = DatabasePresetAddressables.MoveDatabaseEntriesToGroup(databaseGroup);
+                Debug.Log($"[DatabaseDriver] Перенесено записей базы в группу: {moved}");
+            }
+            catch (InvalidOperationException e)
+            {
+                Debug.LogError($"[DatabaseDriver] {e.Message}");
+            }
         }
 #endif
     }
