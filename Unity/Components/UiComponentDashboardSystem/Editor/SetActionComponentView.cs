@@ -8,8 +8,8 @@ using Vortex.Unity.UI.UIComponents.Parts;
 namespace Vortex.Unity.Components.UiComponentDashboardSystem.Editor
 {
     /// <summary>
-    /// Органы управления <see cref="SetActionComponent"/>: <c>UnityEvent</c> (встроенная отрисовка Unity)
-    /// и позиция части <see cref="UIComponentButton"/>.
+    /// Органы управления <see cref="SetActionComponent"/>: <c>UnityEvent</c> (встроенная отрисовка Unity),
+    /// позиция части <see cref="UIComponentButton"/> и кнопка указателя клика (ЛКМ / ПКМ).
     /// </summary>
     internal sealed class SetActionComponentView : ControlView
     {
@@ -24,6 +24,7 @@ namespace Vortex.Unity.Components.UiComponentDashboardSystem.Editor
             var target = (UIComponent)control.FindProperty(SetActionComponent.UiComponentField).objectReferenceValue;
             ControlPositionField.Draw(control.FindProperty(SetActionComponent.PositionField), target,
                 typeof(UIComponentButton));
+            EditorGUILayout.PropertyField(control.FindProperty(SetActionComponent.ButtonField));
         }
     }
 }

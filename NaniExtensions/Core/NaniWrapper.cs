@@ -140,6 +140,11 @@ namespace Vortex.NaniExtensions.Core
         private static void OnNewGame()
         {
             ScriptPlayer.Stop();
+            // Чистый baseline плеера, как на загрузке (OnLoadGame): Stop() только обрывает цикл проигрывания, а
+            // выполняющиеся команды, ожидание ввода, авто- и скип-режим остаются от прошлой сессии. Выход из игры
+            // посреди сценария (ExitGame → Off → Stop) оставлял висеть команду, и новая игра стартовала с «лежащим»
+            // плеером: клик не продолжал, двигал только скип. Движок здесь готов (OnNewGame после WaitForSessionServices)
+            ScriptPlayer.ResetService();
             ResetNani();
             VariablesManager.ResetAllVariables();
         }

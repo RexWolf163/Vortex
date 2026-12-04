@@ -92,13 +92,14 @@ Components/
 
 ### SetActionComponent
 
-Привязывает `UnityEvent` к кнопке `UIComponent` при `OnEnable`. При `OnDisable` снимает действие (устанавливает `null`).
+Привязывает `UnityEvent` к клику кнопки `UIComponent` выбранной кнопкой указателя при `OnEnable` (`SetAction(action, position, button)`). При `OnDisable` снимает действие этой кнопки указателя (устанавливает `null`). На одну кнопку можно повесить два компонента — на ЛКМ и на ПКМ: действия не перетирают друг друга.
 
 | Поле | Тип | Описание |
 |------|-----|----------|
-| `events` | `UnityEvent` | Callback'и на нажатие |
+| `events` | `UnityEvent` | Callback'и на клик |
 | `uiComponent` | `UIComponent` | Целевой компонент (`[AutoLink]`) |
 | `position` | `int` | Индекс `UIComponentButton` (-1 = первая кнопка) |
+| `button` | `ClickButton` | Кнопка указателя: `Left` (ЛКМ, по умолчанию) или `Right` (ПКМ — только у части с `AdvancedButton`, иначе `Debug.LogWarning` и действие не привязано) |
 
 ### SetLocaleHandler
 

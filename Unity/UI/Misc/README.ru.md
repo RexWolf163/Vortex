@@ -28,15 +28,29 @@
 
 Если нужен собственный порог дистанции — выставляется глобально через `EventSystem.current.pixelDragThreshold` (Unity-настройка, влияет на всё UGUI).
 
-Events (Action): `OnClick`, `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
-UnityEvents (массивы): `onClick[]`, `onHover[]`, `onExit[]`.
-Внешнее управление: `Press()`, `Release()`, `AddOnClick(UnityAction)`, `RemoveOnClick(UnityAction)`.
+**Фильтр кнопки указателя.** Кнопка принимает только ЛКМ и ПКМ — `ClickButton.Left` / `ClickButton.Right` (кнопка определяется по `PointerEventData.button`). События остальных кнопок (СКМ и т.п.) игнорируются целиком: ни визуала, ни клика.
+
+| Кнопка указателя | Клик | Виртуальный курсор (`VirtualCursorInputModule`) |
+|---|---|---|
+| ЛКМ (`ClickButton.Left`) | `OnClick` + `onClick[]` | `PointerAction.BaseClick`; Submit фокус-навигации |
+| ПКМ (`ClickButton.Right`) | `OnAltClick` | `PointerAction.ContextClick` |
+| СКМ и прочие | — (игнор) | `PointerAction.AltClick` |
+
+Режим фиксации клика общий для обеих кнопок. Нажатие отслеживается по каждой кнопке отдельно; визуал Pressed — пока зажата хотя бы одна. `OnPressed` / `OnReleased` — нажатие и отпускание любой принимаемой кнопки.
+
+Events (Action): `OnClick` (ЛКМ), `OnAltClick` (ПКМ), `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
+UnityEvents (массивы): `onClick[]` (ЛКМ), `onHover[]`, `onExit[]`.
+Внешнее управление: `Press()` / `Release()` — ЛКМ, перегрузки `Press(ClickButton)` / `Release(ClickButton)` — выбранной кнопкой; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — клик ЛКМ, перегрузки `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — клик выбранной кнопки (ПКМ — `OnAltClick`).
 
 Особенности:
 - `OnPointerEnter` сохраняет визуал Pressed, если кнопка ещё прижата (сценарий «нажали → увели за пределы → вернули обратно»).
-- `AddOnClick(UnityAction)` идемпотентен: повторная подписка одного и того же `UnityAction` игнорируется (`_wrappedActions`-словарь), `RemoveOnClick` корректно снимет wrapper.
-- Внешний `Press()`/`Release()` работает в режиме `OnClick`: при `eventData == null` смещение считается нулевым, проверка времени остаётся. `Release()` идемпотентен — no-op, если кнопка не была нажата.
-- `OnEnable` сбрасывает внутренние флаги (`_pressed = false`), вызывает `uiStateSwitcher.ResetStates()` и переводит визуал в `Free`. Это исключает ситуацию «кнопку выключили во время удержания → при следующем включении она снова показывает Pressed». `OnDisable` лишь сбрасывает `_inBorders`, реальная инициализация состояния происходит в `OnEnable`.
+- `AddOnClick` идемпотентен по паре «действие + кнопка»: повторная подписка того же `UnityAction` на ту же кнопку игнорируется (`_wrappedActions`-словарь), `RemoveOnClick` корректно снимет wrapper. Одно действие можно подписать на обе кнопки.
+- Внешний `Press()`/`Release()` работает в режиме `OnClick`: смещение считается нулевым, проверка времени остаётся. `Release()` идемпотентен — no-op, если эта кнопка не была нажата.
+- `OnEnable` сбрасывает флаги нажатия всех кнопок, вызывает `uiStateSwitcher.ResetStates()` и переводит визуал в `Free`. Это исключает ситуацию «кнопку выключили во время удержания → при следующем включении она снова показывает Pressed». `OnDisable` лишь сбрасывает `_inBorders`, реальная инициализация состояния происходит в `OnEnable`.
+
+### ClickButton
+
+Enum кнопки указателя для клика `AdvancedButton` и привязки действий (`UIComponentButton`, `SetActionComponent`): `Left` (ЛКМ → `OnClick`), `Right` (ПКМ → `OnAltClick`). Расширяемый: новая кнопка — новое значение и её обработка в `AdvancedButton`.
 
 ### DataStorage
 
@@ -301,8 +315,10 @@ Callback `Select()` всегда возвращает оригинальный (
 |----------|-----------|
 | `AdvancedButton.OnClick` в режиме `OnClick`/`OnUpInBorders` внутри `ScrollRect` | При скролле `OnPointerClick` не вызывается — клик подавляется автоматически |
 | `AdvancedButton.OnClick` в режиме `OnUpAnywhere` внутри `ScrollRect` | Срабатывает на любой release (по контракту режима, без защиты от drag) |
-| `AdvancedButton.Press()` / `Release()` извне | Работает без pointer-событий; в режиме `OnClick` смещение считается нулевым, проверка времени применяется |
-| `AdvancedButton.AddOnClick(action)` повторно с тем же `action` | Игнорируется (идемпотентно); `RemoveOnClick` всё равно снимет wrapper |
+| `AdvancedButton.Press()` / `Release()` извне | Работает без pointer-событий (ЛКМ; с `ClickButton` — выбранной кнопкой); в режиме `OnClick` смещение считается нулевым, проверка времени применяется |
+| `AdvancedButton.AddOnClick(action)` повторно с тем же `action` и той же кнопкой | Игнорируется (идемпотентно); `RemoveOnClick` всё равно снимет wrapper |
+| `AdvancedButton`: нажатие СКМ (или другой кнопкой, кроме ЛКМ/ПКМ) | Игнорируется: ни визуала Pressed, ни клика, ни `OnPressed`/`OnReleased` |
+| `AdvancedButton`: клик ПКМ | `OnAltClick`; `OnClick` и `onClick[]` не вызываются |
 | `AdvancedButton.OnPointerEnter` после exit с зажатой кнопкой | Визуал возвращается в Pressed, не в Hover |
 | `CounterViewBase.OnEnable` при пустом источнике | NRE на `StorageValue.OnUpdateLink += ...` (fail-fast) |
 | `DataStorage.GetData<T>()` — тип не найден | Возвращает `null` |

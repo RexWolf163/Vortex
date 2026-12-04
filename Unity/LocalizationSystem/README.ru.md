@@ -195,8 +195,9 @@ MENU_EXIT   | Exit         | Выход        |
 | `events` | `UnityEvent` — вызывается по нажатию |
 | `uiComponent` | Целевой `UIComponent` (`[AutoLink]`) |
 | `position` | Индекс `UIComponentButton` (-1 = первый) |
+| `button` | Кнопка указателя `ClickButton`: `Left` (ЛКМ, по умолчанию) или `Right` (ПКМ, только у `AdvancedButton`) |
 
-При `OnDisable` очищает действие (`SetAction(null)`).
+При `OnDisable` очищает действие своей кнопки указателя (`SetAction(null, position, button)`).
 
 ### SetLocaleHandler
 

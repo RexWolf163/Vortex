@@ -92,13 +92,14 @@ Sets a fixed sprite. One-time assignment on `OnEnable`; the `Set Sprite` button 
 
 ### SetActionComponent
 
-Binds `UnityEvent` to a `UIComponent` button on `OnEnable`. On `OnDisable`, removes the action (sets `null`).
+Binds `UnityEvent` to a `UIComponent` button click with the chosen pointer button on `OnEnable` (`SetAction(action, position, button)`). On `OnDisable`, removes the action of that pointer button (sets `null`). Two components can be put on one button — for LMB and for RMB: the actions do not overwrite each other.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `events` | `UnityEvent` | Click callbacks |
 | `uiComponent` | `UIComponent` | Target component (`[AutoLink]`) |
 | `position` | `int` | `UIComponentButton` index (-1 = first button) |
+| `button` | `ClickButton` | Pointer button: `Left` (LMB, default) or `Right` (RMB — only on a part with `AdvancedButton`, otherwise `Debug.LogWarning` and the action is not bound) |
 
 ### SetLocaleHandler
 

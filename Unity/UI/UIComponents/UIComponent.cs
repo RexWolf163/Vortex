@@ -219,6 +219,23 @@ namespace Vortex.Unity.UI.UIComponents
         }
 
         /// <summary>
+        /// Экшен на клик кнопки выбранной кнопкой указателя (ЛКМ / ПКМ — <see cref="Misc.ClickButton"/>)
+        /// </summary>
+        /// <param name="action">Событие для внедрения в компонент</param>
+        /// <param name="position">Номер части компонента</param>
+        /// <param name="button">Кнопка указателя; ПКМ — только у части с <c>AdvancedButton</c></param>
+        public virtual void SetAction(UnityAction action, int position, Misc.ClickButton button)
+        {
+            if (uiComponentButtons == null || uiComponentButtons.Length <= position)
+            {
+                Debug.LogWarning($"[UIComponent: {transform.name}] No UI components for this content");
+                return;
+            }
+
+            uiComponentButtons[position].PutData(action, button);
+        }
+
+        /// <summary>
         /// Программное нажатие кнопки части компонента (трансляция в <see cref="UIComponentButton.CallPress"/>)
         /// </summary>
         /// <param name="position">Номер части компонента</param>
@@ -234,6 +251,23 @@ namespace Vortex.Unity.UI.UIComponents
         }
 
         /// <summary>
+        /// Программное нажатие кнопки части компонента выбранной кнопкой указателя (трансляция в
+        /// <see cref="UIComponentButton.CallPress(Misc.ClickButton)"/>)
+        /// </summary>
+        /// <param name="position">Номер части компонента</param>
+        /// <param name="button">Кнопка указателя</param>
+        public virtual void CallPress(int position, Misc.ClickButton button)
+        {
+            if (uiComponentButtons == null || uiComponentButtons.Length <= position)
+            {
+                Debug.LogWarning($"[UIComponent: {transform.name}] No UI components for this content");
+                return;
+            }
+
+            uiComponentButtons[position].CallPress(button);
+        }
+
+        /// <summary>
         /// Программное отпускание кнопки части компонента (трансляция в <see cref="UIComponentButton.CallRelease"/>)
         /// </summary>
         /// <param name="position">Номер части компонента</param>
@@ -246,6 +280,23 @@ namespace Vortex.Unity.UI.UIComponents
             }
 
             uiComponentButtons[position].CallRelease();
+        }
+
+        /// <summary>
+        /// Программное отпускание кнопки части компонента выбранной кнопкой указателя (трансляция в
+        /// <see cref="UIComponentButton.CallRelease(Misc.ClickButton)"/>)
+        /// </summary>
+        /// <param name="position">Номер части компонента</param>
+        /// <param name="button">Кнопка указателя</param>
+        public virtual void CallRelease(int position, Misc.ClickButton button)
+        {
+            if (uiComponentButtons == null || uiComponentButtons.Length <= position)
+            {
+                Debug.LogWarning($"[UIComponent: {transform.name}] No UI components for this content");
+                return;
+            }
+
+            uiComponentButtons[position].CallRelease(button);
         }
 
         /// <summary>

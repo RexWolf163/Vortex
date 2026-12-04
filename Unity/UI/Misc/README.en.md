@@ -28,15 +28,29 @@ Visual states (via `UIStateSwitcher`): Free, Hover, Pressed.
 
 If a custom distance threshold is needed, set it globally via `EventSystem.current.pixelDragThreshold` (a Unity setting that affects all of UGUI).
 
-Events (Action): `OnClick`, `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
-UnityEvents (arrays): `onClick[]`, `onHover[]`, `onExit[]`.
-External control: `Press()`, `Release()`, `AddOnClick(UnityAction)`, `RemoveOnClick(UnityAction)`.
+**Pointer button filter.** The button accepts only LMB and RMB — `ClickButton.Left` / `ClickButton.Right` (the button is read from `PointerEventData.button`). Events of other buttons (MMB etc.) are ignored entirely: no visuals, no click.
+
+| Pointer button | Click | Virtual cursor (`VirtualCursorInputModule`) |
+|---|---|---|
+| LMB (`ClickButton.Left`) | `OnClick` + `onClick[]` | `PointerAction.BaseClick`; focus navigation Submit |
+| RMB (`ClickButton.Right`) | `OnAltClick` | `PointerAction.ContextClick` |
+| MMB and others | — (ignored) | `PointerAction.AltClick` |
+
+The click registration mode is shared by both buttons. The press is tracked per button; the Pressed visual stays while at least one is held. `OnPressed` / `OnReleased` — press and release of any accepted button.
+
+Events (Action): `OnClick` (LMB), `OnAltClick` (RMB), `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
+UnityEvents (arrays): `onClick[]` (LMB), `onHover[]`, `onExit[]`.
+External control: `Press()` / `Release()` — LMB, overloads `Press(ClickButton)` / `Release(ClickButton)` — the chosen button; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — LMB click, overloads `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — click of the chosen button (RMB — `OnAltClick`).
 
 Notes:
 - `OnPointerEnter` keeps the Pressed visual when the button is still held (scenario: pressed → cursor leaves → cursor returns).
-- `AddOnClick(UnityAction)` is idempotent: a repeated subscription with the same `UnityAction` is ignored (via `_wrappedActions` dictionary); `RemoveOnClick` still detaches the wrapper.
-- External `Press()`/`Release()` works in `OnClick` mode: with `eventData == null` the shift is treated as zero, and the time check still applies. `Release()` is idempotent — a no-op if the button was not pressed.
-- `OnEnable` resets internal flags (`_pressed = false`), calls `uiStateSwitcher.ResetStates()` and forces the visual to `Free`. This prevents "the button was disabled while held → on re-enable it still appears Pressed". `OnDisable` only clears `_inBorders`; visual reset happens in `OnEnable`.
+- `AddOnClick` is idempotent per "action + button" pair: a repeated subscription of the same `UnityAction` to the same button is ignored (via `_wrappedActions` dictionary); `RemoveOnClick` still detaches the wrapper. One action can be subscribed to both buttons.
+- External `Press()`/`Release()` works in `OnClick` mode: the shift is treated as zero, and the time check still applies. `Release()` is idempotent — a no-op if that button was not pressed.
+- `OnEnable` resets the press flags of all buttons, calls `uiStateSwitcher.ResetStates()` and forces the visual to `Free`. This prevents "the button was disabled while held → on re-enable it still appears Pressed". `OnDisable` only clears `_inBorders`; visual reset happens in `OnEnable`.
+
+### ClickButton
+
+Pointer button enum for `AdvancedButton` clicks and action binding (`UIComponentButton`, `SetActionComponent`): `Left` (LMB → `OnClick`), `Right` (RMB → `OnAltClick`). Extensible: a new button is a new value plus its handling in `AdvancedButton`.
 
 ### DataStorage
 
@@ -301,8 +315,10 @@ The list is instantiated into the `Canvas` on first open, deactivated on close, 
 |-----------|----------|
 | `AdvancedButton` in `OnClick`/`OnUpInBorders` mode inside a `ScrollRect` | When scrolling, `OnPointerClick` is not invoked — clicks are suppressed automatically |
 | `AdvancedButton` in `OnUpAnywhere` mode inside a `ScrollRect` | Fires on any release (by the mode's contract, no drag protection) |
-| `AdvancedButton.Press()` / `Release()` externally | Works without pointer events; in `OnClick` mode the shift is treated as zero and the time check is applied |
-| `AdvancedButton.AddOnClick(action)` repeated with the same `action` | Ignored (idempotent); `RemoveOnClick` still detaches the wrapper |
+| `AdvancedButton.Press()` / `Release()` externally | Works without pointer events (LMB; with `ClickButton` — the chosen button); in `OnClick` mode the shift is treated as zero and the time check is applied |
+| `AdvancedButton.AddOnClick(action)` repeated with the same `action` and the same button | Ignored (idempotent); `RemoveOnClick` still detaches the wrapper |
+| `AdvancedButton`: MMB press (or any button other than LMB/RMB) | Ignored: no Pressed visual, no click, no `OnPressed`/`OnReleased` |
+| `AdvancedButton`: RMB click | `OnAltClick`; `OnClick` and `onClick[]` are not invoked |
 | `AdvancedButton.OnPointerEnter` after exit with the button held | The visual returns to Pressed rather than Hover |
 | `CounterViewBase.OnEnable` with an empty source | NRE on `StorageValue.OnUpdateLink += ...` (fail-fast) |
 | `DataStorage.GetData<T>()` — type not found | Returns `null` |

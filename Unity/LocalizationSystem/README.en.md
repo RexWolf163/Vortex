@@ -195,8 +195,9 @@ Binds a `UnityEvent` to a `UIComponent` button.
 | `events` | `UnityEvent` — invoked on click |
 | `uiComponent` | Target `UIComponent` (`[AutoLink]`) |
 | `position` | `UIComponentButton` index (-1 = first) |
+| `button` | `ClickButton` pointer button: `Left` (LMB, default) or `Right` (RMB, `AdvancedButton` only) |
 
-Clears action (`SetAction(null)`) on `OnDisable`.
+Clears the action of its pointer button (`SetAction(null, position, button)`) on `OnDisable`.
 
 ### SetLocaleHandler
 

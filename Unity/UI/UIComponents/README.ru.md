@@ -85,9 +85,9 @@ Partial MonoBehaviour. Хранит четыре массива part'ов:
 
 **UIComponentText** — поддерживает Text (legacy), TextMeshPro, TextMeshProUGUI. Автообнаружение компонентов в Editor (`[OnInspectorInit]`).
 
-**UIComponentButton** — поддерживает Button и AdvancedButton. Отслеживает `_currentAction`, снимает старый listener перед установкой нового. Очистка в `OnDestroy`.
+**UIComponentButton** — поддерживает Button и AdvancedButton. Держит по действию на кнопку указателя (`ClickButton`): `_currentAction` — клик ЛКМ (Button и AdvancedButton), `_currentAltAction` — клик ПКМ (только `AdvancedButton.OnAltClick`). `PutData(action)` — ЛКМ, `PutData(action, ClickButton)` — выбранная кнопка; прежнее действие этой кнопки снимается перед установкой нового. Действие ПКМ без `AdvancedButton` не вешается (`Debug.LogWarning`). Очистка обоих в `OnDestroy`.
 
-Программное управление: `CallPress()` — у `AdvancedButton` его `Press()` (визуал и логика нажатия по режиму фиксации клика), у `Button` — PointerDown (визуальное «нажата»; своего API нажатия у `Button` нет). `CallRelease()` — у `AdvancedButton` его `Release()` (клик по правилам режима; без предшествующего нажатия — ничего), у `Button` — PointerUp и `onClick`, если кнопка активна и интерактивна.
+Программное управление: `CallPress()` — у `AdvancedButton` его `Press()` (визуал и логика нажатия по режиму фиксации клика), у `Button` — PointerDown (визуальное «нажата»; своего API нажатия у `Button` нет). `CallRelease()` — у `AdvancedButton` его `Release()` (клик по правилам режима; без предшествующего нажатия — ничего), у `Button` — PointerUp и `onClick`, если кнопка активна и интерактивна. Перегрузки `CallPress(ClickButton)` / `CallRelease(ClickButton)` — нажатие выбранной кнопкой: ЛКМ — как без параметра, ПКМ — только у `AdvancedButton` (`Press(ClickButton.Right)` / `Release(ClickButton.Right)`), `Button` ПКМ не знает.
 
 **UIComponentGraphic** — поддерживает SpriteRenderer и Image. Принимает как `Sprite`, так и `Texture2D` (автоконвертация в Sprite). Валидация типа в Editor: допускаются только `SpriteRenderer` и `Image`.
 
@@ -112,8 +112,11 @@ component.SetSprite(icon);
 component.SetSprite(texture2D);          // автоконвертация
 component.SetAction(OnClick);
 component.SetAction(OnClick, 2);         // по позиции
+component.SetAction(OnContext, 0, ClickButton.Right);  // клик ПКМ (только AdvancedButton)
 component.CallPress();                   // программное нажатие кнопки части 0
 component.CallRelease();                 // программное отпускание (клик по правилам кнопки)
+component.CallPress(0, ClickButton.Right);   // программное нажатие ПКМ
+component.CallRelease(0, ClickButton.Right);
 component.SetSwitcher(SwitcherState.On);
 ```
 
@@ -148,6 +151,9 @@ private int position = -1;  // -1 = по умолчанию, 0..N = конкре
 | `SetAction(null)` | Снятие текущего listener |
 | `CallPress` / `CallRelease` без кнопки на позиции | `Debug.LogWarning`, возврат |
 | `CallRelease` у `AdvancedButton` без предшествующего `CallPress` | Ничего не происходит |
+| `SetAction(action, pos, ClickButton.Right)` у части без `AdvancedButton` | `Debug.LogWarning`, действие не привязано |
+| `CallPress` / `CallRelease` с `ClickButton.Right` у `Button` | Ничего (у `Button` нет ПКМ) |
+| `PutData()` | Действия кнопок — только клик ЛКМ |
 | `PutData()` с массивом короче кол-ва part'ов | Тексты/кнопки/графика: отсутствующие элементы обнуляются (пустая строка / null / null). Свитчеры: обработка прерывается (`break`) |
 | `SetSprite(Texture2D)` | Создаётся `Sprite` через `Sprite.Create()` |
 | `position` вне диапазона | `Debug.LogError` + возврат (позиционные методы), `IndexOutOfRangeException` (прямой доступ к массиву) |

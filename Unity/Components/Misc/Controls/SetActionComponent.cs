@@ -2,6 +2,7 @@ using Sirenix.OdinInspector;
 using UnityEngine;
 using UnityEngine.Events;
 using Vortex.Unity.EditorTools.Attributes;
+using Vortex.Unity.UI.Misc;
 using Vortex.Unity.UI.UIComponents;
 using Vortex.Unity.UI.UIComponents.Attributes;
 using Vortex.Unity.UI.UIComponents.Parts;
@@ -9,7 +10,8 @@ using Vortex.Unity.UI.UIComponents.Parts;
 namespace Vortex.Unity.Components.Misc.Controls
 {
     /// <summary>
-    /// Компонент для линковки методов внешних классов
+    /// Компонент для линковки методов внешних классов на клик кнопки <see cref="UIComponent"/> — ЛКМ или ПКМ
+    /// (<see cref="button"/>). На одну кнопку можно повесить два компонента: один на ЛКМ, другой на ПКМ
     /// </summary>
     [RequireComponent(typeof(UIComponent))]
     public class SetActionComponent : MonoBehaviour, IUIComponentControl
@@ -24,11 +26,18 @@ namespace Vortex.Unity.Components.Misc.Controls
         [SerializeField, UIComponentLink(typeof(UIComponentButton), "uiComponent"), TitleGroup("Link")]
         private int position = -1;
 
+        /// <summary>
+        /// Кнопка указателя, кликом которой вызываются <see cref="events"/>: ЛКМ или ПКМ (ПКМ — только у части с
+        /// <c>AdvancedButton</c>)
+        /// </summary>
+        [SerializeField, TitleGroup("Link")] private ClickButton button = ClickButton.Left;
+
         // Имена сериализованных полей для редакторских видов (UiComponentDashboard): nameof держит связь
         // при переименовании поля.
         internal const string EventsField = nameof(events);
         internal const string UiComponentField = nameof(uiComponent);
         internal const string PositionField = nameof(position);
+        internal const string ButtonField = nameof(button);
 
         /// <inheritdoc />
         UIComponent IUIComponentControl.Target => uiComponent;
@@ -49,10 +58,8 @@ namespace Vortex.Unity.Components.Misc.Controls
                 return;
             }
 
-            if (position < 0)
-                uiComponent.SetAction(events.Invoke);
-            else
-                uiComponent.SetAction(events.Invoke, position);
+            // -1 — первая кнопка (часть 0)
+            uiComponent.SetAction(events.Invoke, Mathf.Max(position, 0), button);
         }
 
         private void OnDisable()
@@ -62,10 +69,7 @@ namespace Vortex.Unity.Components.Misc.Controls
                 if (uiComponent == null)
                     return;
 #endif
-            if (position < 0)
-                uiComponent.SetAction(null);
-            else
-                uiComponent.SetAction(null, position);
+            uiComponent.SetAction(null, Mathf.Max(position, 0), button);
         }
     }
 }

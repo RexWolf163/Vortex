@@ -10,7 +10,19 @@ namespace Vortex.Unity.UI.Misc
 {
     /// <summary>
     /// Класс "доработанной" кнопки.
-    /// Транслирует события Нажал, Отпустил, Вошел в границы и вышел за границы
+    /// Транслирует события Нажал, Отпустил, Вошел в границы и вышел за границы.
+    /// <list type="bullet">
+    /// <item>Фильтр кнопки указателя: принимаются только ЛКМ и ПКМ (<see cref="ClickButton"/>); события остальных кнопок
+    /// (СКМ и т.п.) игнорируются — ни визуала, ни клика. Кнопка определяется по <see cref="PointerEventData.button"/>,
+    /// поэтому так же разделяются сигналы виртуального курсора (его UGUI-модуль отдаёт BaseClick как Left,
+    /// ContextClick как Right).</item>
+    /// <item>Клик ЛКМ — <see cref="OnClick"/> (и <c>onClick</c> инспектора), клик ПКМ — <see cref="OnAltClick"/>.
+    /// Режим фиксации клика (<see cref="ClickRegType"/>) общий для обеих кнопок.</item>
+    /// <item>Нажатие отслеживается по каждой кнопке отдельно; визуал Pressed — пока зажата хотя бы одна.
+    /// <see cref="OnPressed"/> / <see cref="OnReleased"/> — нажатие и отпускание любой принимаемой кнопки.</item>
+    /// <item>Программное нажатие (<see cref="Press()"/> / <see cref="Release()"/>) — ЛКМ; перегрузки с
+    /// <see cref="ClickButton"/> — выбранной кнопкой.</item>
+    /// </list>
     /// </summary>
     public class AdvancedButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler,
         IPointerUpHandler, IPointerClickHandler
@@ -23,6 +35,11 @@ namespace Vortex.Unity.UI.Misc
         /// в EventSystem-компоненте сцены.
         /// </summary>
         private const float TimeForClickMs = 200f;
+
+        /// <summary>
+        /// Число принимаемых кнопок — по <see cref="ClickButton"/>
+        /// </summary>
+        private static readonly int ButtonCount = Enum.GetValues(typeof(ClickButton)).Length;
 
         /// <summary>
         /// Способ фиксации кликов
@@ -43,17 +60,22 @@ namespace Vortex.Unity.UI.Misc
         }
 
         /// <summary>
-        /// Клик зарегистрирован согласно выбранной схеме
+        /// Клик ЛКМ зарегистрирован согласно выбранной схеме
         /// </summary>
         public event Action OnClick;
 
         /// <summary>
-        /// Нажатие на кнопку
+        /// Клик ПКМ зарегистрирован согласно выбранной схеме
+        /// </summary>
+        public event Action OnAltClick;
+
+        /// <summary>
+        /// Нажатие на кнопку (любой принимаемой кнопкой указателя)
         /// </summary>
         public event Action OnPressed;
 
         /// <summary>
-        /// Кнопка отпущена
+        /// Кнопка отпущена (любая принимаемая кнопка указателя)
         /// </summary>
         public event Action OnReleased;
 
@@ -67,7 +89,11 @@ namespace Vortex.Unity.UI.Misc
         /// </summary>
         public event Action OnExit;
 
+        /// <summary>
+        /// Клик ЛКМ
+        /// </summary>
         [SerializeField] private UnityEvent[] onClick;
+
         [SerializeField] private UnityEvent[] onHover;
         [SerializeField] private UnityEvent[] onExit;
 
@@ -76,15 +102,35 @@ namespace Vortex.Unity.UI.Misc
         [SerializeField, StateSwitcher(typeof(ButtonVisualState))]
         private UIStateSwitcher uiStateSwitcher;
 
-        private bool _pressed = false;
+        /// <summary>
+        /// Зажатые кнопки (индекс — <see cref="ClickButton"/>)
+        /// </summary>
+        private readonly bool[] _pressed = new bool[ButtonCount];
 
         private bool _inBorders = false;
 
-        private DateTime _clickTime;
+        /// <summary>
+        /// Время нажатия по кнопкам (индекс — <see cref="ClickButton"/>)
+        /// </summary>
+        private readonly DateTime[] _clickTime = new DateTime[ButtonCount];
+
+        /// <summary>
+        /// Зажата хотя бы одна кнопка
+        /// </summary>
+        private bool AnyPressed
+        {
+            get
+            {
+                foreach (var pressed in _pressed)
+                    if (pressed)
+                        return true;
+                return false;
+            }
+        }
 
         private void OnEnable()
         {
-            _pressed = false;
+            Array.Clear(_pressed, 0, _pressed.Length);
             uiStateSwitcher?.ResetStates();
             Set(ButtonVisualState.Free);
         }
@@ -102,7 +148,7 @@ namespace Vortex.Unity.UI.Misc
 
             // B-2: если палец/курсор всё ещё прижат, возвращаем визуал в Pressed,
             // а не сбрасываем в Hover. Сценарий: нажали → увели за пределы → вернули обратно.
-            Set(_pressed ? ButtonVisualState.Pressed : ButtonVisualState.Hover);
+            Set(AnyPressed ? ButtonVisualState.Pressed : ButtonVisualState.Hover);
 
             OnHover?.Invoke();
         }
@@ -112,7 +158,7 @@ namespace Vortex.Unity.UI.Misc
             _inBorders = false;
             foreach (var act in onExit)
                 act?.Invoke();
-            if (!_pressed)
+            if (!AnyPressed)
                 Set(ButtonVisualState.Free);
 
             OnExit?.Invoke();
@@ -120,43 +166,14 @@ namespace Vortex.Unity.UI.Misc
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            _pressed = true;
-            if (clickRegType == ClickRegType.OnTap)
-                Click();
-
-            Set(ButtonVisualState.Pressed);
-
-            _clickTime = DateTime.Now;
-
-            OnPressed?.Invoke();
+            if (TryGetButton(eventData, out var button))
+                Down(button);
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            _pressed = false;
-
-            // OnUpAnywhere: контракт режима — release фиксируется где угодно, даже если
-            // EventSystem классифицировала жест как drag. Если такое поведение нежелательно
-            // (типичный кейс — кнопка внутри ScrollRect), используй ClickRegType.OnClick
-            // или ClickRegType.OnUpInBorders: они идут через IPointerClickHandler и
-            // автоматически отсеивают drag.
-            if (clickRegType == ClickRegType.OnUpAnywhere)
-                Click();
-
-            // Внешний программный клик через Press()/Release(). EventSystem
-            // IPointerClickHandler в этом случае не вызовет (это не пользовательский input),
-            // поэтому режим OnClick/OnUpInBorders требует ручной обработки — по правилам
-            // своего режима: OnUpInBorders — без ограничения времени (внешнее нажатие
-            // всегда «в границах»), OnClick — с проверкой времени (смещение нулевое).
-            if (eventData == null
-                && (clickRegType == ClickRegType.OnUpInBorders
-                    || clickRegType == ClickRegType.OnClick
-                    && (DateTime.Now - _clickTime).TotalMilliseconds < TimeForClickMs))
-                Click();
-
-            Set(_inBorders ? ButtonVisualState.Hover : ButtonVisualState.Free);
-
-            OnReleased?.Invoke();
+            if (TryGetButton(eventData, out var button))
+                Up(button, false);
         }
 
         /// <summary>
@@ -173,60 +190,181 @@ namespace Vortex.Unity.UI.Misc
         /// </summary>
         public void OnPointerClick(PointerEventData eventData)
         {
+            if (!TryGetButton(eventData, out var button))
+                return;
+
             if (clickRegType == ClickRegType.OnUpInBorders)
             {
-                Click();
+                Click(button);
                 return;
             }
 
-            if (clickRegType == ClickRegType.OnClick
-                && (DateTime.Now - _clickTime).TotalMilliseconds < TimeForClickMs)
-                Click();
+            if (clickRegType == ClickRegType.OnClick && IsQuick(button))
+                Click(button);
         }
 
-        private void Click()
+        /// <summary>
+        /// Нажатие кнопкой указателя: визуал Pressed, в режиме OnTap — клик
+        /// </summary>
+        private void Down(ClickButton button)
         {
-            foreach (var act in onClick)
-                act?.Invoke();
+            _pressed[(int)button] = true;
+            if (clickRegType == ClickRegType.OnTap)
+                Click(button);
 
-            OnClick?.Invoke();
+            Set(ButtonVisualState.Pressed);
+
+            _clickTime[(int)button] = DateTime.Now;
+
+            OnPressed?.Invoke();
+        }
+
+        /// <summary>
+        /// Отпускание кнопки указателя
+        /// </summary>
+        /// <param name="button">Кнопка указателя</param>
+        /// <param name="external">Программное отпускание (<see cref="Release()"/>): UGUI не вызовет
+        /// <see cref="OnPointerClick"/>, клик режимов OnClick/OnUpInBorders фиксируется здесь</param>
+        private void Up(ClickButton button, bool external)
+        {
+            _pressed[(int)button] = false;
+
+            // OnUpAnywhere: контракт режима — release фиксируется где угодно, даже если
+            // EventSystem классифицировала жест как drag. Если такое поведение нежелательно
+            // (типичный кейс — кнопка внутри ScrollRect), используй ClickRegType.OnClick
+            // или ClickRegType.OnUpInBorders: они идут через IPointerClickHandler и
+            // автоматически отсеивают drag.
+            if (clickRegType == ClickRegType.OnUpAnywhere)
+                Click(button);
+
+            // Внешний программный клик через Press()/Release(). EventSystem
+            // IPointerClickHandler в этом случае не вызовет (это не пользовательский input),
+            // поэтому режим OnClick/OnUpInBorders требует ручной обработки — по правилам
+            // своего режима: OnUpInBorders — без ограничения времени (внешнее нажатие
+            // всегда «в границах»), OnClick — с проверкой времени (смещение нулевое).
+            if (external
+                && (clickRegType == ClickRegType.OnUpInBorders
+                    || clickRegType == ClickRegType.OnClick && IsQuick(button)))
+                Click(button);
+
+            Set(AnyPressed
+                ? ButtonVisualState.Pressed
+                : _inBorders
+                    ? ButtonVisualState.Hover
+                    : ButtonVisualState.Free);
+
+            OnReleased?.Invoke();
+        }
+
+        /// <summary>
+        /// Нажатие кнопки длилось меньше <see cref="TimeForClickMs"/>
+        /// </summary>
+        private bool IsQuick(ClickButton button) =>
+            (DateTime.Now - _clickTime[(int)button]).TotalMilliseconds < TimeForClickMs;
+
+        /// <summary>
+        /// Фильтр кнопки указателя: ЛКМ и ПКМ принимаются, остальные — нет
+        /// </summary>
+        private static bool TryGetButton(PointerEventData eventData, out ClickButton button)
+        {
+            switch (eventData.button)
+            {
+                case PointerEventData.InputButton.Left:
+                    button = ClickButton.Left;
+                    return true;
+                case PointerEventData.InputButton.Right:
+                    button = ClickButton.Right;
+                    return true;
+                default:
+                    button = default;
+                    return false;
+            }
+        }
+
+        private void Click(ClickButton button)
+        {
+            switch (button)
+            {
+                case ClickButton.Left:
+                    foreach (var act in onClick)
+                        act?.Invoke();
+                    OnClick?.Invoke();
+                    break;
+                case ClickButton.Right:
+                    OnAltClick?.Invoke();
+                    break;
+            }
         }
 
         private void Set(ButtonVisualState state) => uiStateSwitcher?.Set(state);
 
         /// <summary>
-        /// Внешнее управление нажатием
+        /// Внешнее управление нажатием — ЛКМ
         /// </summary>
-        public void Press() => OnPointerDown(null);
+        public void Press() => Press(ClickButton.Left);
 
         /// <summary>
-        /// Внешнее управление нажатием
+        /// Внешнее управление нажатием выбранной кнопкой указателя
         /// </summary>
-        public void Release()
+        public void Press(ClickButton button) => Down(button);
+
+        /// <summary>
+        /// Внешнее управление отпусканием — ЛКМ
+        /// </summary>
+        public void Release() => Release(ClickButton.Left);
+
+        /// <summary>
+        /// Внешнее управление отпусканием выбранной кнопки указателя; кнопка не зажата — ничего
+        /// </summary>
+        public void Release(ClickButton button)
         {
-            if (!_pressed)
+            if (!_pressed[(int)button])
                 return;
-            OnPointerUp(null);
+            Up(button, true);
         }
 
-        private Dictionary<UnityAction, Action> _wrappedActions;
+        private Dictionary<(UnityAction, ClickButton), Action> _wrappedActions;
 
-        public void AddOnClick(UnityAction currentAction)
+        /// <summary>
+        /// Подписать действие на клик ЛКМ
+        /// </summary>
+        public void AddOnClick(UnityAction currentAction) => AddOnClick(currentAction, ClickButton.Left);
+
+        /// <summary>
+        /// Подписать действие на клик выбранной кнопкой указателя: ЛКМ — <see cref="OnClick"/>, ПКМ —
+        /// <see cref="OnAltClick"/>. Повторная подписка того же действия на ту же кнопку — ничего
+        /// </summary>
+        public void AddOnClick(UnityAction currentAction, ClickButton button)
         {
-            _wrappedActions ??= new Dictionary<UnityAction, Action>();
+            _wrappedActions ??= new Dictionary<(UnityAction, ClickButton), Action>();
             // B-3: защита от двойной подписки одного UnityAction. Без неё повторный
             // AddOnClick перезаписывал словарь новым wrapper'ом, а старый wrapper
             // оставался подписан на OnClick — RemoveOnClick его уже не находил.
-            if (_wrappedActions.ContainsKey(currentAction)) return;
+            var key = (currentAction, button);
+            if (_wrappedActions.ContainsKey(key)) return;
             Action wrapper = currentAction.Invoke;
-            _wrappedActions[currentAction] = wrapper;
-            OnClick += wrapper;
+            _wrappedActions[key] = wrapper;
+            if (button == ClickButton.Right)
+                OnAltClick += wrapper;
+            else
+                OnClick += wrapper;
         }
 
-        public void RemoveOnClick(UnityAction currentAction)
+        /// <summary>
+        /// Снять действие с клика ЛКМ
+        /// </summary>
+        public void RemoveOnClick(UnityAction currentAction) => RemoveOnClick(currentAction, ClickButton.Left);
+
+        /// <summary>
+        /// Снять действие с клика выбранной кнопкой указателя
+        /// </summary>
+        public void RemoveOnClick(UnityAction currentAction, ClickButton button)
         {
-            if (_wrappedActions == null || !_wrappedActions.Remove(currentAction, out var wrapper)) return;
-            OnClick -= wrapper;
+            if (_wrappedActions == null || !_wrappedActions.Remove((currentAction, button), out var wrapper)) return;
+            if (button == ClickButton.Right)
+                OnAltClick -= wrapper;
+            else
+                OnClick -= wrapper;
         }
     }
 }

@@ -85,9 +85,9 @@ Base class for all parts. In Editor, automatically fills RectTransform to contai
 
 **UIComponentText** — supports Text (legacy), TextMeshPro, TextMeshProUGUI. Auto-discovers components in Editor (`[OnInspectorInit]`).
 
-**UIComponentButton** — supports Button and AdvancedButton. Tracks `_currentAction`, removes old listener before setting new. Cleanup in `OnDestroy`.
+**UIComponentButton** — supports Button and AdvancedButton. Holds one action per pointer button (`ClickButton`): `_currentAction` — LMB click (Button and AdvancedButton), `_currentAltAction` — RMB click (`AdvancedButton.OnAltClick` only). `PutData(action)` — LMB, `PutData(action, ClickButton)` — the chosen button; the previous action of that button is removed before the new one is set. An RMB action is not bound without an `AdvancedButton` (`Debug.LogWarning`). Both are cleaned up in `OnDestroy`.
 
-Programmatic control: `CallPress()` — `AdvancedButton` gets its `Press()` (visuals and press logic by its click registration mode), `Button` gets PointerDown ("pressed" visuals; `Button` has no press API of its own). `CallRelease()` — `AdvancedButton` gets its `Release()` (click by its mode rules; nothing without a preceding press), `Button` gets PointerUp and `onClick` if the button is active and interactable.
+Programmatic control: `CallPress()` — `AdvancedButton` gets its `Press()` (visuals and press logic by its click registration mode), `Button` gets PointerDown ("pressed" visuals; `Button` has no press API of its own). `CallRelease()` — `AdvancedButton` gets its `Release()` (click by its mode rules; nothing without a preceding press), `Button` gets PointerUp and `onClick` if the button is active and interactable. Overloads `CallPress(ClickButton)` / `CallRelease(ClickButton)` press with the chosen button: LMB — same as without the parameter, RMB — `AdvancedButton` only (`Press(ClickButton.Right)` / `Release(ClickButton.Right)`); `Button` has no RMB.
 
 **UIComponentGraphic** — supports SpriteRenderer and Image. Accepts both `Sprite` and `Texture2D` (auto-converts to Sprite). Editor-time type validation: only `SpriteRenderer` and `Image` are accepted.
 
@@ -112,8 +112,11 @@ component.SetSprite(icon);
 component.SetSprite(texture2D);          // auto-conversion
 component.SetAction(OnClick);
 component.SetAction(OnClick, 2);         // by position
+component.SetAction(OnContext, 0, ClickButton.Right);  // RMB click (AdvancedButton only)
 component.CallPress();                   // programmatic press of part 0's button
 component.CallRelease();                 // programmatic release (click by the button's rules)
+component.CallPress(0, ClickButton.Right);   // programmatic RMB press
+component.CallRelease(0, ClickButton.Right);
 component.SetSwitcher(SwitcherState.On);
 ```
 
@@ -148,6 +151,9 @@ The default -1 value is labeled "The setting will be applied to all components".
 | `SetAction(null)` | Current listener removed |
 | `CallPress` / `CallRelease` with no button at the position | `Debug.LogWarning`, return |
 | `CallRelease` on `AdvancedButton` without a preceding `CallPress` | Nothing happens |
+| `SetAction(action, pos, ClickButton.Right)` on a part without `AdvancedButton` | `Debug.LogWarning`, the action is not bound |
+| `CallPress` / `CallRelease` with `ClickButton.Right` on a `Button` | Nothing (`Button` has no RMB) |
+| `PutData()` | Button actions are LMB clicks only |
 | `PutData()` with array shorter than part count | Texts/buttons/graphics: missing entries are nullified (empty string / null / null). Switchers: processing breaks early |
 | `SetSprite(Texture2D)` | `Sprite` created via `Sprite.Create()` |
 | `position` out of range | `Debug.LogError` + return (positional methods), `IndexOutOfRangeException` (direct array access) |
