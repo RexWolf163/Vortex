@@ -11,10 +11,10 @@ Capabilities:
 - Scene-bound animations: Forward / Back / Pulse with offset and switch-point support
 - `StateView<TEnum>` — states on tweeners: the selected one goes Forward, the others Back; in the inspector — a state table and automatic hub creation (Sync)
 - `Alt+T` / `Ctrl+Alt+T` hotkeys — add a `TweenerHub` to an object or as a separate layer
-- 5 built-in TweenLogic types: color, CanvasGroup opacity, scale, fillAmount, pivot
+- Built-in TweenLogic types: color, CanvasGroup opacity, scale, fillAmount, pivot
 - Standalone fluent API for one-off code-driven animations
-- 16 easing types + AnimationCurve support
-- Shortcuts for common operations (Move, Scale, Fade, Color, Slider)
+- Built-in easings + AnimationCurve support
+- Shortcuts for common operations
 
 Out of scope:
 - Skeletal/sprite animations (Animator, DOTween)
@@ -51,7 +51,7 @@ TweenerSystem/
 ├── UniTaskTweener/
 │   ├── AsyncTween.cs           # Standalone fluent API
 │   ├── AsyncTweenExtensions.cs # Shortcuts (Move, Scale, Fade...)
-│   └── Easing.cs               # 16 easing types
+│   └── Easing.cs               # Easing types
 ├── Editor/
 │   ├── StateViewDrawer.cs      # StateView state header, Sync button (Odin)
 │   └── TweenerHubDrawer.cs     # Back / Forward buttons under a TweenerHub field (Odin)
@@ -75,10 +75,12 @@ tweenerHub.Pulse();         // toggle direction
 tweenerHub.Forward(true);   // instant transition (skip)
 ```
 
+Request order: `Forward()` / `Back()` without skip are deferred to the end of the frame (`TimeController.Accumulate`; a hub has one deferred request — the last one in the frame wins). A skip request runs immediately and removes the deferred one: the instant state is not overridden by a request made before it. For example, the hub's `OnEnable` in the Forward state defers `Forward()`; the owner's `Back(true)` that follows it leaves the hub in `Back` instead of opening it at the end of the frame.
+
 Lifecycle:
 - `Awake` — initializes all TweenLogic (`Init()`)
-- `OnEnable` — resumes queued animations
-- `OnDisable` — removed from `TimeController` queue
+- `OnEnable` — returns to the last requested state: was Forward — `Forward()` (animated, at the end of the frame), otherwise `Back(true)`
+- `OnDisable` — the deferred request is removed from the `TimeController` queue
 - `OnDestroy` — `DeInit()` on all TweenLogic
 
 In the inspector, every `TweenerHub` field gets **Back** and **Forward** buttons below it (`Editor/TweenerHubDrawer.cs`): check the animation without selecting the hub itself. Outside Play Mode the switch is instant, in Play Mode it animates; while the field is empty the buttons are disabled. The buttons also appear on elements of the `StateView` hub array.
@@ -103,7 +105,7 @@ Abstract methods:
 | `OnStart()` | Animation start callback |
 | `OnEnd()` | Animation end callback |
 
-State: `_isForward`, `_progress` (0..1), `_cts` (CancellationTokenSource). Supports mid-animation direction change with elapsed time recalculation.
+A direction change mid-animation continues from the current point without a jump: the remainder plays at the same speed.
 
 `internal SetProgress(float)` — instantly sets the logic to a 0…1 point without time (for `FloatDataTweener`): cancels a running tween, applies the value by the preset curve; the `offOnStartPoint` / `offOnEndPoint` flags work at the ends. Delays and duration are ignored; `OnStart`/`OnEnd` and the `Pulse` continuation are not called. `Forward`/`Back` behaviour after setting an intermediate point is outside the contract (the animation runs from the end).
 
@@ -164,7 +166,6 @@ Design:
 
 - A `[Serializable]` class — a field of any MonoBehaviour; `state` (current state) and `hubs` (the hubs) are serialized.
 - Hubs follow the order of enum values (`Enum.GetValues`), not their numbers: enums with gaps (`A = 0, B = 5`) work.
-- The shared part is the non-generic base `StateViewBase`: a single drawer serves a field with any enum.
 - The field has no lifecycle. On enable the hubs return to their last position by themselves (initially `Back`); to bring them to the saved `state`, the owner calls `Apply()`.
 - An empty array element is skipped.
 
@@ -172,7 +173,7 @@ Inspector (`StateViewDrawer`, Odin):
 
 - above the field — a state table, as with `[StateSwitcher]`: index, caption (from the enum value's `Tooltip` / `LabelText`, otherwise its name), the assigned hub or `[None]`; the active state is highlighted;
 - clicking a row switches the state with Undo; outside Play Mode the hubs switch instantly;
-- **Sync** — fits the array length to the number of states and creates, for every empty state, a child layer of the owner `[{field}_{state}_Tween]` with a `TweenerHub`, like `Ctrl+Alt+T`. Layers are ordered as in the enum; everything is undone in one step. A prefab asset in the Project window is not synced — open the prefab.
+- **Sync** — fits the array length to the number of states and creates, for every empty state, a child layer of the owner `[{field}_{state}_Tween]` with a `TweenerHub`, like `Ctrl+Alt+T`. Layers are ordered as in the enum; everything is undone in one step. A prefab asset in the Project window is not synced — an error is logged, open the prefab.
 
 ### Hotkeys
 
@@ -183,7 +184,7 @@ For selected scene objects or objects of an open prefab (`UI/UIBuilder/Shortcuts
 | `Alt+T` | `Tools/Vortex/UI/Add TweenerHub` | Add a `TweenerHub` to the object itself; skipped where one already exists |
 | `Ctrl+Alt+T` | `Tools/Vortex/UI/Add TweenerHub Layer` | A child layer `[TweenerHub]` with a hub: first in the hierarchy, at the zero point, on a plain `Transform` (`RectTransform` is removed); new layers are selected |
 
-Undone in one step. The menu items live in the `UIBuilder` package together with the other layout hotkeys; adding the component and creating the layer is shared code in `EditorTools/HierarchyTools/HierarchyLayers.cs`, also used by the `StateView` Sync.
+Undone in one step.
 
 ---
 
@@ -212,7 +213,7 @@ new AsyncTween()
 | `SetToken(CancellationToken)` | External cancellation token |
 | `Run()` | Start (returns self for chaining). Parameters reset after launch |
 | `Kill()` | Cancel animation, invokes `OnKill` |
-| `SetPause(bool)` | Freeze / release: while paused, time does not accumulate and the value holds; after release the animation continues from the same point. Instance flag — survives `Run` and `Kill`: a run started while paused starts frozen |
+| `SetPause(bool)` | Freeze / release: while paused, time does not accumulate, the value holds, `OnUpdate` is not called; `Kill` and the cancellation token work as usual; after release the animation continues from the same point. Instance flag — survives `Run` and `Kill`: a run started while paused starts frozen |
 
 Properties: `Progress` (float 0..1), `IsPlaying` (bool), `IsPaused` (bool).
 
@@ -248,16 +249,8 @@ new AsyncTween().SetPivot(rectTransform, newPivot, 0.3f).Run();
 
 | Situation | Behavior |
 |-----------|----------|
-| Direction change mid-animation | Correct elapsed time recalculation |
 | `AsyncTween` with `duration ≤ 0` | Instant apply + `OnComplete` (does not wait for pause) |
-| `AsyncTween` paused (`SetPause(true)`) | The loop runs, time does not accumulate, `OnUpdate` is not called; `Kill` and the cancellation token work as usual |
-| `TweenerHub` on `OnDisable` | Removed from `TimeController` queue |
-| `Forward(skip: true)` | Instant transition without animation |
 | `Pulse()` during animation | Pulse queued after current tween |
-| `CanvasOpacityLogic` Forward→Back | `blocksRaycasts` managed asymmetrically |
-| `Kill()` on `AsyncTween` | Cancelled via `CancellationTokenSource`, `OnComplete` not called, `OnKill` invoked |
 | `Run()` after `Set()` | Fluent chain parameters reset (`ResetParams`), but `OnKill` preserved until completion or next `Kill` |
 | Re-`Run()` without `Set()` | Instant apply (`duration = 0`), `OnComplete` called |
-| A `StateView` state has no hub | `Set` / `Apply` skip the empty element |
 | A value removed from the `StateView` enum | Sync shortens the array; the removed state's layer stays in the hierarchy — delete it manually |
-| Sync on a prefab asset in the Project window | Error logged: layers are created only in a scene or an open prefab |

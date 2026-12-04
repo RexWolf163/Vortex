@@ -9,7 +9,9 @@ namespace Vortex.Unity.UI.TweenerSystem
     ///
     /// На Awake, все твиннеры сбрасывются в нулевое состояние.
     /// Если управляющий запрос приходит без skip в момент, когда хаб отключен,
-    /// то анимация начнется только после включения
+    /// то анимация начнется только после включения.
+    /// Запрос без skip выполняется в конце кадра (последний за кадр побеждает); запрос со skip выполняется сразу и
+    /// снимает отложенный — мгновенное состояние не перебивается запросом, сделанным до него
     /// </summary>
     public class TweenerHub : MonoBehaviour
     {
@@ -51,7 +53,12 @@ namespace Vortex.Unity.UI.TweenerSystem
 #endif
             _isForward = true;
             if (skip)
+            {
+                // Мгновенный переход отменяет отложенный до конца кадра запрос (например, Back() из OnEnable или
+                // прошлого кадра) — иначе тот сработал бы позже и перебил итоговое состояние
+                TimeController.RemoveCall(this);
                 CallForward(true);
+            }
             else if (isActiveAndEnabled)
                 TimeController.Accumulate(CallForward, this);
         }
@@ -64,7 +71,12 @@ namespace Vortex.Unity.UI.TweenerSystem
             _isForward = false;
 
             if (skip)
+            {
+                // Мгновенный переход отменяет отложенный до конца кадра запрос (например, Forward() из OnEnable или
+                // прошлого кадра) — иначе тот сработал бы позже и перебил итоговое состояние
+                TimeController.RemoveCall(this);
                 CallBack(true);
+            }
             else if (isActiveAndEnabled)
                 TimeController.Accumulate(CallBack, this);
         }
