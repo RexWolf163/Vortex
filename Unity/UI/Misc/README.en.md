@@ -28,7 +28,7 @@ Visual states (via `UIStateSwitcher`): Free, Hover, Pressed.
 
 If a custom distance threshold is needed, set it globally via `EventSystem.current.pixelDragThreshold` (a Unity setting that affects all of UGUI).
 
-**Pointer button filter.** The button accepts only LMB and RMB — `ClickButton.Left` / `ClickButton.Right` (the button is read from `PointerEventData.button`). Events of other buttons (MMB etc.) are ignored entirely: no visuals, no click.
+**Pointer button filter.** The button accepts only LMB and RMB — `ClickButton.Left` / `ClickButton.Right` (the button is read from `PointerEventData.button`), and of those only the ones checked in the `buttons` field (`ClickButtonMask`, multi-select, both by default; check — `Accepts(ClickButton)`). Events of other buttons (MMB etc.) and of unchecked ones are ignored entirely: no visuals, no click. The filter applies to programmatic presses too: `Press(ClickButton)` with an unchecked button does nothing, and so does `Press()` (LMB) with `Left` unchecked — hotkeys (`InputActionHandler`, `KeyboardHandler`) will not press such a button. An action bound to an unchecked button (`AddOnClick(action, button)` — `UIComponentButton` and `SetActionComponent` bind through it) is subscribed but will not fire until the button is checked: `Debug.LogWarning` on binding. Inspector `onClick[]` is not checked.
 
 | Pointer button | Click | Virtual cursor (`VirtualCursorInputModule`) |
 |---|---|---|
@@ -40,7 +40,7 @@ The click registration mode is shared by both buttons. The press is tracked per 
 
 Events (Action): `OnClick` (LMB), `OnAltClick` (RMB), `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
 UnityEvents (arrays): `onClick[]` (LMB), `onHover[]`, `onExit[]`.
-External control: `Press()` / `Release()` — LMB, overloads `Press(ClickButton)` / `Release(ClickButton)` — the chosen button; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — LMB click, overloads `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — click of the chosen button (RMB — `OnAltClick`).
+External control: `Press()` / `Release()` — LMB, overloads `Press(ClickButton)` / `Release(ClickButton)` — the chosen button (subject to the `buttons` filter); `Accepts(ClickButton)` — whether the button takes this pointer button into account; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — LMB click, overloads `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — click of the chosen button (RMB — `OnAltClick`).
 
 Notes:
 - `OnPointerEnter` keeps the Pressed visual when the button is still held (scenario: pressed → cursor leaves → cursor returns).
@@ -50,7 +50,11 @@ Notes:
 
 ### ClickButton
 
-Pointer button enum for `AdvancedButton` clicks and action binding (`UIComponentButton`, `SetActionComponent`): `Left` (LMB → `OnClick`), `Right` (RMB → `OnAltClick`). Extensible: a new button is a new value plus its handling in `AdvancedButton`.
+Pointer button enum for `AdvancedButton` clicks and action binding (`UIComponentButton`, `SetActionComponent`): `Left` (LMB → `OnClick`), `Right` (RMB → `OnAltClick`). Extensible: a new button is a new value, its bit in `ClickButtonMask` and its handling in `AdvancedButton`.
+
+### ClickButtonMask
+
+`[Flags]` set of pointer buttons — the `AdvancedButton.buttons` filter: `None`, `Left`, `Right`; the value bit is `1 << (int)ClickButton`.
 
 ### DataStorage
 
@@ -318,6 +322,9 @@ The list is instantiated into the `Canvas` on first open, deactivated on close, 
 | `AdvancedButton.Press()` / `Release()` externally | Works without pointer events (LMB; with `ClickButton` — the chosen button); in `OnClick` mode the shift is treated as zero and the time check is applied |
 | `AdvancedButton.AddOnClick(action)` repeated with the same `action` and the same button | Ignored (idempotent); `RemoveOnClick` still detaches the wrapper |
 | `AdvancedButton`: MMB press (or any button other than LMB/RMB) | Ignored: no Pressed visual, no click, no `OnPressed`/`OnReleased` |
+| `AdvancedButton`: press with a button unchecked in `buttons` (pointer or `Press`) | Ignored the same way as MMB |
+| `AdvancedButton.AddOnClick(action, button)` with a button unchecked in `buttons` | The action is subscribed but does not fire; `Debug.LogWarning` on binding |
+| `AdvancedButton`: an old prefab without the `buttons` field | Default value — both buttons, behaviour unchanged |
 | `AdvancedButton`: RMB click | `OnAltClick`; `OnClick` and `onClick[]` are not invoked |
 | `AdvancedButton.OnPointerEnter` after exit with the button held | The visual returns to Pressed rather than Hover |
 | `CounterViewBase.OnEnable` with an empty source | NRE on `StorageValue.OnUpdateLink += ...` (fail-fast) |

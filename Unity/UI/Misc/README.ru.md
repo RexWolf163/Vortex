@@ -28,7 +28,7 @@
 
 Если нужен собственный порог дистанции — выставляется глобально через `EventSystem.current.pixelDragThreshold` (Unity-настройка, влияет на всё UGUI).
 
-**Фильтр кнопки указателя.** Кнопка принимает только ЛКМ и ПКМ — `ClickButton.Left` / `ClickButton.Right` (кнопка определяется по `PointerEventData.button`). События остальных кнопок (СКМ и т.п.) игнорируются целиком: ни визуала, ни клика.
+**Фильтр кнопки указателя.** Кнопка принимает только ЛКМ и ПКМ — `ClickButton.Left` / `ClickButton.Right` (кнопка определяется по `PointerEventData.button`), и из них — отмеченные в поле `buttons` (`ClickButtonMask`, мультивыбор, по умолчанию обе; проверка — `Accepts(ClickButton)`). События остальных кнопок (СКМ и т.п.) и неотмеченных игнорируются целиком: ни визуала, ни клика. Фильтр действует и на программное нажатие: `Press(ClickButton)` неотмеченной кнопкой — ничего, `Press()` (ЛКМ) при снятом `Left` — тоже, поэтому хоткеи (`InputActionHandler`, `KeyboardHandler`) такую кнопку не нажмут. Действие, привязанное к неотмеченной кнопке (`AddOnClick(action, button)` — через него привязывают `UIComponentButton` и `SetActionComponent`), подписывается, но не сработает, пока кнопку не отметят: при привязке — `Debug.LogWarning`. `onClick[]` из инспектора не проверяется.
 
 | Кнопка указателя | Клик | Виртуальный курсор (`VirtualCursorInputModule`) |
 |---|---|---|
@@ -40,7 +40,7 @@
 
 Events (Action): `OnClick` (ЛКМ), `OnAltClick` (ПКМ), `OnPressed`, `OnReleased`, `OnHover`, `OnExit`.
 UnityEvents (массивы): `onClick[]` (ЛКМ), `onHover[]`, `onExit[]`.
-Внешнее управление: `Press()` / `Release()` — ЛКМ, перегрузки `Press(ClickButton)` / `Release(ClickButton)` — выбранной кнопкой; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — клик ЛКМ, перегрузки `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — клик выбранной кнопки (ПКМ — `OnAltClick`).
+Внешнее управление: `Press()` / `Release()` — ЛКМ, перегрузки `Press(ClickButton)` / `Release(ClickButton)` — выбранной кнопкой (с учётом фильтра `buttons`); `Accepts(ClickButton)` — учитывает ли кнопка эту кнопку указателя; `AddOnClick(UnityAction)` / `RemoveOnClick(UnityAction)` — клик ЛКМ, перегрузки `AddOnClick(UnityAction, ClickButton)` / `RemoveOnClick(UnityAction, ClickButton)` — клик выбранной кнопки (ПКМ — `OnAltClick`).
 
 Особенности:
 - `OnPointerEnter` сохраняет визуал Pressed, если кнопка ещё прижата (сценарий «нажали → увели за пределы → вернули обратно»).
@@ -50,7 +50,11 @@ UnityEvents (массивы): `onClick[]` (ЛКМ), `onHover[]`, `onExit[]`.
 
 ### ClickButton
 
-Enum кнопки указателя для клика `AdvancedButton` и привязки действий (`UIComponentButton`, `SetActionComponent`): `Left` (ЛКМ → `OnClick`), `Right` (ПКМ → `OnAltClick`). Расширяемый: новая кнопка — новое значение и её обработка в `AdvancedButton`.
+Enum кнопки указателя для клика `AdvancedButton` и привязки действий (`UIComponentButton`, `SetActionComponent`): `Left` (ЛКМ → `OnClick`), `Right` (ПКМ → `OnAltClick`). Расширяемый: новая кнопка — новое значение, её бит в `ClickButtonMask` и её обработка в `AdvancedButton`.
+
+### ClickButtonMask
+
+`[Flags]`-набор кнопок указателя — фильтр `AdvancedButton.buttons`: `None`, `Left`, `Right`; бит значения — `1 << (int)ClickButton`.
 
 ### DataStorage
 
@@ -318,6 +322,9 @@ Callback `Select()` всегда возвращает оригинальный (
 | `AdvancedButton.Press()` / `Release()` извне | Работает без pointer-событий (ЛКМ; с `ClickButton` — выбранной кнопкой); в режиме `OnClick` смещение считается нулевым, проверка времени применяется |
 | `AdvancedButton.AddOnClick(action)` повторно с тем же `action` и той же кнопкой | Игнорируется (идемпотентно); `RemoveOnClick` всё равно снимет wrapper |
 | `AdvancedButton`: нажатие СКМ (или другой кнопкой, кроме ЛКМ/ПКМ) | Игнорируется: ни визуала Pressed, ни клика, ни `OnPressed`/`OnReleased` |
+| `AdvancedButton`: нажатие кнопкой, снятой в `buttons` (указателем или `Press`) | Игнорируется так же, как СКМ |
+| `AdvancedButton.AddOnClick(action, button)` с кнопкой, снятой в `buttons` | Действие подписано, но не срабатывает; `Debug.LogWarning` при привязке |
+| `AdvancedButton`: старый префаб без поля `buttons` | Значение по умолчанию — обе кнопки, поведение не меняется |
 | `AdvancedButton`: клик ПКМ | `OnAltClick`; `OnClick` и `onClick[]` не вызываются |
 | `AdvancedButton.OnPointerEnter` после exit с зажатой кнопкой | Визуал возвращается в Pressed, не в Hover |
 | `CounterViewBase.OnEnable` при пустом источнике | NRE на `StorageValue.OnUpdateLink += ...` (fail-fast) |

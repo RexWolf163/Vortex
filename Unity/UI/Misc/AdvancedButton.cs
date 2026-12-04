@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Sirenix.OdinInspector;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -12,10 +13,11 @@ namespace Vortex.Unity.UI.Misc
     /// Класс "доработанной" кнопки.
     /// Транслирует события Нажал, Отпустил, Вошел в границы и вышел за границы.
     /// <list type="bullet">
-    /// <item>Фильтр кнопки указателя: принимаются только ЛКМ и ПКМ (<see cref="ClickButton"/>); события остальных кнопок
-    /// (СКМ и т.п.) игнорируются — ни визуала, ни клика. Кнопка определяется по <see cref="PointerEventData.button"/>,
-    /// поэтому так же разделяются сигналы виртуального курсора (его UGUI-модуль отдаёт BaseClick как Left,
-    /// ContextClick как Right).</item>
+    /// <item>Фильтр кнопки указателя: принимаются только ЛКМ и ПКМ (<see cref="ClickButton"/>), и из них — отмеченные в
+    /// поле <c>buttons</c> (<see cref="ClickButtonMask"/>, по умолчанию обе; <see cref="Accepts"/>); события остальных
+    /// кнопок (СКМ и т.п., неотмеченные) игнорируются — ни визуала, ни клика. Кнопка определяется по
+    /// <see cref="PointerEventData.button"/>, поэтому так же разделяются сигналы виртуального курсора (его UGUI-модуль
+    /// отдаёт BaseClick как Left, ContextClick как Right).</item>
     /// <item>Клик ЛКМ — <see cref="OnClick"/> (и <c>onClick</c> инспектора), клик ПКМ — <see cref="OnAltClick"/>.
     /// Режим фиксации клика (<see cref="ClickRegType"/>) общий для обеих кнопок.</item>
     /// <item>Нажатие отслеживается по каждой кнопке отдельно; визуал Pressed — пока зажата хотя бы одна.
@@ -98,6 +100,15 @@ namespace Vortex.Unity.UI.Misc
         [SerializeField] private UnityEvent[] onExit;
 
         [SerializeField] private ClickRegType clickRegType = ClickRegType.OnClick;
+
+        /// <summary>
+        /// Кнопки указателя, которые учитывает кнопка (по умолчанию обе). Неучтённая кнопка игнорируется целиком: ни
+        /// визуала, ни клика, ни <see cref="OnPressed"/>/<see cref="OnReleased"/>; программное нажатие ею
+        /// (<see cref="Press(ClickButton)"/>) — тоже ничего; привязка действия к ней
+        /// (<see cref="AddOnClick(UnityAction, ClickButton)"/>) — предупреждение в лог
+        /// </summary>
+        [SerializeField, EnumToggleButtons]
+        private ClickButtonMask buttons = ClickButtonMask.Left | ClickButtonMask.Right;
 
         [SerializeField, StateSwitcher(typeof(ButtonVisualState))]
         private UIStateSwitcher uiStateSwitcher;
@@ -263,22 +274,29 @@ namespace Vortex.Unity.UI.Misc
             (DateTime.Now - _clickTime[(int)button]).TotalMilliseconds < TimeForClickMs;
 
         /// <summary>
-        /// Фильтр кнопки указателя: ЛКМ и ПКМ принимаются, остальные — нет
+        /// Кнопка учитывает эту кнопку указателя (фильтр <see cref="buttons"/>)
         /// </summary>
-        private static bool TryGetButton(PointerEventData eventData, out ClickButton button)
+        public bool Accepts(ClickButton button) => (buttons & (ClickButtonMask)(1 << (int)button)) != 0;
+
+        /// <summary>
+        /// Фильтр кнопки указателя: ЛКМ и ПКМ, отмеченные в <see cref="buttons"/>, принимаются; остальные — нет
+        /// </summary>
+        private bool TryGetButton(PointerEventData eventData, out ClickButton button)
         {
             switch (eventData.button)
             {
                 case PointerEventData.InputButton.Left:
                     button = ClickButton.Left;
-                    return true;
+                    break;
                 case PointerEventData.InputButton.Right:
                     button = ClickButton.Right;
-                    return true;
+                    break;
                 default:
                     button = default;
                     return false;
             }
+
+            return Accepts(button);
         }
 
         private void Click(ClickButton button)
@@ -304,9 +322,13 @@ namespace Vortex.Unity.UI.Misc
         public void Press() => Press(ClickButton.Left);
 
         /// <summary>
-        /// Внешнее управление нажатием выбранной кнопкой указателя
+        /// Внешнее управление нажатием выбранной кнопкой указателя; кнопка не учитывается фильтром — ничего
         /// </summary>
-        public void Press(ClickButton button) => Down(button);
+        public void Press(ClickButton button)
+        {
+            if (Accepts(button))
+                Down(button);
+        }
 
         /// <summary>
         /// Внешнее управление отпусканием — ЛКМ
@@ -332,10 +354,16 @@ namespace Vortex.Unity.UI.Misc
 
         /// <summary>
         /// Подписать действие на клик выбранной кнопкой указателя: ЛКМ — <see cref="OnClick"/>, ПКМ —
-        /// <see cref="OnAltClick"/>. Повторная подписка того же действия на ту же кнопку — ничего
+        /// <see cref="OnAltClick"/>. Повторная подписка того же действия на ту же кнопку — ничего. Кнопка указателя не
+        /// учитывается фильтром (<see cref="Accepts"/>) — действие подписывается, но предупреждение в лог: оно не
+        /// сработает, пока кнопку не отметят в фильтре
         /// </summary>
         public void AddOnClick(UnityAction currentAction, ClickButton button)
         {
+            if (!Accepts(button))
+                Debug.LogWarning($"[AdvancedButton: {name}] Действие привязано к кнопке указателя {button}, но она не " +
+                                 "отмечена в фильтре кнопок — действие не сработает", this);
+
             _wrappedActions ??= new Dictionary<(UnityAction, ClickButton), Action>();
             // B-3: защита от двойной подписки одного UnityAction. Без неё повторный
             // AddOnClick перезаписывал словарь новым wrapper'ом, а старый wrapper
