@@ -5,6 +5,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Settings;
+using Vortex.Core.DatabaseSystem;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.SettingsSystem.Bus;
 using Vortex.Unity.DatabaseSystem.Presets;
@@ -88,7 +89,8 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
         /// Привести ассеты к правилу пресета базы: нет записи — создаётся в группе базы (не задана — в группе по
         /// умолчанию); на записи остаётся ровно одна метка базы — первая по порядку <c>databaseLabels</c> из уже
         /// стоящих, нет ни одной — первая метка базы; запись переносится в группу базы, если она задана. Отсутствующая
-        /// в настройках Addressables метка создаётся. Возвращает число приведённых.
+        /// в настройках Addressables метка создаётся. Возвращает число приведённых. Если хоть один пресет приведён,
+        /// индекс базы в редакторе перезагружается (<see cref="IDriverEditor.ReloadDatabase"/>).
         /// </summary>
         /// <remarks>
         /// Пропускаются (с причиной в <paramref name="skipped"/>, если передан): путь без ассета и ассет, входящий в
@@ -146,6 +148,8 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
 
             settings.SetDirty(AddressableAssetSettings.ModificationEvent.EntryModified, null, true);
             AssetDatabase.SaveAssets();
+            if (marked > 0)
+                ReloadEditorIndex();
             return marked;
         }
 
@@ -167,7 +171,8 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
         /// Перенести все записи базы в группу Addressables: явные записи пресетов базы (<see cref="IRecordPreset"/>),
         /// несущие хотя бы одну метку базы из <c>DatabaseSettings</c>. Записи папок (даже с меткой базы — папка не
         /// пресет) и записи других ассетов не трогаются. Записи, уже стоящие в группе, и записи групп только для чтения
-        /// тоже. Возвращает число перенесённых.
+        /// тоже. Возвращает число перенесённых. Если хоть одна запись перенесена, индекс базы в редакторе
+        /// перезагружается (<see cref="IDriverEditor.ReloadDatabase"/>).
         /// </summary>
         /// <param name="groupGuid">GUID целевой группы</param>
         /// <exception cref="InvalidOperationException">Addressable Asset Settings не созданы, метки базы не заданы, группа
@@ -197,10 +202,18 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver.Editor
             {
                 settings.SetDirty(AddressableAssetSettings.ModificationEvent.EntryMoved, entries, true);
                 AssetDatabase.SaveAssets();
+                ReloadEditorIndex();
             }
 
             return entries.Count;
         }
+
+        /// <summary>
+        /// Перезагрузить индекс базы в редакторе: сам он обновляется только при перезагрузке домена, а правка записей
+        /// Addressables его не задевает. Addressables в редакторе к этому моменту уже видит правку — событие
+        /// <c>SetDirty</c> сбросило его кэш поиска по меткам.
+        /// </summary>
+        private static void ReloadEditorIndex() => (Database.GetDriver() as IDriverEditor)?.ReloadDatabase();
 
         /// <summary>
         /// Группа базы по GUID: пусто — <c>null</c> (группа не задана)

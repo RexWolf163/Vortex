@@ -5,11 +5,11 @@
 
 ## Назначение
 
-Editor-инструмент вёрстки: создаёт под выбранным объектом готовый UI-слой из префаба-примитива за одно действие — контейнер `UIComponent`, экземпляр примитива внутри, собранные части и нужные `Set*Component` со связями.
+Editor-инструмент вёрстки: создаёт под выбранным объектом готовый UI-слой из префаба-примитива за одно действие — контейнер `UIComponent`, экземпляр примитива внутри, собранные части и нужные `Set*Component` со связями. Отдельный пункт собирает каркас окна интерфейса (`UserInterface` с твинером, подложкой и контейнером) и, по желанию, его пресет в базе данных.
 
 Возможности:
 - Каталог примитивов по папке (с подпапками), выбор из выпадающего списка с группировкой по подпапкам
-- Контекстное меню Hierarchy: `Vortex Primitives/Create Text`, `Vortex Primitives/Create Button`
+- Контекстное меню Hierarchy: `Vortex Primitives/Create Text`, `Vortex Primitives/Create Button`, `Vortex Primitives/Create UserInterface`
 - Параметры окна зависят от состава выбранного примитива: секция показывается, только если в нём есть нужная часть
 - Настройки модулей на странице `Project Settings → Vortex/UIBuilder`, файл вне `Assets` — в сборку не попадает
 - Одна запись Undo на всё создание; ошибка сборки откатывает созданное
@@ -27,7 +27,13 @@ Editor-инструмент вёрстки: создаёт под выбранн
 | `ui.vortex.unity.components` | `SetTextComponent`, `SetSpriteComponent`, `SetActionComponent` |
 | `ru.vortex.unity.localization` | `[LocalizationKey]` — селектор ключа в секции локали |
 | `ru.vortex.unity.editortools` | `SearchablePopup` — выпадающий список примитивов |
+| `ru.vortex.unity.uiprovider` | Create UserInterface: `UserInterface`, `UserInterfacePreset` |
+| `ru.vortex.unity.database` | Create UserInterface: пометка пресета для базы (`DatabasePresetAddressables`, при `ENABLE_ADDRESSABLES`) |
+| `ru.vortex.unity.assetcachesystem` | Create UserInterface: `DataStorageTransport` — загрузчик содержимого (при `ENABLE_ADDRESSABLES`) |
+| `ru.vortex.unity.virtualcursorsystem` | Create UserInterface: `FocusGroup` на контейнере (при `USING_VORTEX_CURSOR`) |
 | Odin Inspector | Отрисовка настроек и секций (`PropertyTree`, `[FolderPath]`, `[ValueDropdown]`) |
+
+Сборки AssetCacheSystem и VirtualCursorSystem собираются только со своими символами; без символа соответствующий компонент не добавляется, остальное работает.
 
 ---
 
@@ -36,6 +42,8 @@ Editor-инструмент вёрстки: создаёт под выбранн
 1. `Project Settings → Vortex/UIBuilder` — указать папку примитивов для каждого модуля, при желании префаб, имя и размер по умолчанию.
 2. ПКМ по объекту в Hierarchy → `Vortex Primitives/Create Text` или `Create Button`.
 3. В окне выбрать примитив, имя слоя, заполнить секции → «Создать».
+
+Окно интерфейса: ПКМ по объекту в Hierarchy → `Vortex Primitives/Create UserInterface` → заполнить поля (см. «Создание интерфейса») → «Создать».
 
 ---
 
@@ -48,6 +56,8 @@ UIBuilder/
 ├── UIBuilderSettingsProvider.cs    # Страница Project Settings → Vortex/UIBuilder
 ├── UIBuilderCreateWindow.cs        # Окно параметров создания
 ├── UIBuilderCatalog.cs             # Каталог префабов папки (с подпапками)
+├── UserInterfaceCreateWindow.cs    # Create UserInterface: пункт меню, окно, память выбора
+├── UserInterfaceBuilder.cs         # Create UserInterface: сборка каркаса окна и пресета
 ├── Shortcuts/                      # Горячие клавиши вёрстки (общий код — EditorTools/HierarchyTools)
 │   ├── BackgroundLayerShortcut.cs  # Alt+I — слой Background с Image
 │   ├── TweenerHubShortcut.cs       # Alt+T / Ctrl+Alt+T — TweenerHub на объект / слоем
@@ -121,6 +131,62 @@ UIBuilder/
 5. `module.Apply`: секции, у которых после сбора есть части нужного типа.
 6. Слой активируется, группа Undo сворачивается, созданный слой выделяется.
 
+## Создание интерфейса (Create UserInterface)
+
+`Vortex Primitives/Create UserInterface` — каркас окна интерфейса по образцу `Hub.prefab` под активным выделенным объектом. Это не модуль: примитива и секций у интерфейса нет, окно и сборка свои (`UserInterfaceCreateWindow`, `UserInterfaceBuilder`).
+
+### Поля окна
+
+| Поле | Описание |
+|------|----------|
+| Название | Имя корня интерфейса и, если создаётся, ассета пресета. Начинается с буквы, годится в имя файла |
+| Подложка-крышка: Твинер | `TweenPreset` подложки. Обязателен |
+| Подложка-крышка: Цвет | Цвет `Image` подложки, по умолчанию белый прозрачный |
+| Основной контейнер: Твинер | `TweenPreset` контейнера. Обязателен |
+| Основной контейнер: Префаб содержимого | Префаб-ассет, который контейнер подгружает при открытии. Можно оставить пустым и заполнить позже в загрузчике. Только при `ENABLE_ADDRESSABLES` |
+| Создать отдельный ассет | Создать пресет интерфейса в базе данных |
+| Папка ассета | Папка нового пресета (при включённой галочке). Обязательна |
+
+Твинеры и папка ассета в первый раз пусты и дальше запоминаются: последний выбор хранится у пользователя в этом проекте (`EditorUserSettings`, папка `UserSettings/`, в VCS не попадает). Цвет, название, префаб и галочка не запоминаются. Пока данных не хватает, под полями — подсказка, чего именно, а «Создать» недоступно.
+
+### Структура
+
+```
+<Название>          RectTransform растянут по родителю; UserInterface (preset, tweeners → [StartTweener])
+├── [StartTweener]  Transform; TweenerHub: CanvasOpacityLogic подложки, CanvasOpacityLogic контейнера
+├── Background      Image (цвет из окна, Maskable выкл., Raycast Target вкл.) + CanvasGroup
+└── Container       CanvasGroup + FocusGroup + DataStorageTransport (префаб содержимого, группа кэша по умолчанию)
+```
+
+Слои — на слое (Layer) родителя, растянуты по корню.
+
+| Твин | Слой | Задержка вперёд | Задержка назад | Raycast в начале и в движении | Raycast в конце |
+|------|------|-----------------|----------------|-------------------------------|-----------------|
+| Подложка | `Background` | 0 | 1 с | да | да |
+| Контейнер | `Container` | 0 | 0 | нет | да |
+
+- Подложка перекрывает ввод под интерфейсом, пока видна; контейнер принимает ввод, только когда проявился целиком. При закрытии подложка уходит через секунду после контейнера.
+- Слой создаётся выключенным, если пресет его твина выключает объект в начальной точке (`offOnStartPoint`) — его включит твинер; иначе слой остаётся включённым. Начальная прозрачность `CanvasGroup` — значение кривой пресета в нуле.
+- Закрытые поля `TweenerHub`, `CanvasOpacityLogic`, `UserInterface` и `DataStorageTransport` пишутся через `SerializedObject`; поле не найдено — `InvalidOperationException` с его именем.
+
+### Пресет интерфейса
+
+При включённой галочке:
+1. В папке создаётся `<Название>.asset` — `UserInterfacePreset` с именем записи `<Название>`; GUID записи сразу ставится в `UserInterface.preset`.
+2. Если активен Addressables-драйвер базы, пресет помечается для базы данных тем же кодом, что пункт **Mark as DatabasePreset** (`DatabasePresetAddressables.MarkAsDatabasePresets`): своя запись, метка и группа базы. После пометки индекс базы в редакторе перезагружается.
+3. Пометка не удалась — предупреждение в лог с причиной; интерфейс и ассет остаются, пометить можно вручную.
+
+Без галочки `UserInterface.preset` остаётся пустым.
+
+### Сборка
+
+1. Группа Undo.
+2. Корень, `[StartTweener]`, `Background`, `Container`; заполнение твинера.
+3. Пресет (если нужен) и `UserInterface`.
+4. Включение слоёв по пресетам твинов, регистрация корня в Undo, выделение корня, сворачивание группы — отмена одним шагом.
+5. Ошибка на шагах 2–4 — созданный корень уничтожается, ассет пресета удаляется, исключение в лог.
+6. Пометка пресета для базы — после успешной сборки, вне отката.
+
 ## Горячая клавиша Add BackgroundLayer
 
 `Alt+I` (`Tools/Vortex/UI/Add BackgroundLayer`) — в каждый выделенный объект сцены или открытого префаба добавляется дочерний слой `Background` с `Image`:
@@ -182,3 +248,10 @@ public sealed class ImageModule : UIBuilderModule<ImageModuleSettings>
 | Перезагрузка домена при открытом окне | Окно закрывается |
 | Модуль удалён из кода | Его настройки удаляются при следующей синхронизации, запись в лог |
 | Поле, добавленное в настройки после сохранения файла | Может загрузиться значением по умолчанию типа (например, `defaultSize = 0 × 0`) — выставить вручную |
+| Create UserInterface: в папке уже есть ассет с таким названием | «Создать» недоступно, подсказка в окне |
+| Create UserInterface: запомненный твин или папка удалены | Поле пустое, выбрать заново |
+| Create UserInterface: префаб содержимого пуст | Загрузчик создаётся с пустой ссылкой — заполнить в инспекторе до запуска |
+| Create UserInterface: префаб содержимого не помечен в Addressables | Окно не проверяет; при открытии интерфейса содержимое не загрузится |
+| Create UserInterface: метки базы не заданы или группа базы не найдена | Пресет создан и подставлен, но не помечен; предупреждение в лог |
+| Create UserInterface: драйвер базы — Resources | Пресет не помечается; положить его в `Resources/Database` — забота разработчика |
+| Create UserInterface: нет `ENABLE_ADDRESSABLES` / `USING_VORTEX_CURSOR` | Загрузчик / `FocusGroup` не добавляется, предупреждение в лог; поле префаба в окне скрыто |

@@ -5,11 +5,11 @@
 
 ## Purpose
 
-An editor layout tool: in one action it creates a ready UI layer from a primitive prefab under the selected object — a `UIComponent` container, the primitive instance inside, collected parts, and the required `Set*Component`s with their links.
+An editor layout tool: in one action it creates a ready UI layer from a primitive prefab under the selected object — a `UIComponent` container, the primitive instance inside, collected parts, and the required `Set*Component`s with their links. A separate item builds an interface window skeleton (`UserInterface` with a tweener, a cover and a container) and, optionally, its preset in the database.
 
 Features:
 - A primitive catalog per folder (including subfolders), picked from a dropdown grouped by subfolder
-- Hierarchy context menu: `Vortex Primitives/Create Text`, `Vortex Primitives/Create Button`
+- Hierarchy context menu: `Vortex Primitives/Create Text`, `Vortex Primitives/Create Button`, `Vortex Primitives/Create UserInterface`
 - Window parameters depend on the selected primitive: a section is shown only if the primitive has the matching part
 - Module settings on the `Project Settings → Vortex/UIBuilder` page; the file lives outside `Assets` and never ships in a build
 - One Undo entry for the whole creation; a build error rolls back what was created
@@ -27,7 +27,13 @@ Out of scope:
 | `ui.vortex.unity.components` | `SetTextComponent`, `SetSpriteComponent`, `SetActionComponent` |
 | `ru.vortex.unity.localization` | `[LocalizationKey]` — key selector in the locale section |
 | `ru.vortex.unity.editortools` | `SearchablePopup` — primitive dropdown |
+| `ru.vortex.unity.uiprovider` | Create UserInterface: `UserInterface`, `UserInterfacePreset` |
+| `ru.vortex.unity.database` | Create UserInterface: marking the preset for the database (`DatabasePresetAddressables`, with `ENABLE_ADDRESSABLES`) |
+| `ru.vortex.unity.assetcachesystem` | Create UserInterface: `DataStorageTransport` — the content loader (with `ENABLE_ADDRESSABLES`) |
+| `ru.vortex.unity.virtualcursorsystem` | Create UserInterface: `FocusGroup` on the container (with `USING_VORTEX_CURSOR`) |
 | Odin Inspector | Drawing settings and sections (`PropertyTree`, `[FolderPath]`, `[ValueDropdown]`) |
+
+The AssetCacheSystem and VirtualCursorSystem assemblies compile only with their symbols; without a symbol the matching component is not added, everything else works.
 
 ---
 
@@ -36,6 +42,8 @@ Out of scope:
 1. `Project Settings → Vortex/UIBuilder` — set the primitive folder for each module, optionally the default prefab, name and size.
 2. Right-click an object in the Hierarchy → `Vortex Primitives/Create Text` or `Create Button`.
 3. In the window pick a primitive, the layer name, fill in the sections → «Создать» (Create).
+
+Interface window: right-click an object in the Hierarchy → `Vortex Primitives/Create UserInterface` → fill in the fields (see "Creating an interface") → «Создать» (Create).
 
 ---
 
@@ -48,6 +56,8 @@ UIBuilder/
 ├── UIBuilderSettingsProvider.cs    # Project Settings → Vortex/UIBuilder page
 ├── UIBuilderCreateWindow.cs        # Creation parameters window
 ├── UIBuilderCatalog.cs             # Prefab catalog of a folder (with subfolders)
+├── UserInterfaceCreateWindow.cs    # Create UserInterface: menu item, window, remembered choice
+├── UserInterfaceBuilder.cs         # Create UserInterface: window skeleton and preset build
 ├── Shortcuts/                      # Layout hotkeys (shared code — EditorTools/HierarchyTools)
 │   ├── BackgroundLayerShortcut.cs  # Alt+I — Background layer with an Image
 │   ├── TweenerHubShortcut.cs       # Alt+T / Ctrl+Alt+T — TweenerHub on the object / as a layer
@@ -121,6 +131,62 @@ A shared piece of creation parameters bound to a `UIComponent` part type (`PartT
 5. `module.Apply`: sections that have parts of their type after collection.
 6. The layer is activated, the Undo group collapsed, the created layer selected.
 
+## Creating an interface (Create UserInterface)
+
+`Vortex Primitives/Create UserInterface` — an interface window skeleton modelled on `Hub.prefab`, under the active selected object. This is not a module: an interface has no primitive and no sections, so the window and the build are its own (`UserInterfaceCreateWindow`, `UserInterfaceBuilder`).
+
+### Window fields
+
+| Field | Description |
+|-------|-------------|
+| Название (Name) | Name of the interface root and, if created, of the preset asset. Starts with a letter, valid as a file name |
+| Подложка-крышка: Твинер (Cover: Tweener) | Cover `TweenPreset`. Required |
+| Подложка-крышка: Цвет (Cover: Color) | Cover `Image` color, transparent white by default |
+| Основной контейнер: Твинер (Container: Tweener) | Container `TweenPreset`. Required |
+| Основной контейнер: Префаб содержимого (Container: Content prefab) | Prefab asset the container loads on open. May be left empty and filled in the loader later. Only with `ENABLE_ADDRESSABLES` |
+| Создать отдельный ассет (Create a separate asset) | Create an interface preset in the database |
+| Папка ассета (Asset folder) | Folder of the new preset (when checked). Required |
+
+The tweeners and the asset folder are empty the first time and remembered afterwards: the last choice is stored per user in this project (`EditorUserSettings`, the `UserSettings/` folder, not in VCS). Color, name, prefab and the checkbox are not remembered. While data is missing, a hint under the fields says what exactly, and Create is disabled.
+
+### Structure
+
+```
+<Name>              RectTransform stretched to the parent; UserInterface (preset, tweeners → [StartTweener])
+├── [StartTweener]  Transform; TweenerHub: cover CanvasOpacityLogic, container CanvasOpacityLogic
+├── Background      Image (color from the window, Maskable off, Raycast Target on) + CanvasGroup
+└── Container       CanvasGroup + FocusGroup + DataStorageTransport (content prefab, default cache group)
+```
+
+Objects take the parent's Layer and are stretched to the root.
+
+| Tween | Layer | Forward delay | Back delay | Raycast at start and in motion | Raycast at end |
+|-------|-------|---------------|------------|--------------------------------|----------------|
+| Cover | `Background` | 0 | 1 s | yes | yes |
+| Container | `Container` | 0 | 0 | no | yes |
+
+- The cover blocks input under the interface while visible; the container accepts input only once fully shown. On close the cover leaves one second after the container starts fading.
+- A layer is created inactive if its tween preset switches the object off at the start point (`offOnStartPoint`) — the tweener switches it on; otherwise the layer stays active. The initial `CanvasGroup` alpha is the preset curve value at zero.
+- Private fields of `TweenerHub`, `CanvasOpacityLogic`, `UserInterface` and `DataStorageTransport` are written through `SerializedObject`; a missing field throws `InvalidOperationException` naming it.
+
+### Interface preset
+
+When the checkbox is on:
+1. `<Name>.asset` is created in the folder — a `UserInterfacePreset` with record name `<Name>`; its record GUID is set into `UserInterface.preset` right away.
+2. If the Addressables database driver is active, the preset is marked for the database by the same code as **Mark as DatabasePreset** (`DatabasePresetAddressables.MarkAsDatabasePresets`): own entry, database label and group. After marking, the editor database index is reloaded.
+3. Marking failed — a warning with the reason is logged; the interface and the asset stay, mark it manually.
+
+Without the checkbox `UserInterface.preset` stays empty.
+
+### Build
+
+1. Undo group.
+2. Root, `[StartTweener]`, `Background`, `Container`; tweener setup.
+3. Preset (if requested) and `UserInterface`.
+4. Layers activated per tween presets, root registered in Undo, root selected, group collapsed — undone in one step.
+5. An error in steps 2–4 destroys the created root, deletes the preset asset and logs the exception.
+6. Marking the preset for the database — after a successful build, outside the rollback.
+
 ## Add BackgroundLayer hotkey
 
 `Alt+I` (`Tools/Vortex/UI/Add BackgroundLayer`) — adds a child `Background` layer with an `Image` to every selected object in the scene or an open prefab:
@@ -182,3 +248,10 @@ A custom section is a `UIBuilderSection` subclass with `PartType`, `Title` and `
 | Domain reload with the window open | The window closes |
 | Module removed from code | Its settings are removed on the next sync, logged |
 | Field added to settings after the file was saved | May load as the type default (e.g. `defaultSize = 0 × 0`) — set it manually |
+| Create UserInterface: the folder already has an asset with this name | Create disabled, hint in the window |
+| Create UserInterface: the remembered tween or folder was deleted | The field is empty, pick again |
+| Create UserInterface: content prefab is empty | The loader is created with an empty reference — fill it in the inspector before running |
+| Create UserInterface: content prefab is not addressable | The window does not check; content will not load when the interface opens |
+| Create UserInterface: database labels not set or database group not found | The preset is created and assigned but not marked; warning in the log |
+| Create UserInterface: database driver is Resources | The preset is not marked; placing it in `Resources/Database` is up to the developer |
+| Create UserInterface: no `ENABLE_ADDRESSABLES` / `USING_VORTEX_CURSOR` | The loader / `FocusGroup` is not added, warning in the log; the prefab field is hidden in the window |

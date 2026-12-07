@@ -19,7 +19,7 @@ Out of scope: Naninovel scripts, scene content, Spine asset configuration.
 | [AudioSystem](AudioSystem/) | `ru.vortex.nani.audiosystem` | 3 | Volume translation, Nani audio control, `NaniVoicePlayBus` |
 | [CutsceneSystem](CutsceneSystem/README.en.md) *(experimental)* | `ru.vortex.nani.cutscenes` | 3 | Script commands for cutscenes: `@cutscene_Play`, `@cutscene_Next`, `@cutscene_Stop`, `@cutscene_Skip` |
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Localization driver with channels |
-| [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | `NaniPlayerState` quest condition — reacts to Nani player start/stop; quest logics on Naninovel variables: `NaniVariableValueComparation` (compare), `NaniVariableValueWait` (wait for a comparison), `NaniExpressionComparation` (Naninovel expression with a formula check button); quest logics on scripts: `RunNaniScript` (launches a script via `NaniWrapper.PlayScript`, implements `INaniScriptLaunch`), `WaitStopNaniScript` (waits for a script to stop) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
+| [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | `NaniPlayerState` quest condition — reacts to Nani player start/stop; quest logics on Naninovel variables: `NaniVariableValueComparation` (compare), `NaniVariableValueWait` (wait for a comparison), `NaniExpressionComparation` (Naninovel expression with a formula check button); quest logics on scripts: `RunNaniScript` (launches a script via `NaniWrapper.PlayScript`, implements `INaniScriptLaunch`), `WaitStopNaniScript` (waits for a script to stop; with `waitSubScripts` — also for scripts it moved to via transitions, see below) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` | 3 | `NaniDataSaveController` — saves/restores Nani variables via `GameController` |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Scene-glue handlers (active speaker, dialog bubble, emotions, Z-position, gallery test tools, Naninovel input mute, script player control) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Naninovel variables panel: values in Play Mode, a link map to `.nani` scripts and Vortex quests, "lost" variables. The `INaniVariableReference` contract for quest objects |
@@ -42,9 +42,9 @@ The whole Nani package family is activated via the `USING_NANINOVELL` symbol, se
 ### Lifecycle
 
 - `[RuntimeInitializeOnLoadMethod]` — subscribes to `GameController.OnNewGame`, `OnLoadGame`, `OnGameStateChanged`
-- `OnNewGame` → `ScriptPlayer.Stop()` + `ResetNani()` + `VariablesManager.ResetAllVariables()`
-- `OnLoadGame` → `ScriptPlayer.Stop()` + `ScriptPlayer.ResetService()` + `ResetNani()` — `ResetService` gives a clean player baseline **on load only** (engine is ready here, after `WaitForSessionServices`); fixes "script not loaded" for the "played → Naninovel unloaded → save-load without engine restart" case. Not moved into the shared `ResetNani` (it threw on teardown paths)
-- `GameStates.Off/Win/Fail` → `ScriptPlayer.Stop()` + `ResetNani()`
+- `OnNewGame` → `ScriptPlayer.Stop()` + `ResetNani()` + `VariablesManager.ResetAllVariables()`, `ChainRootScript` reset
+- `OnLoadGame` → `ScriptPlayer.Stop()` + `ScriptPlayer.ResetService()` + `ResetNani()`, `ChainRootScript` reset — `ResetService` gives a clean player baseline **on load only** (engine is ready here, after `WaitForSessionServices`); fixes "script not loaded" for the "played → Naninovel unloaded → save-load without engine restart" case. Not moved into the shared `ResetNani` (it threw on teardown paths)
+- `GameStates.Off/Win/Fail` → `ScriptPlayer.Stop()` + `ResetNani()`, `ChainRootScript` reset
 
 ### API
 
@@ -53,6 +53,7 @@ The whole Nani package family is activated via the `USING_NANINOVELL` symbol, se
 | `ResetNani()` | Stop all audio, reset variables, hide backgrounds, characters, text printers, reset choices |
 | `PlayScript(path, beforeLoad, token)` | The single entry point for starting a script, guarded by a gate — see below |
 | `IsStartingScript` | `true` while the `PlayScript` gate is held (`Load` in flight, `Play` not called yet) |
+| `ChainRootScript` | Root of the script chain: the path of the last start through `PlayScript`; `null` after a new game, a load and a session exit — see "Chain root" |
 | `NaniIsPlaying()` | `true` if **a start is in flight via `PlayScript`**, ScriptPlayer is playing **or a choice handler is visible** (both extra checks are load-bearing — see below) |
 | `MuteInput(holder)` / `UnmuteInput(holder)` | Disables Naninovel input while at least one holder holds it — see below |
 
@@ -67,6 +68,8 @@ Start scripts **only** through `NaniWrapper.PlayScript`, never via `ScriptPlayer
 `beforeLoad` runs **after** the gate is taken and **before** `Load`; put there any preparation that would tear a concurrent cycle apart outside the lock (the typical case: `ScriptPlayer.ResetService()` in the gallery). `token` cancels only the wait on the gate; a `Load` already in flight is not interrupted.
 
 **Boundaries.** The lock only covers starts routed through `PlayScript`. Synchronous player resets that bypass it — `OnLoadGame` (`ScriptPlayer.ResetService()`) and `OnStateChanged` on `Off/Win/Fail` — do not wait for the gate: a save load or a session exit landing exactly inside the `Load→Play` window can still abort the start.
+
+**Chain root.** After `beforeLoad` and before `Load`, `PlayScript` writes the path into `ChainRootScript`, so waiters see whose chain is starting already inside the `Load→Play` window. Transitions `@goto`/`@gosub`/`@return`, including `@choice … goto:`, do not change the root: the scripts they lead to continue the same chain. Only the gate changes the root, so a start that bypasses it (`LoadAndPlay` called directly — editor tools, Naninovel menus, the console) is indistinguishable from a transition and is out of scope for the root. The root tells what started the chain, not what is playing now: whether anything plays — `NaniIsPlaying()`. Used by `WaitStopNaniScript` with `waitSubScripts`.
 
 ### MuteInput — disabling Naninovel input
 
@@ -168,6 +171,40 @@ Algorithm:
 4. `OnNaniStop` / `App.OnExit` — `FlushAll`, close every open line.
 
 Lifecycle: subscriptions in `App.OnStart`, unsubscription in `App.OnExit`. No project-side registration or initialisation required.
+
+---
+
+## QuestSystem
+
+**Namespace:** `Vortex.NaniExtensions.QuestSystem` (logics — `.Logics`)
+**Assembly:** `ru.vortex.nani.quests`
+
+### WaitStopNaniScript
+
+A quest logic that waits for a script to stop.
+
+| Field | Description |
+|-------|-------------|
+| `scriptPath` | Naninovel registry path. Empty — wait for any current script to stop |
+| `waitSubScripts` | Only with a path set, on by default. Also wait for the scripts the given one moved to via `@goto`/`@gosub`/`@return` (including from a choice): any file of the chain started by this path through the gate (`NaniWrapper.ChainRootScript`) |
+
+The gate holds while Naninovel is busy (`NaniIsPlaying()`) and the expected script runs:
+- empty path — any;
+- a path — the current file matches it; with `waitSubScripts` — or the chain root matches it;
+- a start of that path through the gate that has not reached `Play` yet (the root is already it, the previous file still plays) also counts — regardless of `waitSubScripts`.
+
+If the given script is not running when the logic starts, the gate passes at once. Without `waitSubScripts` a transition to another file opens the gate. Paths are compared case-insensitively — as Naninovel does on `@goto`.
+
+State is recalculated on events only: a confirmed stop (`NaniWrapper.OnNaniStop`) and a script switch (`ScriptPlayer.OnPlay` — a transition or someone else's start through the gate). Polling `NaniIsPlaying()` in a loop does not work: after a choice that moves to another file the new file loads for several frames while the player is not playing, and polling could open the gate mid-transition.
+
+Edge cases:
+
+| Situation | Behaviour |
+|-----------|-----------|
+| `@goto`/`@gosub`/`@return` to another file, `waitSubScripts` on | The gate holds: the transition runs inside playback, the `Stop→Play` pair is synchronous and raises no `OnNaniStop` |
+| Transition with a state reset (`reset` on `@goto`/`@return`, `ResetOnGoto` in Naninovel settings) | Out of scope: the reset stops the player for longer than a frame, the gate may open before the chain ends |
+| The chain is replaced by another start through the gate | The root changes — the gate opens |
+| A start that bypasses the gate (`LoadAndPlay` directly) | Treated as a continuation of the chain: the root does not change |
 
 ---
 

@@ -19,7 +19,7 @@
 | [AudioSystem](AudioSystem/) | `ru.vortex.nani.audiosystem` | 3 | Трансляция громкости, управление Nani-аудио, `NaniVoicePlayBus` |
 | [CutsceneSystem](CutsceneSystem/README.ru.md) *(экспериментальный)* | `ru.vortex.nani.cutscenes` | 3 | Команды сценария для катсцен: `@cutscene_Play`, `@cutscene_Next`, `@cutscene_Stop`, `@cutscene_Skip` |
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Драйвер локализации с каналами |
-| [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | Условие квеста `NaniPlayerState` — реакция на старт/стоп Nani-плеера; логики квеста по переменным Naninovel: `NaniVariableValueComparation` (сравнение), `NaniVariableValueWait` (ожидание сравнения), `NaniExpressionComparation` (выражение Naninovel с кнопкой проверки формулы); логики квеста по сценариям: `RunNaniScript` (запуск сценария через `NaniWrapper.PlayScript`, реализует `INaniScriptLaunch`), `WaitStopNaniScript` (ожидание остановки сценария) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
+| [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` | 3 | Условие квеста `NaniPlayerState` — реакция на старт/стоп Nani-плеера; логики квеста по переменным Naninovel: `NaniVariableValueComparation` (сравнение), `NaniVariableValueWait` (ожидание сравнения), `NaniExpressionComparation` (выражение Naninovel с кнопкой проверки формулы); логики квеста по сценариям: `RunNaniScript` (запуск сценария через `NaniWrapper.PlayScript`, реализует `INaniScriptLaunch`), `WaitStopNaniScript` (ожидание остановки сценария; с `waitSubScripts` — и сценариев, куда он ушёл переходами, см. ниже) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` | 3 | `NaniDataSaveController` — сохранение/восстановление Nani-переменных через `GameController` |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Точечные хэндлеры сцены (активный говорящий, баббл, эмоции, ZPosition, тестовые тулзы галереи, отключение ввода Naninovel, управление плеером сценариев) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Панель переменных Naninovel: значения в Play Mode, карта связей со сценариями `.nani` и квестами Vortex, «потеряшки». Контракт `INaniVariableReference` для объектов квеста |
@@ -42,9 +42,9 @@
 ### Жизненный цикл
 
 - `[RuntimeInitializeOnLoadMethod]` — подписка на `GameController.OnNewGame`, `OnLoadGame`, `OnGameStateChanged`
-- `OnNewGame` → `ScriptPlayer.Stop()` + `ResetNani()` + `VariablesManager.ResetAllVariables()`
-- `OnLoadGame` → `ScriptPlayer.Stop()` + `ScriptPlayer.ResetService()` + `ResetNani()` — `ResetService` даёт чистый baseline плеера **только на загрузке** (движок здесь готов, после `WaitForSessionServices`); фикс «script not loaded» на сценарии «проигран → Нани выгрузила → загрузка сейва без рестарта движка». В общий `ResetNani` не выносится (там валилось на teardown-путях)
-- `GameStates.Off/Win/Fail` → `ScriptPlayer.Stop()` + `ResetNani()`
+- `OnNewGame` → `ScriptPlayer.Stop()` + `ResetNani()` + `VariablesManager.ResetAllVariables()`, сброс `ChainRootScript`
+- `OnLoadGame` → `ScriptPlayer.Stop()` + `ScriptPlayer.ResetService()` + `ResetNani()`, сброс `ChainRootScript` — `ResetService` даёт чистый baseline плеера **только на загрузке** (движок здесь готов, после `WaitForSessionServices`); фикс «script not loaded» на сценарии «проигран → Нани выгрузила → загрузка сейва без рестарта движка». В общий `ResetNani` не выносится (там валилось на teardown-путях)
+- `GameStates.Off/Win/Fail` → `ScriptPlayer.Stop()` + `ResetNani()`, сброс `ChainRootScript`
 
 ### API
 
@@ -53,6 +53,7 @@
 | `ResetNani()` | Остановка всего аудио, сброс переменных, скрытие бэкграундов, персонажей, текстовых принтеров, сброс выборов |
 | `PlayScript(path, beforeLoad, token)` | Единая точка запуска скрипта под локом — см. ниже |
 | `IsStartingScript` | `true` пока шлюз `PlayScript` захвачен (идёт `Load`, `Play` ещё не вызван) |
+| `ChainRootScript` | Корень цепочки сценариев: путь последнего запуска через `PlayScript`; `null` после новой игры, загрузки и выхода из сессии — см. «Корень цепочки» |
 | `NaniIsPlaying()` | `true` если **идёт запуск через `PlayScript`**, ScriptPlayer играет **или видим хэндлер выбора** (обе дополнительные проверки несущие — см. ниже) |
 | `MuteInput(holder)` / `UnmuteInput(holder)` | Отключение ввода Naninovel, пока держит хотя бы один держатель — см. ниже |
 
@@ -67,6 +68,8 @@
 `beforeLoad` выполняется **после** захвата шлюза и **до** `Load` — туда выносится подготовка, которая вне лока порвала бы чужой цикл (типовой случай: `ScriptPlayer.ResetService()` у галереи). `token` отменяет только ожидание шлюза; уже начатый `Load` не прерывается.
 
 **Границы.** Лок держит лишь запуски, идущие через `PlayScript`. Синхронные сбросы плеера мимо него — `OnLoadGame` (`ScriptPlayer.ResetService()`) и `OnStateChanged` на `Off/Win/Fail` — шлюз не ждут: загрузка сейва или выход из сессии ровно в окне `Load→Play` по-прежнему способны оборвать запуск.
+
+**Корень цепочки.** `PlayScript` после `beforeLoad` и до `Load` записывает путь в `ChainRootScript` — так ждущие уже в окне `Load→Play` видят, чья цепочка стартует. Переходы `@goto`/`@gosub`/`@return`, в том числе из `@choice … goto:`, корень не меняют: сценарии, куда они увели, — продолжение той же цепочки. Корень меняется только шлюзом, поэтому запуск мимо него (`LoadAndPlay` напрямую — инструменты редактора, меню и консоль Naninovel) неотличим от перехода и для корня вне модели. Корень говорит, чем запущена цепочка, а не что играет сейчас: играет ли что-то — `NaniIsPlaying()`. Опора — `WaitStopNaniScript` с `waitSubScripts`.
 
 ### MuteInput — отключение ввода Naninovel
 
@@ -168,6 +171,40 @@ public static event Action<string> OnVoiceStop;    // authorId говоряще�
 4. `OnNaniStop` / `App.OnExit` — `FlushAll`, закрытие всех открытых реплик.
 
 Жизненный цикл: подписки в `App.OnStart`, отписка в `App.OnExit`. Не требует регистрации/инициализации со стороны проекта.
+
+---
+
+## QuestSystem
+
+**Namespace:** `Vortex.NaniExtensions.QuestSystem` (логики — `.Logics`)
+**Сборка:** `ru.vortex.nani.quests`
+
+### WaitStopNaniScript
+
+Логика квеста, ждущая остановки сценария.
+
+| Поле | Описание |
+|------|----------|
+| `scriptPath` | Путь реестра Naninovel. Пусто — ждать остановки любого текущего сценария |
+| `waitSubScripts` | Только при заполненном пути, по умолчанию включено. Ждать и сценарии, в которые указанный ушёл через `@goto`/`@gosub`/`@return` (в том числе из выбора): любой файл цепочки, запущенной этим путём через шлюз (`NaniWrapper.ChainRootScript`) |
+
+Гейт держится, пока Naninovel занят (`NaniIsPlaying()`) и идёт ожидаемый сценарий:
+- пустой путь — любой;
+- указанный путь — текущий файл совпадает с ним; с `waitSubScripts` — или корень цепочки совпадает с ним;
+- запуск указанного пути через шлюз, ещё не дошедший до `Play` (корень уже его, а играет прежний файл), тоже считается — при любом `waitSubScripts`.
+
+Указанный сценарий не идёт в момент старта логики — гейт проходится сразу. Без `waitSubScripts` переход в другой файл открывает гейт. Пути сравниваются без учёта регистра — как это делает Naninovel при `@goto`.
+
+Состояние пересчитывается только по событиям: подтверждённый останов (`NaniWrapper.OnNaniStop`) и смена сценария (`ScriptPlayer.OnPlay` — переход или чужой запуск через шлюз). Опрос `NaniIsPlaying()` в цикле не годится: после выбора с переходом в другой файл новый файл грузится несколько кадров, пока плеер не играет, и опрос мог бы открыть гейт посреди перехода.
+
+Граничные случаи:
+
+| Ситуация | Поведение |
+|----------|-----------|
+| `@goto`/`@gosub`/`@return` в другой файл, `waitSubScripts` включён | Гейт держится: переход идёт внутри проигрывания, пара `Stop→Play` синхронна и не даёт `OnNaniStop` |
+| Переход со сбросом состояния (`reset` у `@goto`/`@return`, `ResetOnGoto` в настройках Naninovel) | Вне модели: сброс останавливает плеер дольше кадра, гейт может открыться раньше конца цепочки |
+| Цепочку сменил чужой запуск через шлюз | Корень меняется — гейт открывается |
+| Запуск мимо шлюза (`LoadAndPlay` напрямую) | Считается продолжением цепочки: корень не меняется |
 
 ---
 

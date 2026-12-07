@@ -109,6 +109,19 @@ namespace Vortex.NaniExtensions.Core
         /// </summary>
         public static bool IsStartingScript => _starting;
 
+        /// <summary>
+        /// Корень цепочки сценариев: путь, с которым последний раз запускали сценарий через шлюз
+        /// <see cref="PlayScript"/>. Переходы <c>@goto</c>/<c>@gosub</c>/<c>@return</c> (в том числе из выбора) корень не
+        /// меняют — сценарии, куда они увели, считаются продолжением той же цепочки. Сбрасывается в <c>null</c> при новой
+        /// игре, загрузке и выходе из сессии.
+        /// </summary>
+        /// <remarks>
+        /// Запуски мимо шлюза (<c>LoadAndPlay</c> напрямую — инструменты редактора, меню Naninovel, консоль) корень не
+        /// меняют и неотличимы от перехода: для корня они вне модели. Значение говорит, чем запущена цепочка, а не что
+        /// играет сейчас — играет ли что-то, смотреть <see cref="NaniIsPlaying"/>.
+        /// </remarks>
+        public static string ChainRootScript { get; private set; }
+
         [RuntimeInitializeOnLoadMethod]
         private static void Init()
         {
@@ -130,6 +143,7 @@ namespace Vortex.NaniExtensions.Core
                 case GameStates.Fail:
                     ScriptPlayer.Stop();
                     ResetNani();
+                    ChainRootScript = null;
                     break;
                 case GameStates.Paused:
                     UIManager.GetUI<IBacklogUI>()?.Hide();
@@ -147,6 +161,7 @@ namespace Vortex.NaniExtensions.Core
             ScriptPlayer.ResetService();
             ResetNani();
             VariablesManager.ResetAllVariables();
+            ChainRootScript = null;
         }
 
         private static void OnLoadGame()
@@ -159,6 +174,7 @@ namespace Vortex.NaniExtensions.Core
             // — как в GalleryController.StopCutscene.
             ScriptPlayer.ResetService();
             ResetNani();
+            ChainRootScript = null;
         }
 
         public static void ResetNani()
@@ -331,6 +347,8 @@ namespace Vortex.NaniExtensions.Core
             try
             {
                 beforeLoad?.Invoke();
+                // До Load: ждущие гейты (WaitStopNaniScript) сравнивают корень уже в окне Load→Play
+                ChainRootScript = path;
                 await ScriptPlayer.LoadAndPlay(path);
             }
             finally

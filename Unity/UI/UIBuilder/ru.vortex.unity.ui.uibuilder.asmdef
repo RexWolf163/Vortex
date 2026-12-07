@@ -5,7 +5,11 @@
         "ru.vortex.unity.ui.misc",
         "ui.vortex.unity.components",
         "ru.vortex.unity.localization",
-        "ru.vortex.unity.editortools"
+        "ru.vortex.unity.editortools",
+        "ru.vortex.unity.uiprovider",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.assetcachesystem",
+        "ru.vortex.unity.virtualcursorsystem"
     ],
     "includePlatforms": [
         "Editor"
