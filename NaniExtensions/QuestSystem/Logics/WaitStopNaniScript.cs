@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Naninovel;
@@ -8,7 +9,6 @@ using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.NaniExtensions.Core;
 using Vortex.Sdk.Quests.QuestsLogics;
 #if UNITY_EDITOR
-using System.Collections.Generic;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
@@ -34,6 +34,18 @@ namespace Vortex.NaniExtensions.QuestSystem.Logics
                  "цепочка, запущенная им через NaniWrapper.PlayScript. Выключено — гейт проходится, как только " +
                  "играет другой файл.")]
         private bool waitSubScripts = true;
+
+        /// <summary>
+        /// Путь ожидаемого сценария в реестре Naninovel; пусто — ждать остановки любого текущего сценария. Читают
+        /// вычисление источника цепочки при запуске, координатор восстановления, шов применения сейва и Data Tests.
+        /// </summary>
+        public string ScriptPath => scriptPath;
+
+        /// <summary>
+        /// Ждать ли и сценарии, в которые указанный ушёл переходами (цепочка, запущенная им через шлюз). При пустом
+        /// <see cref="ScriptPath"/> значения не имеет.
+        /// </summary>
+        public bool WaitSubScripts => waitSubScripts;
 
         private bool _isRun;
 
@@ -103,6 +115,65 @@ namespace Vortex.NaniExtensions.QuestSystem.Logics
 
             var played = NaniWrapper.ScriptPlayer.PlayedScript;
             return played != null && SamePath(played.Path, scriptPath);
+        }
+
+        /// <summary>
+        /// Ловит ли логика цепочку с корнем <paramref name="root"/>: путь пуст (любой сценарий) или путь совпадает с
+        /// корнем без учёта регистра и включено «ждать переходы». Один предикат для вычисления источника при запуске,
+        /// координатора восстановления, шва и Data Tests; на ожидание (<see cref="IsTracked"/>) не влияет.
+        /// </summary>
+        public bool CatchesRoot(string root) =>
+            string.IsNullOrEmpty(scriptPath) || waitSubScripts && SamePath(root, scriptPath);
+
+        /// <summary>
+        /// Номер (0-based) первой после <paramref name="afterIndex"/> логики <see cref="WaitStopNaniScript"/>, ловящей
+        /// корень (<see cref="CatchesRoot"/>), — среди ВСЕХ <see cref="WaitStopNaniScript"/> списка, включая стоящие до
+        /// <paramref name="afterIndex"/>: первая <c>WaitStop</c> квеста — 0. Нет такой — −1. Единственное правило счёта
+        /// для писателя источника и его читателей.
+        /// </summary>
+        /// <param name="logics">Логики квеста по порядку</param>
+        /// <param name="afterIndex">Индекс логики, после которой искать (сама не проверяется)</param>
+        /// <param name="root">Корень цепочки</param>
+        public static int FindCatchingOrdinal(IReadOnlyList<QuestLogic> logics, int afterIndex, string root)
+        {
+            var ordinal = -1;
+            for (var i = 0; i < logics.Count; i++)
+            {
+                if (logics[i] is not WaitStopNaniScript waitStop)
+                    continue;
+                ordinal++;
+                if (i > afterIndex && waitStop.CatchesRoot(root))
+                    return ordinal;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Логика сейчас ждёт (идёт её <c>Run</c> и ожидаемый сценарий играет). Читает координатор восстановления:
+        /// квест действительно стоит на этой логике.
+        /// </summary>
+        internal bool IsWaiting => _isRun;
+
+        /// <summary>
+        /// Индекс в <paramref name="logics"/> <paramref name="ordinal"/>-й (0-based) <see cref="WaitStopNaniScript"/> —
+        /// тот же счёт, что у <see cref="FindCatchingOrdinal"/>. Нет такой или номер отрицательный — −1.
+        /// </summary>
+        internal static int FindWaitStopLogicIndex(IReadOnlyList<QuestLogic> logics, int ordinal)
+        {
+            if (ordinal < 0)
+                return -1;
+            var count = -1;
+            for (var i = 0; i < logics.Count; i++)
+            {
+                if (logics[i] is not WaitStopNaniScript)
+                    continue;
+                count++;
+                if (count == ordinal)
+                    return i;
+            }
+
+            return -1;
         }
 
         // Пути реестра сравниваются без учёта регистра — как это делает сам Naninovel при @goto

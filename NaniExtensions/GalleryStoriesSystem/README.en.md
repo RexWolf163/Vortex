@@ -207,7 +207,7 @@ and the story script ends with `@return`:
 | `Hide()` of a foreign card | Nothing. |
 | The card's script ended on a visible choice | The show continues while the choice is visible (`NaniIsPlaying()` = true). |
 | New game / save load / exit to menu during a show | `NaniWrapper` stops the player — the show is cleared on `OnNaniStop`. |
-| New game / save load / exit to menu in the "load → start" window of the own start | The card's script plays on in the new state without an owner — `Hide()` will not stop it (`NaniWrapper.PlayScript` limitation). |
+| New game / save load / exit to menu in the "load → start" window of the own start | The session boundary takes the start gate: the card's script is not started (a `NaniWrapper.PlayScript` warning in the log), the show closes. |
 | Start failure (script not loaded) | The slot is cleared; but `NaniWrapper` may stay in the "playing" state — `OnNaniStop` will not come until the next script ends (`PlayScript` does not recompute the state on failure). Layout should rely on the live `NaniIsPlaying()`. |
 | Start after waiting | Starts synchronously inside the `OnNaniStop` dispatch: subscribers after the controller already see "Nani is playing". |
 | A gallery show on a free player | A global `NaniWrapper.OnNaniStart` (listened to by saving, quests, UI); with `@return` on an empty stack — a warning in the log. |

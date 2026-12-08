@@ -1,0 +1,22 @@
+{
+    "name": "ru.vortex.nani.saves.editor",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.nani.saves",
+        "ru.vortex.unity.datatests",
+        "Elringus.Naninovel.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_NANINOVELL"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

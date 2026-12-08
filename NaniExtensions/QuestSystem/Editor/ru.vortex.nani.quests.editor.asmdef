@@ -1,0 +1,25 @@
+{
+    "name": "ru.vortex.nani.quests.editor",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.nani.quests",
+        "ru.vortex.sdk.game.quests",
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.extensions"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_QUESTS",
+        "USING_NANINOVELL"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

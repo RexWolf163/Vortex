@@ -1,7 +1,7 @@
 {
     "name": "ru.vortex.nani.saves",
     "rootNamespace": "",
-    "references": ["GUID:66c3850540390be44aa49f25786b3c3a","GUID:5b7bd4fecb085bb41bcf12980f822ca7","GUID:08ab4e9b32bfd234da6fed8acbd71909","GUID:27ea219928481af49b58521e89020da5","GUID:f3e27e2402bbacb4eb9c8f5c8cbdd91b","GUID:a00fea34cd87e874eb05688c1583b814"],
+    "references": ["GUID:66c3850540390be44aa49f25786b3c3a","GUID:5b7bd4fecb085bb41bcf12980f822ca7","GUID:08ab4e9b32bfd234da6fed8acbd71909","GUID:27ea219928481af49b58521e89020da5","GUID:f3e27e2402bbacb4eb9c8f5c8cbdd91b","GUID:a00fea34cd87e874eb05688c1583b814","GUID:e3ec030c80e9423408d9ae1a925ae80d","GUID:f51ebe6a0ceec4240a699833d6309b23"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

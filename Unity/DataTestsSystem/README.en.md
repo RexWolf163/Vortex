@@ -39,6 +39,8 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language, a clip, a localization key or an audio channel |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.en.md) | Lost Naninovel variables, case twins |
+| Nani Save Position Scripts | `Nani Save Position Scripts` | [NaniExtensions → SaveSystem](../../NaniExtensions/README.en.md#savesystem) | Scripts for position saving: choice options not in a row, no `@stop` after a choice, duplicate stable ids and `meta:SAVE` labels, empty labels; "Fix" — new keys |
+| Nani Save Position Quests | `Nani Save Position Quests` | [NaniExtensions → SaveSystem](../../NaniExtensions/README.en.md#savesystem) | `RunNaniScript` with position saving and no catching `WaitStopNaniScript` after it |
 | Gallery | `Gallery` | [GallerySystem](../../Sdk/GallerySystem/README.en.md) | Empty and duplicate gallery card names; extra checks of other assemblies (`IGalleryDataCheck`), e.g. the cutscene factory |
 
 Out of scope:

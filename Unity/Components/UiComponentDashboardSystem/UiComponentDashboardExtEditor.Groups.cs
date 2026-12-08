@@ -72,6 +72,16 @@ namespace Vortex.Unity.Components.UiComponentDashboardSystem
         /// <summary>Индекс был пуст при последней сборке.</summary>
         [NonSerialized] private bool _builtIndexEmpty;
 
+        /// <summary>
+        /// Динамических групп (без управляющих скриптов) без ошибки вёрстки при последней сборке — столько скрывает
+        /// флаг «Скрыть динамические».
+        /// </summary>
+        [NonSerialized] private int _dynamicCount;
+
+        /// <summary>Подпись флага скрытия динамических групп: при включённом — сколько групп скрыто.</summary>
+        private string HideDynamicLabel =>
+            hideDynamic ? $"Скрыть динамические (скрыто: {_dynamicCount})" : "Скрыть динамические";
+
         /// <summary>Группы в порядке вывода.</summary>
         [NonSerialized] private readonly List<DashboardGroup> _groups = new();
 
@@ -106,8 +116,16 @@ namespace Vortex.Unity.Components.UiComponentDashboardSystem
             if (Event.current.type == EventType.Layout)
                 LocalizationListsCache.Reset();
             foreach (var group in _groups)
-                DrawGroup(group);
+                if (!hideDynamic || !IsHideableDynamic(group))
+                    DrawGroup(group);
         }
+
+        /// <summary>
+        /// Группа скрывается флагом «Скрыть динамические»: динамическая и без ошибки вёрстки — группы с ошибкой
+        /// («несколько UIComponent») показываются всегда.
+        /// </summary>
+        private bool IsHideableDynamic(DashboardGroup group) =>
+            group.IsDynamic && !_sharedObjectComponents.Contains(group.Component);
 
         #region Построение
 
@@ -147,6 +165,7 @@ namespace Vortex.Unity.Components.UiComponentDashboardSystem
             }
 
             SortGroups();
+            _dynamicCount = _groups.Count(IsHideableDynamic);
             PruneSerialized();
             _builtSortMode = sortMode;
             _groupsDirty = false;

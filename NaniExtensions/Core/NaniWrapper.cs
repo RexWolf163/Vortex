@@ -19,7 +19,7 @@ using Vortex.Unity.Extensions;
 
 namespace Vortex.NaniExtensions.Core
 {
-    public static class NaniWrapper
+    public static partial class NaniWrapper
     {
         private static IAudioManager _audioManager;
         private static IStateManager _stateManager;
@@ -99,28 +99,11 @@ namespace Vortex.NaniExtensions.Core
         private static readonly object SaveGlobalOwner = new();
 
         /// <summary>
-        /// Шлюз запуска скрипта захвачен: <c>Load</c> уже идёт, <c>Play</c> ещё не вызван (см. <see cref="PlayScript"/>).
+        /// Сцена восстановлена из сейва: проигрывание начато с сохранённой позиции (поднимает только
+        /// <see cref="PlayHeld"/> с <c>restored</c>). Подписчики вызываются по одному, исключение одного не мешает
+        /// остальным.
         /// </summary>
-        private static bool _starting;
-
-        /// <summary>
-        /// Идёт запуск скрипта через <see cref="PlayScript"/> — плеер ещё не <c>Playing</c>, но занимать его нельзя.
-        /// Учитывается в <see cref="NaniIsPlaying"/>.
-        /// </summary>
-        public static bool IsStartingScript => _starting;
-
-        /// <summary>
-        /// Корень цепочки сценариев: путь, с которым последний раз запускали сценарий через шлюз
-        /// <see cref="PlayScript"/>. Переходы <c>@goto</c>/<c>@gosub</c>/<c>@return</c> (в том числе из выбора) корень не
-        /// меняют — сценарии, куда они увели, считаются продолжением той же цепочки. Сбрасывается в <c>null</c> при новой
-        /// игре, загрузке и выходе из сессии.
-        /// </summary>
-        /// <remarks>
-        /// Запуски мимо шлюза (<c>LoadAndPlay</c> напрямую — инструменты редактора, меню Naninovel, консоль) корень не
-        /// меняют и неотличимы от перехода: для корня они вне модели. Значение говорит, чем запущена цепочка, а не что
-        /// играет сейчас — играет ли что-то, смотреть <see cref="NaniIsPlaying"/>.
-        /// </remarks>
-        public static string ChainRootScript { get; private set; }
+        public static event Action OnSceneRestored;
 
         [RuntimeInitializeOnLoadMethod]
         private static void Init()
@@ -141,9 +124,30 @@ namespace Vortex.NaniExtensions.Core
                 case GameStates.Off:
                 case GameStates.Win:
                 case GameStates.Fail:
+                    // Граница сессии первой: Stop поднимает OnStop, и при ещё занятом шлюзе OnScriptEvent счёл бы
+                    // плеер играющим (ложный OnNaniStart, залипший _isPlaying)
+                    EndSession();
                     ScriptPlayer.Stop();
                     ResetNani();
-                    ChainRootScript = null;
+                    ResetChain();
+                    ClearPlayingFlags();
+                    break;
+                case GameStates.Loading:
+                    _loadResetPending = true;
+                    break;
+                case GameStates.Play:
+                    // Переход Loading → Play — строго раньше подписчиков OnLoadGame и после готовности движка:
+                    // сброс здесь не зависит от порядка подписки и не отберёт шлюз у восстановленного квеста.
+                    // Подписчики смены состояния не изолированы — исключение не должно сорвать загрузку
+                    try
+                    {
+                        EnsureLoadReset();
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogException(exception);
+                    }
+
                     break;
                 case GameStates.Paused:
                     UIManager.GetUI<IBacklogUI>()?.Hide();
@@ -153,6 +157,7 @@ namespace Vortex.NaniExtensions.Core
 
         private static void OnNewGame()
         {
+            EndSession();
             ScriptPlayer.Stop();
             // Чистый baseline плеера, как на загрузке (OnLoadGame): Stop() только обрывает цикл проигрывания, а
             // выполняющиеся команды, ожидание ввода, авто- и скип-режим остаются от прошлой сессии. Выход из игры
@@ -161,21 +166,38 @@ namespace Vortex.NaniExtensions.Core
             ScriptPlayer.ResetService();
             ResetNani();
             VariablesManager.ResetAllVariables();
-            ChainRootScript = null;
+            ResetChain();
+            ClearPlayingFlags();
         }
 
-        private static void OnLoadGame()
+        /// <summary>
+        /// Граница сессии гасит «играет» — последней, после остановки плеера и скрытия выбора: иначе видимый выбор при
+        /// <c>Stop</c> оставлял флаг поднятым (отложенный останов не назначался или гасился занятым шлюзом), и следующий
+        /// старт не поднимал <see cref="OnNaniStart"/>. Если до границы играло — <see cref="OnNaniStop"/> на следующем
+        /// кадре (синхронно — подписчики записали бы переменные до их применения), без сброса цепочки: её к тому
+        /// времени мог выставить координатор восстановления.
+        /// </summary>
+        private static void ClearPlayingFlags()
         {
-            ScriptPlayer.Stop();
-            // Чистый baseline плеера ТОЛЬКО на загрузке (не в общем ResetNani — там валилось на teardown-путях).
-            // Движок здесь гарантированно готов (OnLoadGame после WaitForSessionServices/Engine.Initialized),
-            // поэтому Dynamic-выгруженный скрипт корректно перезагрузится следующим LoadAndPlay — фикс «script not loaded»
-            // на сценарии «проиграл → Нани выгрузила → загрузка сейва без рестарта движка». Паттерн Stop()+ResetService()
-            // — как в GalleryController.StopCutscene.
-            ScriptPlayer.ResetService();
-            ResetNani();
-            ChainRootScript = null;
+            var wasPlaying = _isPlaying;
+            _isPlaying = false;
+            _stopPending = false;
+            if (wasPlaying)
+                RaiseStopAfterBoundary().Forget();
         }
+
+        private static async UniTask RaiseStopAfterBoundary()
+        {
+            await UniTask.NextFrame();
+            if (!Engine.Initialized || _isPlaying)
+                return;
+            if (Settings.Data().DebugMode)
+                Debug.Log("Nani Is Stopped (session boundary)");
+            OnNaniStop?.Invoke();
+        }
+
+        // Сброс при загрузке выполняется на переходе в Play (EnsureLoadReset) — здесь пустой вызов: флаг уже снят
+        private static void OnLoadGame() => EnsureLoadReset();
 
         public static void ResetNani()
         {
@@ -286,6 +308,7 @@ namespace Vortex.NaniExtensions.Core
             {
                 _stopPending = false;
                 _isPlaying = false;
+                ResetChain();
                 return;
             }
 
@@ -298,6 +321,8 @@ namespace Vortex.NaniExtensions.Core
             _isPlaying = false;
             if (Settings.Data().DebugMode)
                 Debug.Log("Nani Is Stopped");
+            // До оповещения: подписчик может синхронно запустить новую цепочку (галерея), и сброс после Invoke стёр бы её
+            ResetChain();
             OnNaniStop?.Invoke();
         }
 
@@ -308,25 +333,43 @@ namespace Vortex.NaniExtensions.Core
         /// Зачем. <c>LoadAndPlay</c> — это <c>await IScriptLoader.Load(path)</c> плюс <c>ScriptPlayer.Play(path)</c>,
         /// и между ними асинхронное окно: внутри <c>Load</c> идёт preload акторов (инстанцирование префабов,
         /// загрузка аппиренсов) — десятки кадров. В этом окне <c>ScriptPlayer.Playing</c> ещё <c>false</c>, то есть
-        /// плеер выглядит свободным. При <c>ResourcePolicy.Optimistic</c> (текущая настройка проекта) очередной
-        /// <c>Load</c> начинается с <c>UnloadAll()</c>, который отпускает держателей ассета, уже подготовленного
-        /// первым вызовом. Первый доходит до <c>Play</c> и падает на
+        /// плеер выглядит свободным. Очередной <c>Load</c> отпускает ресурсы, подготовленные предыдущим (при
+        /// <c>ResourcePolicy.Conservative</c> — текущая настройка проекта — выгружаются прежние списки загруженного; при
+        /// <c>Optimistic</c> — <c>UnloadAll()</c>). Первый вызов доходит до <c>Play</c> и падает на
         /// «Failed to get '&lt;path&gt;' resource of type 'Naninovel.Script': not loaded».
         ///
         /// Шлюз учтён в <see cref="NaniIsPlaying"/>, поэтому ждущие «пока Нани освободится» (напр. RunNaniScript)
-        /// не проскакивают в это окно.
+        /// не проскакивают в это окно. Шлюзом владеет билет (<see cref="NaniStartTicket"/>); тот же шлюз берут
+        /// координатор восстановления и шов (<see cref="TryAcquireStartGate"/>).
         ///
-        /// Границы: лок держит только запуски, идущие через этот метод. Сбросы плеера извне — из
-        /// <see cref="OnLoadGame"/> (<c>ScriptPlayer.ResetService()</c>) и <see cref="OnStateChanged"/>
-        /// (Off/Win/Fail) — синхронные и шлюз не ждут; загрузка сейва или выход из сессии ровно в окне
-        /// Load→Play по-прежнему способны оборвать запуск.
+        /// Границы: лок держит запуски через этот метод и держателей билета; запуски мимо шлюза (<c>LoadAndPlay</c>
+        /// напрямую) — вне модели. Граница сессии (Off/Win/Fail, новая игра, сброс при загрузке) отбирает шлюз и
+        /// меняет эпоху: запуск, начатый до неё, <c>Play</c> не вызывает (предупреждение в лог), ждущий на шлюзе
+        /// выходит без запуска. Окончания идущих <c>Load</c> ждут уже под своим билетом (<see cref="LoadHeld"/>):
+        /// устаревший <c>Load</c> переживает границу сессии, а параллельный <c>Load</c> — тот самый сбой
+        /// «not loaded». Ограничение: пока идёт это ожидание, отмена токеном запуск не прерывает (как и уже начатый
+        /// <c>Load</c>).
         /// </summary>
         /// <param name="path">Ресурсный путь скрипта Naninovel (не путь ассета).</param>
         /// <param name="beforeLoad">Подготовка, выполняемая ПОСЛЕ захвата шлюза и ДО <c>Load</c> (например
         /// <c>ResetService</c> у галереи) — вне шлюза она порвала бы чужой цикл Load→Play.</param>
         /// <param name="token">Отменяет ожидание шлюза; уже начатый <c>Load</c> не прерывает.</param>
+        /// <param name="savePosition">Цепочка запускается с сохранением позиции: состояние цепочки получает отметку,
+        /// источник и копию переменных Naninovel на момент запуска (снимается после <paramref name="beforeLoad"/>).
+        /// Без флага источник и переменные пусты.</param>
+        /// <param name="sourceQuestGuid">GUID квеста-источника; пусто — источника-квеста нет (свой механизм
+        /// разработчика). Без флага не учитывается.</param>
+        /// <param name="sourceWaitStopOrdinal">Номер (0-based) ловящей корень <c>WaitStopNaniScript</c> среди
+        /// <c>WaitStop</c> квеста-источника; −1 — нет. Без флага не учитывается.</param>
+        /// <remarks>
+        /// Новые параметры стоят после <paramref name="token"/>, чтобы не сломать позиционные вызовы, — передавать их
+        /// только именованными. Состояние цепочки ставится до <c>Load</c> и не сбрасывается, если загрузка
+        /// бросила: до следующего запуска или сброса (новая игра, загрузка, выход из сессии, останов) остаётся
+        /// состояние неигравшей цепочки — так же, как и корень раньше.
+        /// </remarks>
         public static async UniTask PlayScript(string path, Action beforeLoad = null,
-            CancellationToken token = default)
+            CancellationToken token = default, bool savePosition = false, string sourceQuestGuid = null,
+            int sourceWaitStopOrdinal = -1)
         {
             if (path.IsNullOrWhitespace())
             {
@@ -335,26 +378,56 @@ namespace Vortex.NaniExtensions.Core
             }
 
             // Кооперативный лок: между проверкой и захватом нет await, а весь код Naninovel живёт на главном
-            // потоке — гонки за флаг здесь нет.
-            while (_starting)
+            // потоке — гонки за шлюз здесь нет. Эпоха запоминается до ожидания: ждавший через границу сессии
+            // не запускается в новой
+            var epoch = _sessionEpoch;
+            // Идущие Load ждутся под билетом (LoadHeld): шлюз занят всё ожидание, и другие стартеры видят Нани занятой
+            while (_gateOwner != null)
             {
                 if (token.IsCancellationRequested)
                     return;
+                if (epoch != _sessionEpoch)
+                {
+                    Debug.LogWarning($"[NaniWrapper] PlayScript «{path}»: запуск ждал шлюз через границу сессии — отменён.");
+                    return;
+                }
+
                 await UniTask.Yield();
             }
 
-            _starting = true;
+            if (epoch != _sessionEpoch)
+            {
+                Debug.LogWarning($"[NaniWrapper] PlayScript «{path}»: запуск ждал шлюз через границу сессии — отменён.");
+                return;
+            }
+
+            var ticket = new NaniStartTicket();
+            _gateOwner = ticket;
             try
             {
                 beforeLoad?.Invoke();
+                // beforeLoad мог синхронно поднять границу сессии — тогда цепочку не ставим
+                if (!HoldsStartGate(ticket))
+                {
+                    Debug.LogWarning($"[NaniWrapper] PlayScript «{path}»: граница сессии при подготовке — запуск отменён.");
+                    return;
+                }
                 // До Load: ждущие гейты (WaitStopNaniScript) сравнивают корень уже в окне Load→Play
-                ChainRootScript = path;
-                await ScriptPlayer.LoadAndPlay(path);
+                ReplaceChain(path, savePosition, sourceQuestGuid, sourceWaitStopOrdinal,
+                    savePosition ? VariablesManager.Variables.ToArray() : null);
+                if (!await LoadHeld(ticket, path))
+                {
+                    Debug.LogWarning($"[NaniWrapper] PlayScript «{path}»: граница сессии во время загрузки — Play не вызван.");
+                    return;
+                }
+
+                PlayHeld(ticket, path, 0, false);
             }
             finally
             {
-                // Снимаем шлюз и на исключении: иначе одна упавшая загрузка навсегда заблокировала бы запуски.
-                _starting = false;
+                // Снимаем свой шлюз и на исключении: иначе одна упавшая загрузка заблокировала бы запуски до границы
+                // сессии. Чужой (после границы сессии) не трогаем
+                ReleaseStartGate(ticket);
             }
         }
 
@@ -404,9 +477,9 @@ namespace Vortex.NaniExtensions.Core
 
         public static bool NaniIsPlaying()
         {
-            // Запуск в процессе: Load идёт, Play ещё не вызван. Плеер не Playing, но путь занят —
-            // иначе ожидающие свободной Нани стартуют свой LoadAndPlay и обрушат текущий (см. PlayScript).
-            if (_starting)
+            // Шлюз занят (запуск в процессе или восстановление): плеер может быть не Playing, но путь занят —
+            // иначе ожидающие свободной Нани стартуют свой запуск и обрушат текущий (см. PlayScript).
+            if (_gateOwner != null)
                 return true;
 
             // Проверяем ВСЕ хэндлеры выбора: кроме стандартного бывают кастомные (`@choice handler:X`) —

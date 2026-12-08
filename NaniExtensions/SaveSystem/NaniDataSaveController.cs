@@ -1,5 +1,5 @@
 using System;
-using Naninovel;
+using System.Collections.Generic;
 using UnityEngine;
 using Vortex.Core.Extensions.ReactiveValues;
 using Vortex.Core.SettingsSystem.Bus;
@@ -19,7 +19,11 @@ namespace Vortex.NaniExtensions.SaveSystem
 
         private static bool _isPlaying;
 
-        private static NaniStateData _data;
+        /// <summary>
+        /// Загрузка ждёт применения переменных: ставится на переходе в Loading, снимается применением на переходе в
+        /// Play (новая игра тоже проходит этот путь — безвредно: модель новая, затем сброс в <c>NaniWrapper</c>)
+        /// </summary>
+        private static bool _loadApplyPending;
 
         private static void OnGameStateChanged()
         {
@@ -30,6 +34,17 @@ namespace Vortex.NaniExtensions.SaveSystem
                     Unsubscribe();
                     break;
                 case GameStates.Play:
+                    // Переход Loading → Play — строго раньше подписчиков OnLoadGame: переменные сейва применены до
+                    // восстановления квестов и не перезапишут откат. Подписчики смены состояния не изолированы
+                    try
+                    {
+                        EnsureLoadApplied();
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogException(exception);
+                    }
+
                     Subscribe();
                     break;
                 case GameStates.Win:
@@ -39,6 +54,7 @@ namespace Vortex.NaniExtensions.SaveSystem
                 case GameStates.Paused:
                     break;
                 case GameStates.Loading:
+                    _loadApplyPending = true;
                     break;
                 default:
                     throw new ArgumentOutOfRangeException();
@@ -49,7 +65,6 @@ namespace Vortex.NaniExtensions.SaveSystem
         {
             if (_isPlaying) return;
             _isPlaying = true;
-            _data = GameController.Get<NaniStateData>();
             NaniWrapper.OnNaniStart += SaveState;
             NaniWrapper.OnNaniStop += SaveState;
         }
@@ -62,25 +77,48 @@ namespace Vortex.NaniExtensions.SaveSystem
             NaniWrapper.OnNaniStop -= SaveState;
         }
 
-        private static void SaveState()
+        private static void SaveState() => CaptureVariables();
+
+        /// <summary>
+        /// Переменные Naninovel → <see cref="NaniStateData"/>: новый словарь и одно присваивание — переменные, которых
+        /// больше нет в Naninovel, не переживают захват, а сбой чтения не оставляет словарь наполовину заполненным.
+        /// </summary>
+        internal static void CaptureVariables()
         {
-            var list = NaniWrapper.VariablesManager.Variables;
-            foreach (var customVariable in list)
-            {
-                var value = customVariable.Value;
-                switch (value.Type)
-                {
-                    case CustomVariableValueType.String:
-                        _data.Variables[customVariable.Name] = new StringData(value.String);
-                        break;
-                    case CustomVariableValueType.Numeric:
-                        _data.Variables[customVariable.Name] = new FloatData(value.Number);
-                        break;
-                    case CustomVariableValueType.Boolean:
-                        _data.Variables[customVariable.Name] = new BoolData(value.Boolean);
-                        break;
-                }
-            }
+            var variables = new Dictionary<string, IReactiveData>();
+            foreach (var customVariable in NaniWrapper.VariablesManager.Variables)
+                variables[customVariable.Name] = NaniSaveVariableConverter.ToReactive(customVariable.Value);
+            GameController.Get<NaniStateData>().Variables = variables;
+        }
+
+        /// <summary>
+        /// <see cref="NaniStateData"/> → переменные Naninovel: сброс всех переменных к предопределённым, затем значения
+        /// словаря. Реактивы иного типа пропускаются.
+        /// </summary>
+        internal static void ApplyVariables()
+        {
+            var variablesManager = NaniWrapper.VariablesManager;
+            variablesManager.ResetAllVariables();
+            foreach (var pair in GameController.Get<NaniStateData>().Variables)
+                if (NaniSaveVariableConverter.TryFromReactive(pair.Value, out var value))
+                    variablesManager.SetVariableValue(pair.Key, value);
+        }
+
+        /// <summary>
+        /// Откат переменных к старту цепочки: <see cref="NaniStateData"/> получает переменные старта (новый словарь),
+        /// затем они применяются в Naninovel (<see cref="ApplyVariables"/>). Недействительные элементы пропускаются с
+        /// ошибкой в лог; при повторе имени побеждает последний.
+        /// </summary>
+        /// <param name="startVariables">Переменные старта цепочки из снимка</param>
+        public static void ApplyChainStartVariables(IReadOnlyList<NaniSaveVariable> startVariables)
+        {
+            var variables = new Dictionary<string, IReactiveData>();
+            if (startVariables != null)
+                foreach (var saved in startVariables)
+                    if (NaniSaveVariableConverter.TryToNani(saved, out var variable))
+                        variables[variable.Name] = NaniSaveVariableConverter.ToReactive(variable.Value);
+            GameController.Get<NaniStateData>().Variables = variables;
+            ApplyVariables();
         }
 
         private static void OnLoadGame()
@@ -90,29 +128,8 @@ namespace Vortex.NaniExtensions.SaveSystem
                 if (Settings.Data().DebugMode)
                     Debug.Log("[NaniDataSaveController] System loading...");
 
-                // Готовность Engine гарантирована: GameController.OnLoadGame срабатывает
-                // только после WaitForSessionServices, а NaniSessionService выставит
-                // IsReady по Engine.Initialized.
-                _data = GameController.Get<NaniStateData>();
-                NaniWrapper.VariablesManager.ResetAllVariables();
-                foreach (var dataVariable in _data.Variables)
-                {
-                    switch (dataVariable.Value)
-                    {
-                        case StringData stringValue:
-                            NaniWrapper.VariablesManager.SetVariableValue(dataVariable.Key,
-                                new CustomVariableValue(stringValue));
-                            break;
-                        case FloatData floatValue:
-                            NaniWrapper.VariablesManager.SetVariableValue(dataVariable.Key,
-                                new CustomVariableValue(floatValue));
-                            break;
-                        case BoolData boolValue:
-                            NaniWrapper.VariablesManager.SetVariableValue(dataVariable.Key,
-                                new CustomVariableValue(boolValue));
-                            break;
-                    }
-                }
+                // Переменные сейва применены раньше — на переходе в Play (EnsureLoadApplied); здесь пустой вызов
+                EnsureLoadApplied();
 
                 if (Settings.Data().DebugMode)
                     Debug.Log("[NaniDataSaveController] System loaded");
@@ -121,6 +138,18 @@ namespace Vortex.NaniExtensions.SaveSystem
             {
                 Debug.LogException(e);
             }
+        }
+
+        /// <summary>
+        /// Применение переменных сейва — один раз за загрузку (переход в Play; из <c>OnLoadGame</c> — пустой вызов):
+        /// поздний вызов не перезапишет переменные, выставленные откатом. Предусловие: движок готов.
+        /// </summary>
+        private static void EnsureLoadApplied()
+        {
+            if (!_loadApplyPending)
+                return;
+            _loadApplyPending = false;
+            ApplyVariables();
         }
     }
 }

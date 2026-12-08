@@ -175,13 +175,15 @@ Skips update if value and max are unchanged.
 
 ### SliderStepHandler
 
-Step-wise slider change: public `Up()` / `Down()` shift the value by 10% of the range (`normalizedValue ± 0.1`). Called from UnityEvents — buttons, `InputActionHandler` (e.g. on scroll), etc.
+Step-wise slider change: public `Up()` / `Down()` shift the value by `step` — a share of the range or value units, per `mode`. Called from UnityEvents — buttons, `InputActionHandler` (e.g. on scroll or on keys of a layer enabled on slider hover), etc.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `slider` | `Slider` | Target slider (`[AutoLink]`) |
+| `mode` | `StepMode` | What the step is measured in: `RangeShare` — share of the range (`normalizedValue ± step`), `Value` — value units (`value ± step`). Default `RangeShare` |
+| `step` | `float` | Step per call, `[Min(0)]`. Default 0.1 (with `RangeShare` — 10% of the range) |
 
-The value is set through the slider itself: `minValue`/`maxValue` bounds, `wholeNumbers` and `onValueChanged` work as with dragging — settings and rollback (`RollbackControl`) pick up the change. With `wholeNumbers` and a range under 10 units the step is rounded — `Up`/`Down` may not move the value.
+The value is set through the slider itself: `minValue`/`maxValue` bounds, `wholeNumbers` and `onValueChanged` work as with dragging — settings and rollback (`RollbackControl`) pick up the change. With `wholeNumbers` a step smaller than one value unit is rounded — `Up`/`Down` may not move the value. At a range boundary the slider clamps the value; if it did not change — no `onValueChanged`.
 
 ### PointerEventsHandler
 
