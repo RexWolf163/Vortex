@@ -1,239 +1,221 @@
 # GallerySpritesSystem
 
-**Namespace:** `Vortex.Sdk.GallerySpritesSystem.*`
-**Assembly:** `ru.vortex.sdk.gallery.sprites`
-**Тип пакета:** consumer для [GallerySystem](../GallerySystem/README.ru.md) — художественные карточки-спрайты галлереи
+**Пакет:** SDK-поставщик арт-карточек для галереи `GallerySystem` — модель и пресет карточки с полноэкранной картинкой,
+контроллер загрузки, шина показа и готовый просмотрщик
+
+| Часть | Namespace | Assembly |
+|---|---|---|
+| Модель, пресет, контроллер, шина | `Vortex.Sdk.GallerySpritesSystem.Models`, `.Presets`, `.Controllers`, `.Bus` | `ru.vortex.sdk.gallery.sprites` |
+| Просмотрщик | `Vortex.Sdk.GallerySpritesSystem.View` | `ru.vortex.sdk.gallery.sprites.view` |
+| Пункт меню создания карточки (редактор) | `Vortex.Sdk.GallerySpritesSystem.Editor` | `ru.vortex.sdk.gallery.sprites.editor` |
+
+Лежит в `Assets/Vortex/Sdk/GallerySpritesSystem/`: `Models/` — модель карточки, `Presets/` — пресет, `Controllers/` —
+загрузка и освобождение картинки, `Bus/` — шина показа и контракт просмотрщика, `View/` — просмотрщик (своя сборка),
+`Editor/` — пункт меню создания карточки из спрайта (своя сборка, только редактор, только с Addressables).
+
+Пакет — часть комплекта галереи [GallerySystem](../GallerySystem/README.ru.md).
 
 ---
 
 ## Назначение
 
-Один из трёх типов галлерейного контента — **художественные карточки-спрайты**: полноэкранная иллюстрация, которую игрок открывает из галлереи и разглядывает. Классический CG-контент jRPG/визуальных новелл: превью-плитка в списке, при клике — fullscreen с большой картинкой.
+Арт-карточка — запись базы, которую галерея `GallerySystem` показывает плиткой. По «Смотреть» карточка просит шину показа
+открыть её полноэкранную картинку; просмотрщик грузит картинку через указатель `AssetHandle<Sprite>` и показывает её.
 
 Возможности:
 
-- **Модель `GallerySpriteModel`** реализует `IGalleryEntry` из GallerySystem — попадает в галлерейный пул автоматически, `GalleryView` подхватывает через `Database.GetRecords(typeof(IGalleryEntry))`.
-- **Пресет `GallerySpritePreset`** держит стандартные поля `RecordPreset<T>` (Guid, Name, Description, Icon-превью) + полиморфный `AssetHandle<Sprite>` для fullscreen-ассета.
-- **Дизайнер выбирает per-preset**: `DirectAssetHandle<Sprite>` (fullscreen всегда в памяти) или `AddressableAssetHandle<Sprite>` (lazy-load через Addressables) через Odin `[SerializeReference]`-picker.
-- **Показ через static bus** — модель ничего не знает про viewer, только фаерит команды `RequestShow`/`RequestHide`. Один зарегистрированный viewer на проект.
-- **Разблокировка ортогональна** — статус «разблокирована» живёт в `RecordMarksSystem`, пакет туда не пишет.
+- Модель `GallerySpriteCard` реализует `IGalleryCard`; превью — `Icon` записи, полноэкранная картинка — свой указатель.
+- Способ хранения картинки выбирается в инспекторе пресета: прямая ссылка (`DirectAssetHandle`) или ленивая подгрузка
+  через Addressables (`AddressableAssetHandle`).
+- Загрузка и освобождение — только через контроллер: явный сбой вместо молча пустой картинки (имя карточки в тексте).
+- Шина показа с одним просмотрщиком: модель не знает, кто и как показывает картинку.
+- Готовый просмотрщик `GallerySpriteCardViewer`: смена карточки с отменой незавершённой загрузки и освобождением прежней
+  картинки, закрытие по кнопке, отдача текущей карточки дочерним виджетам панели.
+- Свой просмотрщик проекта — реализация `IGallerySpriteCardViewer`.
 
 Вне ответственности:
 
-- **UI-компонент fullscreen-viewer'а** — не в пакете, живёт в UI-слое приложения (арт-направление и анимация — специфика игры).
-- **Разблокировка карточек** — забота сценарных механик (Nani-команда, drop-триггер), пишут напрямую в `RecordMarksBus`.
-- **Загрузка ассета** — делегируется в `AssetHandle<T>`, тот в свою очередь — в `AssetCache` (для Addressable-реализации).
+- Запись факта «открыта» — `GalleryCardMarkHandler` (GallerySystem) или механика проекта через `RecordMarksSystem`, меткой
+  на имени карточки. Карточка, шина и просмотрщик метки не пишут.
+- Проверка, закрыта ли карточка, — плитка галереи. Модель и просмотрщик закрытость не проверяют.
+- Что происходит с окном галереи во время показа — вёрстка.
 
 ---
 
 ## Зависимости
 
-| Зависимость | Назначение |
-|---|---|
-| `Vortex.Sdk.GallerySystem` | Контракт `IGalleryEntry` |
-| `Vortex.Core.AssetHandleSystem` | Абстракция fullscreen-ассета |
-| `Vortex.Core.DatabaseSystem` | `Record`, попадание в галлерейный пул |
-| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` — через них `RecordPreset<T>.GetData()` переносит поля пресета в модель |
-| `Vortex.Core.LoggerSystem` | Warning при отсутствии viewer'а, LogError при повторной регистрации |
-| UniTask | Async-контракт `LoadFullscreenAsync` |
+| Зависимость | Часть | Назначение |
+|---|---|---|
+| `Vortex.Sdk.GallerySystem` (`IGalleryCard`) | модель | Контракт карточки галереи |
+| `Vortex.Core.AssetHandleSystem` (`AssetHandle<T>`) | модель, пресет, контроллер | Указатель на картинку |
+| `Vortex.Core.DatabaseSystem` (`Record`) | модель | Запись базы |
+| `Vortex.Unity.DatabaseSystem` (`RecordPreset<T>`) | пресет | Пресет записи |
+| `Vortex.Unity.Extensions` (`SoData`) | пресет | База пресета |
+| UniTask | контроллер, просмотрщик | Асинхронная загрузка |
+| `Vortex.Core.System.Abstractions` (`SystemModel`, `IDataStorage`) | модель, просмотрщик | База записи; отдача карточки дочерним виджетам |
+| `Vortex.Unity.UI` (`UIComponent`, `TweenerHub`) | просмотрщик | Вывод картинки, анимация панели |
+| Addressables, `Vortex.Unity.AssetCacheSystem` (`AddressableAssetHandle<T>`), `DatabasePresetAddressables` | пункт меню | Ссылка на спрайт, пометка пресета записью базы |
 
 ---
 
-## Создание карточки (для дизайнера)
+## Настройка
 
-1. **Создать пресет:** Project → Create → Database → Gallery → Sprite. Получится `GallerySpritePreset`.
-2. **Заполнить базовые поля:** Name, Description, Icon (превью для галлерейной плитки).
-3. **Выбрать реализацию `AssetHandle<Sprite>`:** в инспекторе кликнуть по полю `fullscreen`, Odin picker предложит:
-   - **`DirectAssetHandle<Sprite>`** — прямая ссылка. Fullscreen всегда в памяти. Подходит для лёгких/всегда-нужных.
-   - **`AddressableAssetHandle<Sprite>`** — Addressables lazy-load. Ассет грузится по требованию, выгружается по `Release`.
-4. **Указать ассет** в выбранной реализации.
-5. **Метка разблокировки:** в `RecordMarksSettings` должна быть метка, которой сюжет пометит `GuidPreset` карточки для «разблокирована». Дизайнер галлерейной сцены указывает эту метку в `GalleryView.marks`.
+### Создание карточки из спрайта
 
-Карточка автоматически попадает в `GalleryView`, если её тип разрешён `allowedTypes` (или не запрещён `deniedTypes`), а `GuidPreset` помечен нужной меткой.
+ПКМ по спрайту в окне Project → **Vortex → Create Gallery Sprite Card**. Работает на всё выделение: на каждый спрайт —
+своя карточка (выделенный спрайт или текстура с одним спрайтом; у текстуры с несколькими спрайтами выделять сами спрайты).
+
+- Путь спрашивается диалогом: один спрайт — файл (по умолчанию рядом со спрайтом, имя — имя спрайта), несколько — папка,
+  файлы называются именами спрайтов. Файл по пути уже есть — спрайт пропускается, файл не трогается.
+- Карточка: имя записи — имя спрайта, тип — Singleton, «Fullscreen» — ленивая подгрузка (`AddressableAssetHandle`) на этот
+  спрайт; `Icon` не заполняется. Текстура спрайта вне Addressables становится записью группы по умолчанию.
+- Пресет помечается записью базы, если активен Addressables-драйвер базы и метки базы заданы; иначе — предупреждение,
+  пометка остаётся вам.
+- Итог (созданные и пропущенные) — в консоль.
+
+Пункт есть только при установленном пакете Addressables.
+
+### Создание карточки вручную
+
+1. `Create → Database → Gallery → Sprite` — пресет `GallerySpriteCardPreset`.
+2. Заполнить базовые поля записи: имя (идентификатор карточки в галерее — по нему ставятся метки и работают сортировщики;
+   уникально среди всех карточек галереи проекта, тест Data Tests «Gallery»), описание, `Icon` (превью
+   плитки). Тип записи —
+   **Singleton**: записи MultiInstance в галерею не попадают.
+3. В поле «Fullscreen» выбрать способ хранения картинки и задать её:
+   - прямая ссылка — картинка в памяти всё время жизни пресета и модели;
+   - ленивая подгрузка — картинка грузится при показе и выгружается при скрытии. В проекте без пакета Addressables такой
+     указатель десериализуется в `null` — показ завершится ошибкой «указатель не задан».
+4. Сделать пресет записью базы:
+   - драйвер Addressables — пункт **Mark as DatabasePreset** или «Исправить» в проверке Data Tests «Database GUIDs»;
+   - драйвер Resources — положить пресет в `Assets/Resources/Database/`.
+
+   Подробности — [DatabaseSystem](../../Unity/DatabaseSystem/README.ru.md).
+5. Чтобы карточка открылась, на её имя ставится метка галереи — хэндлером `GalleryCardMarkHandler` (GallerySystem) с
+   хранилищем, отдающим карточку, или механикой проекта через `RecordMarksBus`. Переименование записи теряет метки,
+   поставленные на прежнее имя.
+
+Других публичных свойств в пресет не добавлять: при создании записи пресет переносит свойства в модель по имени (без учёта
+регистра), совпадение имени при другом типе даёт ошибку в логе и недозаполненную модель. Указатель пресета не загружать и не
+освобождать — ни в игре, ни в редакторе: загруженное состояние скопировалось бы в модель.
+
+### `GallerySpriteCardViewer` в инспекторе
+
+| Поле | Описание |
+|---|---|
+| `fullscreen` | `UIComponent`, куда выводится полноэкранная картинка. Обязательное. |
+| `showTweener` | `TweenerHub` показа: вперёд — открыть панель (после загрузки картинки), назад — закрыть. Обязательное. |
+
+Без любого из полей просмотрщик пишет ошибку и не регистрируется в шине.
+
+Вёрстка:
+
+- Просмотрщик и его компонент с аниматором держать на **постоянно активном** объекте, открываемую панель с картинкой — дочерней.
+  Выключение объекта просмотрщика снимает регистрацию: просьбы показа теряются с предупреждением.
+- Одновременно включён один просмотрщик — второй отклоняется с ошибкой.
+- Кнопку или жест закрытия привязать к `Close()`: закрытие идёт через модель карточки и шину, его видят все.
+- Дочерние виджеты панели (подпись, описание) берут карточку через `IDataStorage.GetData<T>()` (`GallerySpriteCard` или
+  `IGalleryCard`) и перечитывают её по `OnUpdateLink`. Картинку карточки они не грузят и не освобождают.
 
 ---
 
 ## Архитектура
 
 ```
-GallerySpritePreset (SO)
-    ├── [SerializeField] Icon (превью)          — из базы RecordPreset<T>
-    └── [SerializeReference] fullscreen         — DirectAssetHandle<Sprite> ИЛИ AddressableAssetHandle<Sprite>
-                    │
-                    │   Database.GetRecords → RecordPreset<T>.GetData()
-                    │       ↓
-                    ▼
-GallerySpriteModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — из Record, заполняет GetData() → ObjectExtCopy.CopyFrom
-    ├── Fullscreen { get; internal set; }       — deep-clone одноимённого handle пресета (тем же CopyFrom)
-    ├── Show()  → GallerySpritesBus.RequestShow(this, ct)
-    └── Hide()  → GallerySpritesBus.RequestHide(this)
-                    │
-                    ▼
-GallerySpritesBus (static, registry)
-    ├── Register(showHandler, hideHandler)      — один viewer на проект
-    ├── Unregister()
-    ├── RequestShow(model, ct)  → showHandler   — Warning если viewer не зарегистрирован
-    └── RequestHide(model)      → hideHandler
-                    │
-                    ▼
-Viewer (MonoBehaviour в UI-слое приложения — не в пакете)
-    ├── Awake:    GallerySpritesBus.Register(HandleShow, HandleHide)
-    ├── OnDestroy: GallerySpritesBus.Unregister()
-    ├── HandleShow(model, ct): await model.LoadFullscreenAsync(ct); show UI
-    ├── HandleHide(model): if (_current == model) InternalClose()
-    ├── OnDisable: InternalClose()
-    └── InternalClose(): _current?.ReleaseFullscreen(); _current = null; hide UI
+GallerySpriteCardPreset (SO, запись базы)
+    └─→ при создании записи: копия указателя Fullscreen → GallerySpriteCard
+
+GallerySpriteCard (модель, IGalleryCard)
+    ├── Show() → GallerySpriteCardBus.RequestShow(this)
+    └── Hide() → GallerySpriteCardBus.RequestHide(this)
+
+GallerySpriteCardBus (статическая шина)
+    ├── Register / Unregister — один просмотрщик
+    └── RequestShow / RequestHide → viewer.Show / viewer.Hide   (нет просмотрщика — предупреждение)
+
+GallerySpriteCardController (расширения модели)
+    ├── LoadFullscreenAsync(ct) → Sprite или исключение
+    └── ReleaseFullscreen()
+
+GallerySpriteCardViewer (MonoBehaviour, IGallerySpriteCardViewer, IDataStorage)
+    ├── OnEnable → Register;  OnDisable → Unregister + закрыть показ, освободить картинку
+    ├── Show(card) → текущая = card; отменить загрузку; освободить прежнюю; Back; загрузка → SetSprite + Forward
+    ├── Hide(card) → только текущая: отменить загрузку; освободить; Back
+    └── Close() → current.Hide()
 ```
 
 ---
 
-## Контракт
+## API
 
-### `GallerySpriteModel : Record, IGalleryEntry`
+### Модель `GallerySpriteCard`
 
 ```csharp
-public class GallerySpriteModel : Record, IGalleryEntry
-{
-    // GuidPreset, Name, Description, Icon — унаследованы от Record
-    public AssetHandle<Sprite> Fullscreen { get; internal set; }   // deep-clone GallerySpritePreset.Fullscreen
+public AssetHandle<Sprite> Fullscreen { get; }   // своя копия указателя; null — не задан в пресете
+public void Show();                              // попросить шину показать
+public void Hide();                              // попросить шину скрыть
+```
 
-    public void Show();
-    public void Show(CancellationToken ct);
-    public void Hide();
+- `Show()` / `Hide()` синхронны: загрузку, её отмену и ошибки ведёт просмотрщик. Нет просмотрщика — предупреждение, просьба
+  теряется.
+- `Hide()` для карточки, которая сейчас не текущая у просмотрщика (не показана и не загружается), ничего не меняет.
+- Исключение просмотрщика, брошенное внутри `Show()` / `Hide()`, дойдёт до вызвавшего: шина его не перехватывает.
+- Метки и закрытость карточка не трогает.
+- Полное имя типа хранится строкой в фильтрах видов галереи на сценах: переименование или перенос в другое пространство имён
+  молча выбросит вид из этих фильтров.
+
+### Контроллер `GallerySpriteCardController`
+
+```csharp
+public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteCard card, CancellationToken ct);
+public static void ReleaseFullscreen(this GallerySpriteCard card);
+```
+
+- `LoadFullscreenAsync` синхронно не бросает — все ошибки приходят через задачу. Указатель не задан или вернул `null` —
+  `InvalidOperationException` с именем карточки. Прочие сбои загрузки — как есть.
+- Отмена не прерывает загрузку досрочно и не гарантирует исключение: прямая ссылка токен игнорирует, ленивая подгрузка отдаёт
+  уже загруженное или лежащее в кэше без проверки токена, а новую загрузку отменённый вызов дожидается и лишь затем получает
+  `OperationCanceledException`. После `await` держатель сам сверяет, актуальна ли карточка, и освобождает устаревший
+  результат.
+- `ReleaseFullscreen` повторяем; у прямой ссылки и пустого указателя ничего не делает. Во время незавершённой загрузки ленивой
+  подгрузки освобождение ничего не делает — удержание такой загрузки снимает отмена её токена.
+- Указатель у карточки один: одновременно грузить его должен один держатель, иначе освобождение одним выгрузит картинку у
+  другого.
+
+### Шина `GallerySpriteCardBus`
+
+```csharp
+public static bool Register(IGallerySpriteCardViewer viewer);   // false — уже есть просмотрщик; снимать тогда не нужно
+public static void Unregister(IGallerySpriteCardViewer viewer); // только тот же экземпляр
+```
+
+- Отклонённый просмотрщик не становится активным, когда снимают первого, — ему нужно зарегистрироваться заново.
+- Снимать регистрацию обязательно до уничтожения просмотрщика: шина уничтоженный объект не распознаёт.
+- Состояние сбрасывается при входе в Play Mode. Событий у шины нет.
+
+### Свой просмотрщик — `IGallerySpriteCardViewer`
+
+```csharp
+public interface IGallerySpriteCardViewer
+{
+    void Show(GallerySpriteCard card);
+    void Hide(GallerySpriteCard card);
 }
 ```
 
-### `GallerySpritePreset : RecordPreset<GallerySpriteModel>`
-
-```csharp
-public class GallerySpritePreset : RecordPreset<GallerySpriteModel>
-{
-    [SerializeReference] private AssetHandle<Sprite> fullscreen;
-    public AssetHandle<Sprite> Fullscreen => fullscreen;
-}
-```
-
-### `GallerySpritesBus` (static)
-
-```csharp
-public static class GallerySpritesBus
-{
-    public static bool HasViewer { get; }
-
-    public static void Register(Action<GallerySpriteModel, CancellationToken> showHandler,
-                                Action<GallerySpriteModel> hideHandler);
-    public static void Unregister();
-
-    public static void RequestShow(GallerySpriteModel model, CancellationToken ct);
-    public static void RequestHide(GallerySpriteModel model);
-}
-```
-
-### `GallerySpriteController` (extension)
-
-```csharp
-public static class GallerySpriteController
-{
-    public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteModel model, CancellationToken ct);
-    public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteModel model);
-    public static void            ReleaseFullscreen(this GallerySpriteModel model);
-}
-```
-
-### Инварианты
-
-- **I1.** `Fullscreen` извне только читается: сеттер internal, подменить handle вне сборки нельзя. Загрузка и освобождение — только через `GallerySpriteController` (`LoadFullscreenAsync` / `ReleaseFullscreen`), чтобы держатель загрузки был один. Имя свойства у модели и пресета обязано совпадать: `RecordPreset<T>.GetData()` вызывает общий `ObjectExtCopy.CopyFrom` (свой `CopyFrom` модели он не видит — вызов на `T : Record` привязан к расширению), а тот копирует публичные свойства пресета в одноимённые свойства модели.
-- **I2.** Handle модели — независимый deep-clone handle пресета (`CopyFrom` копирует значения через `DeepCopy`): состояние загрузки (`_cached`) не разделяется.
-- **I3.** Только один viewer активен в момент времени (registry).
-- **I4.** `Show`/`Hide` — синхронные (требование `IGalleryEntry`), внутри — только зов bus.
-
----
-
-## Viewer implementation guide
-
-Пакет поставляет **готовый** `GallerySpriteViewer` (`View/`): регистрируется в шине на `Awake`, грузит fullscreen через `GallerySpriteController`, кладёт спрайт в поле `Image`, запускает показ `TweenerHub`'ом (Forward — открыть, Back — закрыть) и реализует `IDataStorage` — отдаёт текущую модель дочерним виджетам панели через `GetData<T>()` / `OnUpdateLink`. Для типовой галереи достаточно повесить его на панель fullscreen'а и назначить `Image` + твинер.
-
-Если нужно кастомное поведение (свои переходы, аналитика, несколько состояний) — пишется свой viewer по тому же контракту. Шаблон:
-
-```csharp
-using System.Threading;
-using Cysharp.Threading.Tasks;
-using UnityEngine;
-using UnityEngine.UI;
-using Vortex.Sdk.GallerySpritesSystem.Bus;
-using Vortex.Sdk.GallerySpritesSystem.Controllers;
-using Vortex.Sdk.GallerySpritesSystem.Models;
-
-public class FullscreenSpriteViewer : MonoBehaviour
-{
-    [SerializeField] private GameObject panel;   // root UI-панели
-    [SerializeField] private Image image;        // компонент для показа спрайта
-    [SerializeField] private Button closeButton;
-
-    private GallerySpriteModel _current;
-
-    private void Awake()
-    {
-        GallerySpritesBus.Register(HandleShow, HandleHide);
-        closeButton.onClick.AddListener(OnCloseClicked);
-    }
-
-    private void OnDestroy()
-    {
-        GallerySpritesBus.Unregister();
-        closeButton.onClick.RemoveListener(OnCloseClicked);
-    }
-
-    private void OnDisable()
-    {
-        InternalClose();
-    }
-
-    private async void HandleShow(GallerySpriteModel model, CancellationToken ct)
-    {
-        // Переход на новый entry: старый закрывается без вызова его Hide (чтобы не породить петлю).
-        if (_current != null && _current != model)
-            InternalClose();
-
-        _current = model;
-        var sprite = await model.LoadFullscreenAsync(ct);
-        if (_current != model) return;   // за время await пришёл ещё Show — этот отменён
-
-        image.sprite = sprite;
-        panel.SetActive(true);
-    }
-
-    private void HandleHide(GallerySpriteModel model)
-    {
-        if (_current != model) return;
-        InternalClose();
-    }
-
-    private void OnCloseClicked()
-    {
-        // Через модель — единая публичная точка «закрыть», приходит обратно в HandleHide.
-        // Это даёт логгерам/аналитике узнать о закрытии.
-        _current?.Hide();
-    }
-
-    private void InternalClose()
-    {
-        if (_current == null) return;
-        _current.ReleaseFullscreen();
-        _current = null;
-        panel.SetActive(false);
-    }
-}
-```
-
-**Дисциплина (важно):**
-
-- **Один viewer на весь проект и на всё время сессии.** `Register` — на `Awake`, `Unregister` — на `OnDestroy`. Второй одновременно живой viewer bus отклонит (LogError, первый остаётся активным). Это дизайн-инвариант: два viewer'а спрайтовой галереи не сосуществуют. Смена сцены галереи предполагает, что старый viewer уничтожается (Unregister) до появления нового — держать двух viewer'ов одновременно (аддитивная загрузка с перекрытием) нельзя.
-- **`InternalClose` не зовёт `model.Hide()`** — иначе петля через bus. При закрытии по инициативе viewer'а (OnDisable, переход на новый entry) — только напрямую `ReleaseFullscreen` + hide UI.
-- **`OnCloseClicked` зовёт `_current.Hide()`**, не `InternalClose()` напрямую. Так закрытие проходит через модель → bus → HandleHide → InternalClose, и любой сторонний слушатель (аналитика) получит событие.
-- **Race при быстром переключении**: за время `await LoadFullscreenAsync` может прийти новый `Show`. Проверять `if (_current != model) return` после await.
+- **Текущая карточка** — последняя принятая `Show`, не скрытая, не заменённая, не сорвавшаяся и не сброшенная выключением, в
+  том числе ещё загружаемая.
+- Повторный `Show` текущей ничего не делает: освобождение выгрузило бы показанную картинку.
+- При смене карточки — отменить незавершённую загрузку и освободить картинку прежней. Результат устаревшего запроса не
+  показывать; освобождать его, только если его карточка уже не текущая.
+- Сбой загрузки — ошибка в лог с именем карточки, показ не открывается, карточка перестаёт быть текущей.
+- `Hide` текущей — отменить загрузку, **освободить картинку**, закрыть показ. `Hide` не текущей — ничего.
+- Грузить и освобождать картинку — только через контроллер пакета.
+- На вызовы шины не отвечать `card.Show()` / `card.Hide()` — петля через шину. Своё закрытие (кнопка, жест) — через
+  `card.Hide()` текущей карточки.
+- При выключении закрыть показ и освободить картинку, `card.Hide()` не вызывая.
+- Реализация не должна бросать: исключение уйдёт тому, кто вызвал `card.Show()` / `card.Hide()`.
+- Чтобы переиспользовать дочерние виджеты просмотрщика пакета, свой просмотрщик реализует и `IDataStorage`.
 
 ---
 
@@ -241,12 +223,16 @@ public class FullscreenSpriteViewer : MonoBehaviour
 
 | Ситуация | Поведение |
 |---|---|
-| `Show()` при отсутствии зарегистрированного viewer'а | Warning в лог, команда потеряна |
-| `Hide()` при отсутствии viewer'а | Warning в лог |
-| Повторный `Register` при активном viewer'e | LogError, второй отклонён; первый продолжает работать |
-| `Unregister` без предварительного `Register` | Идемпотентно, no-op |
-| Viewer уничтожен без `Unregister` | Handler-делегаты держат ссылку на destroyed MonoBehaviour → NRE при следующем `RequestShow`. **Обязательно `Unregister` в OnDestroy** |
-| Переход на новый entry во время загрузки предыдущего | Viewer проверяет `_current` после await; если поменялся — предыдущий Show отменяется |
-| `AddressableAssetHandle` в проекте без Addressables | При десериализации пресета поле = null; `LoadFullscreenAsync` бросит NRE. Заранее решать в проекте (см. AssetHandle README) |
-| `Fullscreen` handle-инстанс в модели vs пресете | Разные объекты (deep-clone при `GetData()`). Release в модели не влияет на пресетный handle |
-| `model.Fullscreen.LoadAsync()` / `Release()` напрямую снаружи пакета | Компилируется (свойство читается), но обходит контроллер — второй держатель загрузки. Только через `LoadFullscreenAsync` / `ReleaseFullscreen` |
+| Просмотрщика нет или он выключен | `Show()` / `Hide()` — предупреждение, просьба теряется. |
+| Два просмотрщика включены | Второй — ошибка, не регистрируется. |
+| Указатель не задан / ленивая подгрузка без пакета Addressables | Ошибка в лог с именем карточки, показ не открывается. |
+| Указатель вернул пустую картинку | То же. |
+| `Show` той же карточки, пока она показана или грузится | Ничего. |
+| Смена карточки A → B на открытой панели | Панель закрывается сразу; картинка A освобождается; B открывается после загрузки. При асинхронной загрузке дочерние виджеты уже показывают B, пока панель закрывается с картинкой A; при нулевой ёмкости survivors кэша ассетов возможен пустой кадр. Решается вёрсткой. |
+| `Hide` во время загрузки | Загрузка отменяется, показ не откроется. |
+| Сбой загрузки при быстрой смене A → B → A | Ошибка общей загрузки пишется в лог дважды. |
+| Исключение подписчика `OnUpdateLink` или `SetSprite` в асинхронной ветке | Уходит в планировщик UniTask (обычное — в лог, отмена — молча), а не вызвавшему `card.Show()`. |
+| Обработчик `OnUpdateLink` повторяет показ той же карточки при постоянном сбое | Бесконечная рекурсия — так не делать. |
+| Выключение просмотрщика с открытым показом | Показ закрывается без анимации, картинка освобождается, карточка не оповещается. |
+| Карточка — не одиночная запись | В галерею не попадает. |
+| Выключение перезагрузки домена (Enter Play Mode) | Шина сбрасывается при входе в Play Mode. |

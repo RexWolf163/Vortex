@@ -1,29 +1,47 @@
 # GalleryStoriesSystem
 
-**Namespace:** `Vortex.NaniExtensions.GalleryStoriesSystem.*`
-**Assembly:** `ru.vortex.nani.gallery.stories` (define: `USING_NANINOVELL`)
-**Package type:** consumer for [GallerySystem](../../Sdk/GallerySystem/README.en.md) — narrative gallery cards
+**Package:** provider of story cards for the `GallerySystem` gallery — a card replays a Naninovel script
+
+| Part | Namespace | Assembly |
+|---|---|---|
+| Model, preset, playback controller | `Vortex.NaniExtensions.GalleryStoriesSystem.Models`, `.Presets`, `.Controllers` | `ru.vortex.nani.gallery.stories` |
+
+Located in `Assets/Vortex/NaniExtensions/GalleryStoriesSystem/`: `Models/` — card model, `Presets/` — preset and its self-check,
+`Controllers/` — playback controller. The assembly compiles only when Naninovel is present
+(`defineConstraints: USING_NANINOVELL`).
+
+The package is part of the [GallerySystem](../../Sdk/GallerySystem/README.en.md) gallery set.
 
 ---
 
 ## Purpose
 
-The third gallery content type — **narrative cards**: a preview tile in the gallery grid; on click, the player replays a short nani script (dialog scene, memory, flashback). Example: a scenes gallery in a visual novel, where previously seen lines and dialogues are available for replay.
+A story card is a database record that the `GallerySystem` gallery shows as a tile. On "View" the card starts its Naninovel
+script through the `NaniWrapper.PlayScript` gate; when the script ends the show finishes by itself. "Hide" acts only on the
+card's own show: it cancels the wait and the start, and stops the card's own script. The card is unlocked by the project: a
+`RecordMarksSystem` mark on the card name — which is also the cutscene key — is set by the `GalleryCardMarkHandler` of the
+GallerySystem package or by a project mechanic of its own. The package has no mark writer of its own.
 
 Features:
 
-- **`GalleryStoryModel`** implements `IGalleryEntry` from GallerySystem — enters the gallery pool automatically.
-- **`GalleryStoryPreset`** holds the standard `RecordPreset<T>` fields plus a string path to the nani script (`Script.Path`).
-- **Driver-neutral path** instead of a direct reference to `Naninovel.Script`. Reason: Naninovel manages Script instance lifetime itself (`ScriptPlayer.ResetService()` in `OnLoadGame` may unload a loaded script), after which the direct reference becomes fake-null. The string is always valid.
-- **Designer UX**: the path is picked from a dropdown of the Naninovel script registry (`ResourcePopup`, as in the quest logics); the "Find" button next to it selects the script asset in the Project window.
-- **InfoBox validation**: the preset shows path status (empty / ok / not found) with the found script name.
-- **Direct `NaniWrapper` call** — no bus/viewer intermediary: `model.Show()` → `NaniWrapper.PlayScript(scriptPath)`, `model.Hide()` → `ScriptPlayer.Stop()`. Naninovel owns the UI, nothing to coordinate.
+- The `GalleryStoryCard` model implements `IGalleryCard`; the preview is the record's `Icon`, the content is a script path string.
+- Script picked from a list in the preset inspector, path status (found / not set / not found / case mismatch) and the same check
+  in Data Tests (`ISelfCheck`).
+- Showing is a standard start: the game story is not interrupted, the story waits for a free player; before starting the
+  Naninovel scene is reset — the card's script plays on a clean scene (Naninovel variables are not reset).
+- "Own" is told apart by the card, not by the path: two cards with the same script are not confused; `@goto`/`@gosub` jumps
+  inside the script count as own.
 
 Out of scope:
 
-- **UI for playing the nani script** — Naninovel provides its own UI (`ScriptPlayer` + `TextPrinter` + other services) end-to-end. The package doesn't touch it.
-- **Card unlocking** — `RecordMarksSystem`; this package doesn't write there.
-- **ScriptPlayer control** — delegated to `NaniWrapper.PlayScript` (which gates Load→Play, mutes spurious Stop events, and handles empty paths cleanly).
+- Recording the "unlocked" fact — `GalleryCardMarkHandler` (GallerySystem) or a project mechanic, with a mark on the card name
+  (= the cutscene key). The card and the controller do not write marks.
+- Checking whether a card is locked — the gallery tile.
+- What happens to the gallery window during the story and where the player returns — layout. Restore the window by the live
+  `NaniWrapper.NaniIsPlaying()` rather than only by `OnNaniStop` (see Edge cases).
+- Embedding a story in the game narrative — native Naninovel `@gosub`/`@return` navigation; the package does not interfere (see
+  "Story in the narrative").
+- Creating cards and checking the record name against the cutscene key — the project's cutscene factory.
 
 ---
 
@@ -31,118 +49,168 @@ Out of scope:
 
 | Dependency | Purpose |
 |---|---|
-| `Vortex.Sdk.GallerySystem` | `IGalleryEntry` contract |
-| `Vortex.Core.DatabaseSystem` | `Record`, entry into the gallery pool |
-| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` (its `GetData()` copies preset fields into the model via `ObjectExtCopy.CopyFrom`) |
-| `Vortex.NaniExtensions.Core` | `NaniWrapper.PlayScript`, `NaniWrapper.ScriptPlayer.Stop` |
-| Naninovel | `Script` (auto-referenced) |
-| Odin Inspector | `[InlineButton]`, `[InfoBox]` (auto-referenced) |
-| UniTask | For `Forget()` fire-and-forget |
+| Naninovel (`Engine`, `ScriptPlayer`, `Script`, `Configuration`, `ScriptsConfiguration`, `ResourcePopup`) | Script playback, path selection and check in the inspector |
+| `Vortex.NaniExtensions.Core` (`NaniWrapper`) | Start gate, chain root, "Nani is playing", stop events, scene reset |
+| `Vortex.Sdk.GallerySystem` (`IGalleryCard`) | Gallery card contract |
+| `Vortex.Core.DatabaseSystem` (`Record`) | Database record |
+| `Vortex.Unity.DatabaseSystem` (`RecordPreset<T>`) | Record preset |
+| `ru.vortex.system`, `ru.vortex.unity.extensions` | Base types of the record and the preset (`SystemModel`, `SoData`) |
+| `Vortex.Unity.DataTestsSystem.SelfCheck` (`ISelfCheck`) | Preset self-check (editor only) |
+| Odin Inspector (`OnInspectorGUI`) | Path status in the inspector (editor only) |
+| UniTask | Asynchronous start |
 
 ---
 
-## Creating a card (for the designer)
+## Setup
 
-1. **Create the preset:** Project → Create → Database → Gallery → Story. You get a `GalleryStoryPreset`.
-2. **Fill the base fields:** Name, Description, Icon (preview for the gallery tile).
-3. **Pick the nani script** in the `Script Path` dropdown — the list of scripts from the Naninovel registry. The field stores the script path (`Script.Path`). With a path set, the "Find" button next to it selects the script asset in the Project window.
-4. **Check the InfoBox under `scriptPath`:**
-   - Green (Info) — "OK: `<script_name>` (Path: `<path>`)" — the path is correct, the script is found in the project.
-   - Yellow (Warning) — "Path to the script is not set".
-   - Red (Error) — "Script with Path not found in the project" — the path is set but no nani script with such Path exists. The script may have been deleted or renamed.
-5. **Unlock mark:** `RecordMarksSettings` must contain a mark that story mechanics will apply to the card's `GuidPreset`. The gallery scene designer specifies that mark in `GalleryView.marks`.
+### Creating a card
 
-The card enters `GalleryView` automatically when its type is allowed and its `GuidPreset` is tagged with a listed mark. Clicking "Show" on the gallery card (`GalleryCardView.Show`) triggers `entry.Show()` → the nani script starts.
+Usually the cutscene factory creates the card together with the cutscene. Manually:
+
+1. `Create → Database → Gallery → Story` — a `GalleryStoryCardPreset` preset.
+2. Base record fields: **record name = cutscene key** — this is the card's identifier in the gallery, the unlock mark is put
+   on it; the name is unique among all gallery cards of the project (Data Tests test "Gallery").
+   Renaming the record breaks the link to the cutscene and loses marks already set. Then — description, `Icon` (tile preview).
+   Record type — **Singleton**: MultiInstance records do not get into the gallery.
+3. `scriptPath` — pick the script from the list. A Naninovel resource path is stored as a string (not a reference: Naninovel
+   unloads loaded scripts and the reference becomes invalid).
+4. Make the preset a database record — as for any record ([DatabaseSystem](../../Unity/DatabaseSystem/README.en.md)).
+
+Do not add other public properties to the preset: when a record is created the preset copies properties into the model by name
+(case-insensitive). The `scriptPath` field name is a cutscene-factory contract (it writes the field by name): rename only with
+`[FormerlySerializedAs]` and a factory change.
+
+### Path status and self-check
+
+The status is shown under the `scriptPath` field; the Data Tests check reports the same issues:
+
+| Status | Kind |
+|---|---|
+| Script found | Info |
+| Path not set — the card will not start the story | Error |
+| Dangling path: no such script — deleted or renamed | Error |
+| Path differs in case from the script: found in the editor, not in a build | Error |
+
+The status is recomputed on every inspector repaint, without a cache: after a script is deleted it updates with the next
+inspector event.
 
 ---
 
 ## Architecture
 
 ```
-GalleryStoryPreset (SO)
-    ├── [SerializeField] Icon (preview)         — from RecordPreset<T> base
-    └── [SerializeField, ResourcePopup, InlineButton("Find"), InfoBox]
-        private string scriptPath                — driver-neutral Script.Path string (registry dropdown)
-                    │
-                    │   Database.GetRecords → RecordPreset<T>.GetData()
-                    │       ↓
-                    ▼
-GalleryStoryModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — from Record, filled by GetData() → ObjectExtCopy.CopyFrom
-    ├── ScriptPath { get; internal set; }       — copy of the preset's same-named property (same CopyFrom)
-    ├── [NonSerialized] _active                 — our script has actually started (race guard)
-    ├── Show()      → Show(CancellationToken.None)
-    ├── Show(ct)    → _active=false; +sub OnNaniStart/OnNaniStop → PlayScript(ScriptPath, token: ct).Forget()
-    │                     │
-    │                     ├─ HandleNaniStart ─(PlayedScript.Path == ours)─→ _active=true; -unsub Start
-    │                     │
-    │                     └─ HandleAutoStop  ─(!_active — foreign stop before our start)─→ ignore
-    │                          └─(_active && our script no longer playing)─→ -unsub both → Hide() (no-op)
-    │
-    └── Hide()      → if PlayedScript.Path == ScriptPath → ScriptPlayer.Stop(); else no-op
-                    │
-                    ▼
-Naninovel (owns the UI channel: printers, actors, audio — out of scope for this package)
-```
+GalleryStoryCardPreset (SO, database record)  ── partial: path status + ISelfCheck (editor only)
+    └─→ on record creation: ScriptPath → GalleryStoryCard
 
-Two layers shorter than `GallerySpritesSystem`: no bus, no viewer, no controller extension. Naninovel is its own UI — nothing to coordinate.
+GalleryStoryCard (model, IGalleryCard)
+    ├── Show() → GalleryStoryCardController.Show(this)
+    └── Hide() → GalleryStoryCardController.Hide(this)
+
+GalleryStoryCardController (internal static) — one current card per game
+    ├── Show: empty path / engine not ready → LogError
+    │         own card waiting → player free → start; own card starting / playing → nothing
+    │         close the previous show, as Hide → slot = card, phase "waiting", subscribe OnNaniStop
+    │         Naninovel free → start; busy → wait for OnNaniStop
+    │         start: phase "starting" → NaniWrapper.PlayScript(path, beforeLoad: scene reset)
+    │             └─→ after start: phase "playing"; not own → clear the slot
+    ├── Hide: own card only; "waiting" / "starting" → cancel; "playing": own is playing → clear the slot + scene reset,
+    │         own no longer plays → clear the slot
+    └── OnNaniStop: "waiting" and the player is free → start;
+                    "playing" and own no longer plays → clear the slot (no stop)
+
+    scene reset = NaniWrapper.ResetNani() → ScriptPlayer.ResetService() → GosubReturnSpots.Clear()
+```
 
 ---
 
-## Contract
+## Show and hide
 
-### `GalleryStoryModel : Record, IGalleryEntry`
+### `Show()`
 
-```csharp
-public class GalleryStoryModel : Record, IGalleryEntry
-{
-    // GuidPreset, Name, Description, Icon — inherited from Record
-    public string ScriptPath { get; internal set; }   // from GalleryStoryPreset.ScriptPath
+- Synchronous: control returns at once, the script starts asynchronously.
+- Empty (or whitespace) path or Naninovel not ready — error in the log with the card name, nothing changes.
+- **Does not interrupt a foreign playing script** — a standard start: if Naninovel is busy with the game story, the story
+  waits for its confirmed stop (`NaniWrapper.OnNaniStop`) and starts after it. The wait is event-driven, not polling:
+  polling `NaniIsPlaying()` would catch the multi-frame load window when a choice jumps to another file.
+- Showing card B closes the show of card A, as Hide does, and calls B:
+  - while A waits for the player or is starting, its start is cancelled (if loading has already begun, A's story starts for a
+    frame and stops at once); B waits for a free player — after A's flash stops or, if the game story holds the player, after
+    it stops;
+  - a playing story of A is stopped by the scene reset, and B starts at once.
+- A repeated `Show()` of the same card while it is starting or playing does nothing. While it is waiting it re-checks the player
+  and starts if it is free (in case a stop was missed, e.g. on a session change during a visible choice).
+- Before starting, inside the `PlayScript` gate on a free player, resets the Naninovel scene: all Naninovel audio, backgrounds,
+  characters, printers, choices, backlog (`ResetNani`), the player (`ResetService`) and the `@gosub` return stack. Naninovel
+  variables are not reset.
+- When the card's own script ends the show finishes by itself (`card.Hide()` is not called).
+- Does not change marks and does not check whether the card is locked.
 
-    public void Show();                        // NaniWrapper.PlayScript(ScriptPath).Forget()
-    public void Show(CancellationToken ct);    // with cancellation token
-    public void Hide();                        // Stop only if PlayedScript.Path == ScriptPath
-}
+### `Hide()`
+
+- Acts only if the card's own story is waiting for a free player, starting or playing; otherwise nothing changes and
+  Naninovel is not touched.
+- While the story waits for a free player — cancels the wait.
+- During start — cancels waiting at the gate. If the script load has already begun it runs to the end: the script starts and is
+  stopped at once (a one-frame "flash").
+- While playing — stops the own script with the same scene reset as before the show (it also removes a visible choice).
+
+### What counts as "own"
+
+- While the story waits for a free player or is starting — the card is current.
+- After start — the card is current, the chain root `NaniWrapper.ChainRootScript` equals the path it was started with and
+  Naninovel is playing (including waiting for a choice). `@goto`/`@gosub` jumps inside the script are own.
+- Indistinguishable from own: a script started bypassing the `PlayScript` gate, and a script with the same path started through
+  the gate by other code.
+
+---
+
+## Story in the narrative
+
+The card's script is the same cutscene as in the game. To embed the story in the narrative, the chapter calls it with `@gosub`,
+and the story script ends with `@return`:
+
+```
+; Chapter1/SexSceneSibylla1Intro.nani
+@gosub CutScenes/SexSceneSibylla1
+; ← the story's @return comes back here
 ```
 
-### `GalleryStoryPreset : RecordPreset<GalleryStoryModel>`
-
-```csharp
-public class GalleryStoryPreset : RecordPreset<GalleryStoryModel>
-{
-    [SerializeField, ResourcePopup(ScriptsConfiguration.DefaultPathPrefix)]
-    [InlineButton("FindScript", "Find", ShowIf = ...), InfoBox(...)]
-    private string scriptPath;
-
-    public string ScriptPath => scriptPath;
-}
-```
-
-### Invariants
-
-- **I1.** `ScriptPath` is read-only from outside: the setter is internal. The property name must match on the model and the preset — `RecordPreset<T>.GetData()` calls the shared `ObjectExtCopy.CopyFrom` (it never sees a model's own `CopyFrom`: a call on `T : Record` binds to the extension), which copies the preset's public properties into same-named model properties.
-- **I2.** The serialized SO stores only the `scriptPath` string; references to `Naninovel.Script` are not saved.
-- **I3.** `Show`/`Hide` are synchronous (as `IGalleryEntry` requires). The async `PlayScript` goes into `Forget()` — the model doesn't block its caller.
-- **I4.** `Show` subscribes the model to `NaniWrapper.OnNaniStart` and `OnNaniStop`; when **our** script finishes — auto-`Hide()`. Lifecycle is symmetric: `Show → (nani finished) → Hide()`, no external call required.
-- **I5.** Auto-`Hide` is idempotent with a manual `Hide`: if the player clicked "Close" → `Stop()` → OnNaniStop → HandleAutoStop → `Hide()` — the second `Hide` no-ops (PlayedScript is already null).
-- **I6.** Race guard `_active`: auto-`Hide` fires only after our script has actually started (`OnNaniStart` with `PlayedScript.Path == ScriptPath` → `_active = true`, unsubscribe from Start). A foreign `OnNaniStop` in the window between `Show` and our script's start (while `PlayScript` gates Load→Play), with `_active == false`, is ignored — the subscription isn't torn down prematurely. `_active` is `[NonSerialized]`, not saved; it resets at the start of every `Show`, and a stale subscription is inert while `_active == false`.
+- This path is native Naninovel navigation; the package does not interfere: the controller acts only on `card.Show()` /
+  `card.Hide()` and clears the return stack only on its own show and hide. `@gosub` does not change the chain root, so a story
+  inside the narrative is not "own" for any card.
+- `GalleryCardMarkHandler` (GallerySystem) or a project mechanic puts the unlock mark on the card name (= the cutscene key) —
+  the card unlocks in the gallery. The package does not write marks.
+- When shown from the gallery the return stack is empty: `@return` logs a "Failed to return…" warning and playback continues
+  through the script. A script meant for the gallery too finishes the show itself after `@return` (`@hideAll`, `@stop`, etc.).
+- **From a nani script a story is called only by jumping to its script:** `@gosub` (returns on the story's `@return`) or `@goto`
+  (no return: `@return` with an empty stack logs a warning and the script goes on). `card.Show()` is a gallery show, not for
+  scripts: it is not embedded in the narrative and waits for the playing story to stop. The project command `@showGalleryCard`
+  shows art cards only: for a story card it logs an error by record type.
+- An `@return` without a paired `@gosub` with a non-empty stack jumps into a foreign script. `NaniWrapper` does not clear the stack
+  on a new game or leaving the session: after leaving in the middle of a `@gosub` the previous session's point stays in the stack.
 
 ---
 
 ## Edge cases
 
-| Situation | Behavior |
+| Situation | Behaviour |
 |---|---|
-| Empty `ScriptPath` | `NaniWrapper.PlayScript` logs an error and returns; the script won't start |
-| `ScriptPath` points to a deleted nani script | Naninovel throws "Failed to get resource" to the log; NaniWrapper treats it as absence |
-| "Find" with a path that has no script | Warning in the console, selection unchanged; the InfoBox under the field is red |
-| Nani script unloaded between shows | The package stores only the string; the next `Show` makes Naninovel reload the script by path. This architecture solves the unload issue |
-| "Show" clicked while a script is active | `NaniWrapper.PlayScript` gates launches: until one Load→Play completes, the next one waits |
-| Our script has actually started | `OnNaniStart` with `PlayedScript.Path == ScriptPath` → `_active = true`, unsubscribe from `OnNaniStart` |
-| Foreign `OnNaniStop` between `Show` and our script's start | `_active == false` → `HandleAutoStop` ignores it; subscription kept, waiting for our `OnNaniStart` (race guard) |
-| `Hide()` with no active script | `PlayedScript == null` check — no-op |
-| `Hide()` while a different script plays (story launch between Show and Hide) | `PlayedScript.Path != ScriptPath` check — no-op; the other script is left alone |
-| The nani script finished on its own (ran out of commands) | `_active == true` → `OnNaniStop` fires → `HandleAutoStop` unsubscribes from both + calls `Hide()` (no-op at that point, but symmetrically closes the cycle) |
-| Our script is playing when another one starts (@goto to an external script) | `OnNaniStop` fires with a new `PlayedScript.Path != ScriptPath` → HandleAutoStop unsubscribes + `Hide()` no-op |
-| Repeated `Show` on the same instance | `-=` before `+=` in Show guards against double subscription |
-| Project without `USING_NANINOVELL` | The package doesn't compile (define constraint) — story cards are simply not present |
+| Path empty or whitespace | `Show()` — error in the log, the current show is untouched. Preset self-check — Error. |
+| No script at the path | Error in the log with the card name; the show is cleared. Self-check — Error. |
+| Naninovel not initialised | `Show()` — error in the log, nothing changes; `Hide()` does not touch Naninovel. |
+| `Show()` of card B while A waits or is starting | The show of A closes (start cancelled; a load already under way reaches the start and A's story stops at once), B waits for a free player. |
+| `Show()` of card B while A's story is playing | A's story is stopped by the scene reset, as with Hide; B starts at once. |
+| A cancelled show A fails to load while B waits | No `OnNaniStop` — B waits until the next notified stop; re-check with a repeated `Show()` of B. |
+| `Show()` during the game story | The game story is not interrupted; the story starts after its confirmed stop. While the game story waits for input or a choice, the story waits too — the wait has no time limit. |
+| New game / save load / exit to menu while the story waits | The wait is not cleared: the story starts after the first notified stop, already in the new state. Cancel with `Hide()`, re-check the player with a repeated `Show()`. |
+| A script plays while `NaniWrapper` is not yet subscribed to the player (before the first `ResetNani`) | That script's stop is not notified — the story waits until the first notified stop. |
+| `Hide()` of a foreign card | Nothing. |
+| The card's script ended on a visible choice | The show continues while the choice is visible (`NaniIsPlaying()` = true). |
+| New game / save load / exit to menu during a show | `NaniWrapper` stops the player — the show is cleared on `OnNaniStop`. |
+| New game / save load / exit to menu in the "load → start" window of the own start | The card's script plays on in the new state without an owner — `Hide()` will not stop it (`NaniWrapper.PlayScript` limitation). |
+| Start failure (script not loaded) | The slot is cleared; but `NaniWrapper` may stay in the "playing" state — `OnNaniStop` will not come until the next script ends (`PlayScript` does not recompute the state on failure). Layout should rely on the live `NaniIsPlaying()`. |
+| Start after waiting | Starts synchronously inside the `OnNaniStop` dispatch: subscribers after the controller already see "Nani is playing". |
+| A gallery show on a free player | A global `NaniWrapper.OnNaniStart` (listened to by saving, quests, UI); with `@return` on an empty stack — a warning in the log. |
+| A playing card replaced by another | There is no `OnNaniStop` / `OnNaniStart` pair — subscribers see one continuous show. |
+| Two gallery cards with the same name (including a story card and an art card) | Marks and gallery selection cannot tell them apart. Caught by the Data Tests test "Gallery" («Дубль имени»). |
+| Domain reload disabled (Enter Play Mode) | The controller resets its slot and subscription on entering Play Mode. |

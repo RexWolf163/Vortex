@@ -1,265 +1,375 @@
 # GallerySystem
 
-**Package:** SDK gallery contract + Unity pool widget
+**Package:** SDK gallery framework — card contract, sorters, Unity gallery widget and tile
 
 | Part | Namespace | Assembly |
 |---|---|---|
-| Contract | `Vortex.Sdk.GallerySystem.*` | `ru.vortex.sdk.gallery` |
-| Widget | `Vortex.Sdk.GallerySystem.View.*` | `ru.vortex.sdk.gallery.view` |
-| Build settings | `Vortex.Sdk.GallerySystem.View.Config.*` | `ru.vortex.sdk.gallery.view` |
+| Contract and sorters | `Vortex.Sdk.GallerySystem`, `Vortex.Sdk.GallerySystem.Comparers` | `ru.vortex.sdk.gallery` |
+| Gallery widget and tile | `Vortex.Sdk.GallerySystem.View` | `ru.vortex.sdk.gallery.view` |
+| Card mark handler | `Vortex.Sdk.GallerySystem.View` | `ru.vortex.sdk.gallery.view` |
+| Build settings | `Vortex.Sdk.GallerySystem.View.Config` | `ru.vortex.sdk.gallery.view` |
+| DataTests test "Gallery" and its extension point (editor only) | `Vortex.Sdk.GallerySystem.Editor` | `ru.vortex.sdk.gallery.editor` |
 
-All live under `Assets/Vortex/Sdk/GallerySystem/` — the contract and comparers at the root, the pool widget and the card widget under `View/`, the settings asset under `View/Config/`.
+Located in `Assets/Vortex/Sdk/GallerySystem/`: the contract at the root, built-in sorters in `Comparers/`, the widget, the
+tile, the mark handler and their helper types in `View/`, build settings in `View/Config/`, the DataTests test "Gallery" in
+`Editor/`.
+
+The gallery set is this package plus the card providers [GallerySpritesSystem](../GallerySpritesSystem/README.en.md) (art)
+and [GalleryStoriesSystem](../../NaniExtensions/GalleryStoriesSystem/README.en.md) (Naninovel stories).
 
 ---
 
 ## Purpose
 
-Universal gallery pool: the SDK part defines the `IGalleryEntry` contract and the `IGalleryEntryComparer` sorter extension point; the Unity part provides the `GalleryView` widget, which collects records from `Database`, filters and sorts them, and populates a `Pool` from `Vortex.Unity.UI.PoolSystem`, plus a ready-made card widget, `GalleryCardView`. Unlocking is out of scope — mark status is managed externally via `RecordMarksBus`; the package only reads.
+A card gallery: the `IGalleryCard` contract defines what a card is, and the `GalleryView` builds a grid of `GalleryTile`
+tiles from the database according to its settings. A card is identified by its name — the record name before translation,
+unique among all gallery cards of the project. Whether a card is unlocked is decided by `RecordMarksSystem` marks on its
+name — the package only reads them. Showing the content (fullscreen picture, script) is the job of the card's provider package.
 
 Features:
 
-- Thin contract with five members: `GuidPreset`, `Icon`, `Name`, `Show()`, `Hide()`.
-- Synchronous `Show`/`Hide` — async work (asset loading, script playback) is the implementation's responsibility.
-- Inspector-configurable "single gallery scene": mark set, allowed/denied types, denied guids, icon overrides, sorter, locked mode.
-- Build-level setting `GallerySettings`: the "Open gallery" toggle — every card is unlocked regardless of marks. For moderator and premium editions — an asset variant via `AssetSwapSystem`.
-- Focus and Show are decoupled: Focus updates the selected-guid reactive and the static "last viewed" memory; Show is invoked by the card itself.
-- Ready-made card widget `GalleryCardView`: preview, tweeners for the locked and selected states, `Show()` and `SetFocus()` binding points for the prefab's buttons.
-- External positioner `Open(guid)` — for search/navigation mechanics.
-- Empty-pool stub via `TweenerHub` (Vortex-native, optional).
-- `GalleryView` inspector dropdowns use Vortex-native `[ValueSelector]`, no Odin. `GallerySettings` uses Odin (`[LabelText]`, the `[ToggleButton]` drawer).
+- A four-member card contract: `Name`, `Icon`, `Show()`, `Hide()`; the first two are satisfied by `Record` members.
+- The card name is its identifier: marks, exclusions, preview overrides, selection and "last viewed" all use it. Name
+  uniqueness is verified by the DataTests test "Gallery".
+- The DataTests test "Gallery" with the `IGalleryDataCheck` extension point: packages and project tools that manage cards
+  (for example, the cutscene factory) report their checks in it.
+- The `GalleryCardMarkHandler`: when its object is enabled, puts a mark on the name of the card from a data storage.
+- The grid is rebuilt every time the gallery is enabled: card kinds, excluded cards, unlocking by marks, locked-card mode,
+  order, preview overrides, "empty" placeholder.
+- An "entire gallery unlocked" build mode (`GalleryBuildSettings`) for moderator and premium builds — a read-time override,
+  saves are not touched.
+- Selection and a "last viewed" card shared by all galleries; an external "open at card" call (`SelectCard`) for search
+  mechanics.
+- The sorter is an extension point: any `IGalleryCardComparer` implementation appears in the inspector picker on its own.
+  Built-in: by name before translation and by name after translation.
+- A ready-made `GalleryTile`: preview, "locked" and "selected" states, "select" and "show" actions to bind to gestures. The
+  tile does not show a locked card — even if the layout let the click through.
+- An inspector event "card shown" (`onCardShown`) — a layout reaction without code.
 
 Out of scope:
 
-- Storing "unlocked" facts — handled by `RecordMarksSystem`. The package never writes marks; the `GallerySettings` toggle overrides them on read only.
-- Displaying the actual card content (fullscreen viewer, nani script) — that's the `Show()` implementation in the supplier package's model.
-- Card search mechanics — consumers use `Open(guid)` and `LastViewedGuid`, but the semantics are up to them.
-- Heavy asset loading — on consumers (sprite cards via `AssetHandle<Sprite>`, stories via a `Naninovel.Script` path).
-- Choosing the build edition — `GallerySettings` is swapped by `AssetSwapSystem`, by hand or from a build script.
+- When a card becomes unlocked is the project's decision: it places a `GalleryCardMarkHandler` where the player sees the card,
+  or puts the mark on the card name itself via `RecordMarksBus`. Neither the gallery widget nor cards write marks.
+- Showing a card's content and loading heavy assets — the `Show()` / `Hide()` implementation in the provider package.
+- What happens to the gallery window during a show and where the player returns — the layout.
+- Scrolling the grid to a card — `SelectCard` only selects.
+- Picking the build variant — the settings asset is swapped by `AssetSwapSystem`.
 
 ---
 
 ## Dependencies
 
 | Dependency | Part | Purpose |
-|-------------|---|-----------|
-| `Vortex.Core.LocalizationSystem` (`StringExt.TryTranslate`) | SDK | Used by `GalleryEntrySortByLocalizedName` |
-| `Vortex.Core.DatabaseSystem` (`Database.GetRecords`) | View | Model source |
-| `Vortex.Sdk.RecordMarksSystem` (`RecordMarksBus`, `RecordMarksSettings`) | View | Reading mark status + editor dropdown of available marks |
-| `Vortex.Core.Extensions.ReactiveValues` (`StringData`, `BoolData`) | View | Reactives for highlight and locked state |
-| `Vortex.Core.System.Abstractions` (`IDataStorage`) | View | Data source of `GalleryCardView` (usually `PoolItem`) |
-| `Vortex.Unity.DatabaseSystem.Attributes` (`DbRecord`) | View | Dropdowns for `deniedGuids` and `iconOverrides` |
-| `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Inspector dropdowns, auto-binding, settings toggle |
-| `Vortex.Unity.UI.PoolSystem` (`Pool`, `PoolItem`) | View | Pool machinery |
-| `Vortex.Unity.UI.TweenerSystem` (`TweenerHub`) | View | Empty-pool stub, card states |
-| `Vortex.Unity.UI.UIComponents` (`UIComponent`) | View | Card preview |
-| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Auto-creates `GallerySettings` in `Resources/Settings/` |
-| Sirenix Odin Inspector | View | `[LabelText]` and the `[ToggleButton]` drawer in `GallerySettings` |
-| Unity Engine | both | `Sprite`, `MonoBehaviour`, `ScriptableObject` |
+|---|---|---|
+| `Vortex.Core.LocalizationSystem` (`StringExt.TryTranslate`) | contract | Sorter by translated name |
+| `Vortex.Core.DatabaseSystem` (`Database.GetRecords`, `Record`) | View | Card source |
+| `Vortex.Sdk.RecordMarksSystem` (`RecordMarksBus`, `RecordMarksSettings`) | View | Unlock marks and their readiness; marking by the handler; mark list in the inspector |
+| `Vortex.Core.Extensions.ReactiveValues` (`StringData`, `BoolData`) | View | Selection reactive, "locked" flag |
+| `Vortex.Core.System.Abstractions` (`IDataStorage`) | View | Data storage of the tile (usually `PoolItem`) and of the mark handler |
+| `Vortex.Unity.UI.PoolSystem`, `TweenerSystem`, `UIComponents` | View | Tile pool, animations, preview |
+| `Vortex.Unity.DatabaseSystem.Presets` (`IRecordPreset`, `RecordPreset<T>`) | View (editor only) | The project's card presets: card name list in the inspector and for the name check |
+| `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Inspector |
+| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Auto-creation of `GalleryBuildSettings` |
+| Sirenix Odin Inspector | View | Sorter picker (`[SerializeReference]`), attribute drawing |
+| `Vortex.Unity.DataTestsSystem` (`ru.vortex.unity.datatests`: `IDataCheck`, `DataTestsMenu`, report models) | Editor | The "Gallery" test and the contract of its extra checks |
 
 ---
 
-## Configuration
+## Setup
 
-### `GalleryView` inspector
-
-| Field | Description |
-|---|---|
-| `marks` | One or more mark names from `RecordMarksSettings`. A card is unlocked if at least one of these marks tags its guid. Empty — every card is locked (unless `GallerySettings` opens the gallery). |
-| `allowedTypes` | Whitelist of FullNames of `IGalleryEntry` implementations. Empty — all allowed. |
-| `deniedTypes` | Blacklist of FullNames. |
-| `deniedGuids` | Explicit guid exclusions. |
-| `lockedMode` | `Hide` — locked cards absent from pool; `ShowAsLocked` — in pool with `isLocked=true`. When `GallerySettings` opens the gallery there are no locked cards and the mode has no effect. |
-| `sorter` | FullName of an `IGalleryEntryComparer` implementation or `None` (`GalleryView.NoSorter`, the default) — no sorting (Database order, not guaranteed stable). Empty — not configured: `[NULL]` in the inspector, a warning on pool build, no sorting. |
-| `resetSelectionWhenLastViewedAbsent` | Reset the highlight to `null` when the last-viewed card is not in the current pool. On by default; off — the highlight keeps its previous value. |
-| `iconOverrides` | List of `(guid, Sprite)` — replace the model's icon for a specific scene. |
-| `pool` | `Pool` from `Vortex.Unity.UI.PoolSystem`. |
-| `stubTweener` | Optional `TweenerHub`. Forward on empty pool, Back on non-empty. |
-
-Before use — add the required mark names to `RecordMarksSettings` (`Tools → Vortex → Record Marks → Settings`) in `slotMarks[]` (per-slot) or `globalMarks[]` (per-account).
-
-### `GallerySettings` — build-level settings
-
-A ScriptableObject at `Assets/Resources/Settings/GallerySettings.asset`. Implements `ICoreAsset` — created automatically (`Tools → Vortex → Debug → Check Core Assets`, or on domain reload when auto-mode is on). Manual creation — `Create → Vortex → Settings → Gallery`. Read from `Resources` at `Settings/GallerySettings`.
+### `GalleryView` in the inspector
 
 | Field | Description |
 |---|---|
-| `openGallery` ("Open gallery") | Every card in every `GalleryView` is unlocked, regardless of `marks` and `RecordMarksSystem` marks. Off by default. |
+| `marks` | Unlock marks from `RecordMarksSettings`. A card is unlocked if at least one of them is set on its name. Empty (default) — all cards are locked unless build settings unlock the gallery. |
+| `allowedTypes` | Allowed card kinds — the exact record type (full name). Empty — all kinds. |
+| `deniedTypes` | Denied kinds. Denial wins over allowance. |
+| `excludedCards` | Cards (by record name) this gallery does not show. Picked from a dropdown of the project's card names. |
+| `closedCardsMode` | `Hide` (default) — locked cards are left out of the grid; `ShowAsLocked` — they are included with the "locked" flag. |
+| `sorter` | An `IGalleryCardComparer` implementation picked in the inspector. Empty (default) — database order, not guaranteed. |
+| `resetSelectionIfLastViewedAbsent` | Reset the selection if the last viewed card is not in the grid (on by default). Off — the selection keeps its previous value. |
+| `previewOverrides` | A custom preview for a specific card in this gallery: the card (by record name) is picked from a dropdown of the project's card names. Empty name or empty picture — no override; duplicate card — the first one wins. |
+| `pool` | The tile `Pool`. Required; auto-filled (`AutoLink`). Must be enabled and disabled together with the gallery (preferably on the same object). |
+| `emptyStub` | Optional "empty" animation: forward — the grid is empty, back — there are cards. |
+| `onCardShown` | "Card shown" event (card name). Does nothing by default. |
 
-The override is read-only: `GalleryView` treats the card as unlocked but writes no marks. A build with the toggle off sees the locks from the saved marks again, and the player's saves are untouched.
+Before use, add mark names to `RecordMarksSettings` (`Tools → Vortex → Record Marks → Settings`): to account marks
+(unlocked across all playthroughs) or playthrough marks.
 
-Build editions (moderator, premium with pre-unlocked art) get their own asset variant via `AssetSwapSystem`:
+### Card names
 
-1. `Project Settings → Vortex/AssetSwap`: select `Resources/Settings/GallerySettings.asset` and attach it to a group as a target (`New Group` or `Add label to Selected`).
-2. Put copies of the asset with the same file name into Editor folders — e.g. `Assets/Editor/AssetSwapVariants/<group>/Variant1/GallerySettings.asset` (toggle off) and `…/Variant2/GallerySettings.asset` (toggle on), attach each to its variant (`Add Variant` / `Add label`).
-3. `Validate`, then `Apply` the required variant before the build. From an external builder — `AssetSwapController.ApplyFromCommandLine -assetSwap <group>:<variant>`.
+A card's record name is its identifier in the gallery: unlock marks, `excludedCards`, `previewOverrides`, selection,
+"last viewed", `SelectCard` and `onCardShown` all work by it.
 
-The asset GUID does not change on swap — references and `Resources.Load` keep working.
+Inside the gallery a card's uniqueness is defined by the `Name` field only. The database record guid (`GuidPreset`) is not
+used by the gallery. The reason is the need to guarantee name uniqueness. That is why all uniqueness checks in tests are
+done on `Name`.
 
-### Consumer model (example)
+The inspector name dropdown is built (editor only) from all
+preset assets whose record implements `IGalleryCard`: without empty names and duplicates, alphabetically.
+
+The name is non-empty and unique among all gallery card presets of the project, all kinds together. This is verified by the
+DataTests test "Gallery" (see below).
+
+Renaming a record changes the card's identifier: marks set on the old name are lost, and `excludedCards` and
+`previewOverrides` entries with the old name stop working.
+
+### `GalleryCardMarkHandler` — a mark on the card name
+
+Placed on an object the player sees together with the card (for example, a character or cutscene content). Every time the
+object is enabled, it takes the card from the storage (`GetData<IGalleryCard>()`) and puts the selected mark on its name
+(`RecordMarksBus.Mark`). Marking again changes nothing. The handler does not track card changes in the storage after it is
+enabled.
+
+| Field | Description |
+|---|---|
+| `storage` | The `IDataStorage` the card is taken from (`AutoLink`). The storage must return the card when asked for `IGalleryCard`. |
+| `mark` | A mark from `RecordMarksSettings`, picked from a dropdown — the same list as the gallery's `marks`. |
+
+Storage not set or not an `IDataStorage`, no mark selected, no card in the storage — an error in the log, no mark is set.
+
+### DataTests test "Gallery"
+
+`Tools → Vortex → Tests → Gallery` (and "Run All"). The test's own checks are card names: it checks all preset assets whose
+record implements `IGalleryCard`, except folders excluded in DataTests, not only those loaded by the database; names are
+compared ordinally. Categories — OK, «Дубль имени» (duplicate name), «Пустое имя» (empty name); there is no fix — the
+developer decides which name to change.
+
+Then the test runs all extra checks — `IGalleryDataCheck` implementations from any assembly — and puts their findings into
+the same report. This way checks of tools that create or manage cards (the project's cutscene factory) show up in the
+gallery test, while the package knows nothing about them.
 
 ```csharp
-public class MyCardModel : Record, IGalleryEntry
+public sealed class MyGalleryCheck : IGalleryDataCheck
 {
-    // GuidPreset, Name, Description and Icon already exist on Record — do not redeclare them.
-    // Own data — a public property with an internal setter, named like the preset's property:
-    // RecordPreset<T>.GetData() copies it by name with the shared ObjectExtCopy.CopyFrom,
-    // it never calls a model's own CopyFrom.
-    public string ContentPath { get; internal set; }
+    private static readonly FindingCategory[] AllCategories =
+    {
+        new("my-ok", "My check: OK", FindingSeverity.Ok),
+        new("my-broken", "My check: error", FindingSeverity.Error),
+    };
 
-    // The catalogue is static — nothing goes into the save. "Unlocked" lives in RecordMarksSystem.
-    public override string GetDataForSave() => null;
-    public override void LoadFromSaveData(string data) { }
+    public string Title => "My check";                           // for the progress bar
+    public IReadOnlyList<FindingCategory> Categories => AllCategories;
 
-    public void Show() { /* your viewer */ }
-    public void Hide() { /* your closer */ }
-}
-
-public class MyCardPreset : RecordPreset<MyCardModel>
-{
-    [SerializeField] private string contentPath;
-    public string ContentPath => contentPath;   // same name as the model's property
+    public int Run(DataTestsSettings settings, ICheckProgress progress, List<CheckFinding> findings)
+    {
+        // ... one finding per checked value, including "OK"
+        return 0;   // number of checked objects — added to the report counter
+    }
 }
 ```
 
-The preset is a singleton Database record (Addressable with the database label). `GalleryView` in the scene picks up the model through Database — no manual registration. Ready-made suppliers — `GallerySpritesSystem` (art) and `GalleryStoriesSystem` (nani scripts).
+- Found via `TypeCache`, a public parameterless constructor is required; run order — by full type name.
+- Category Ids must not clash with the test's categories (`ok`, `duplicate-name`, `empty-name`) and those of other checks: a
+  duplicate is an exception when the report is built.
+- Read only. Cancellation — `OperationCanceledException` on the `progress.Report` answer; an exception aborts the whole test.
+- Extra categories have no "Fix" button.
+
+### `GalleryBuildSettings` — build settings
+
+A ScriptableObject at `Assets/Resources/Settings/GalleryBuildSettings.asset`. Implements `ICoreAsset`: created automatically on
+domain reload if auto-creation is enabled in CoreAssets settings, otherwise via `Tools → Vortex → Debug → Check Core Assets`.
+Manual creation — `Create → Vortex → Settings → Gallery`.
+
+| Field | Description |
+|---|---|
+| «Открыть галерею» toggle ("Open gallery", `allCardsOpen`) | All cards in all `GallerySystem` galleries are treated as unlocked; marks are not read. Off by default. |
+
+Read-time override only: marks are not written, and a build with the setting off sees the locks again. The asset is read on
+every grid build; if it is missing — a warning and normal mark-based behaviour.
+
+Variants for moderator and premium builds go through `AssetSwapSystem`: the main asset is the group target, copies with the
+same file name and the desired value are the variants. Keep the copies **outside `Resources` folders**: if CoreAssets finds the
+type in any of them, it will not create the main asset. Swapping keeps the GUID and path, so `Resources.Load` keeps working.
+
+### Your own card (provider)
+
+```csharp
+public class MyCardModel : Record, IGalleryCard
+{
+    // Name and Icon already exist on Record — do not redeclare them:
+    // a redeclaration hides the Record member and detaches the card from the preset data.
+    public string ContentPath { get; internal set; }   // same name as the preset property
+
+    public override string GetDataForSave() => null;
+    public override void LoadFromSaveData(string data) { }
+
+    // Only forward the call to your package's bus or controller — no own state, subscriptions or logic.
+    public void Show() => MyCardBus.Show(this);
+    public void Hide() => MyCardBus.Hide(this);
+}
+```
+
+- The contract is implemented **on a singleton record model** (`RecordType == Singleton`), not on the preset: the gallery
+  collects cards with a database query, and MultiInstance records never get there.
+- `Show()` / `Hide()` are synchronous: asynchronous work, its cancellation and errors are owned by the provider package.
+- The record name is the card's identifier: unique among all gallery cards of the project (see "Card names").
+- A card does not write marks and does not check whether it is locked.
+- The gallery never calls `Hide()` — it is for providers and the surrounding UI.
+
+### Your own sorter
+
+```csharp
+[Serializable, Preserve]
+public sealed class MyCardSort : IGalleryCardComparer
+{
+    public int Compare(IGalleryCard x, IGalleryCard y)
+    {
+        if (ReferenceEquals(x, y)) return 0;
+        if (x is null) return -1;
+        if (y is null) return 1;
+        var result = /* primary key */ 0;
+        return result != 0 ? result : string.CompareOrdinal(x.Name, y.Name);
+    }
+}
+```
+
+- A class (not a struct, not a `UnityEngine.Object` descendant) with its own `[Serializable]` and a parameterless
+  constructor: the gallery stores the sorter in a `[SerializeReference]` field. Without `[Serializable]` the choice is not saved.
+- The type is stored by assembly, namespace and class name: rename or move it only with `[MovedFrom]`.
+- `[Preserve]` — a safeguard against IL2CPP code stripping.
+- No mutable state between calls; a complete consistent order — on a primary-key tie use a secondary key (for example
+  the card name compared ordinally — it is unique): list sorting is unstable.
+- Does not call `Show()` / `Hide()`.
 
 ---
 
 ## Architecture
 
 ```
-[SDK part]
-    IGalleryEntry            — single-item contract
-    IGalleryEntryComparer    — sorter marker
-    Comparers/               — built-in comparers
+[contract — ru.vortex.sdk.gallery]
+    IGalleryCard             — card: Name (identifier), Icon, Show(), Hide()
+    IGalleryCardComparer     — sorter marker (IComparer<IGalleryCard>)
+    Comparers/               — GalleryCardSortByName, GalleryCardSortByTranslatedName
 
-[View part]
-    GallerySettings (SO, Resources/Settings) — build-level "Open gallery" toggle
+[View — ru.vortex.sdk.gallery.view]
+    GalleryBuildSettings (SO, Resources/Settings) — "entire gallery unlocked"
+    GalleryCardPresets (editor only)             — the project's card presets: names for inspector lists and the check
 
     GalleryView (MonoBehaviour)
         │
-        ├── OnEnable → RefreshPool (or on RecordMarksBus.OnReady if the bus is not ready yet)
+        ├── Start — first build (the pool has passed Awake); OnEnable — subsequent builds
         │       │
-        │       ├─→ Database.GetRecords(typeof(IGalleryEntry))
-        │       │
-        │       ├─→ GallerySettings.OpenGallery — is the whole gallery open
-        │       │
-        │       ├─→ filter (allowedTypes ∩ ¬deniedTypes ∩ ¬deniedGuids ∩ (OpenGallery ∪ marks) ∩ lockedMode)
-        │       │
-        │       ├─→ sort (IGalleryEntryComparer or none)
-        │       │
-        │       ├─→ if empty: stubTweener.Forward()
-        │       │
-        │       └─→ pool.AddItem(preview, isLocked, selectedGuid, entry, callbacks) × N
+        │       └─→ marks not ready → wait for RecordMarksBus.OnReady (a build exception is logged and does not break the broadcast)
         │
-        ├── HandleFocus(guid) — updates selectedGuid + LastViewedGuid
+        ├── Build
+        │       ├─→ GalleryBuildSettings: entire gallery unlocked?
+        │       ├─→ GetMarked for each mark → set of marked names
+        │       ├─→ Database.GetRecords(typeof(IGalleryCard)) → kinds, excluded, unlocked (by name), locked-card mode
+        │       ├─→ sorter → a single sort
+        │       ├─→ restore the selection from "last viewed"
+        │       ├─→ "empty" placeholder
+        │       └─→ pool.AddItem(preview, "locked", selection, card, notifications) × N
         │
-        ├── HandleShow(guid)  — extension point for subclasses (default no-op)
-        │
-        └── Open(guid)        — external positioner
+        ├── SelectCard(cardName) — "open at card"
+        └── onCardShown          — inspector event "card shown" (name)
 
-    GalleryCardView (MonoBehaviour, on the card prefab)
-        ├── OnEnable / IDataStorage.OnUpdateLink → Relink: reads the 5 data-array components
-        ├── isLocked     → lockedTweener   (Forward — locked, Back — unlocked)
-        ├── selectedGuid → selectedTweener (Forward — guid matches entry.GuidPreset)
-        ├── Show()      → entry.Show() + callbacks.OnShow()
-        └── SetFocus()  → callbacks.OnFocus()
+    GalleryTile (MonoBehaviour, on the tile prefab)
+        ├── OnEnable / OnUpdateLink → Relink: card, "locked", selection, notifications (all or nothing); the preview may be null
+        ├── "locked"    → closedTweener
+        ├── selection   → selectedTweener (live changes are animated)
+        ├── Select()    → "selected" notification
+        └── Show()      → locked? nothing : card.Show() + "shown" notification
+
+    GalleryCardMarkHandler (MonoBehaviour)
+        └── OnEnable → storage.GetData<IGalleryCard>() → RecordMarksBus.Mark(mark, card.Name)
+
+[Editor — ru.vortex.sdk.gallery.editor]
+    GalleryCheck             — DataTests "Gallery": card names are non-empty and unique + extra checks
+    IGalleryDataCheck        — an extra check of the "Gallery" test from other assemblies
 ```
 
 ---
 
-## Contract (SDK)
+## Contract
 
-### `IGalleryEntry`
+### `IGalleryCard`
 
 ```csharp
-public interface IGalleryEntry
+public interface IGalleryCard
 {
-    string GuidPreset { get; }   // from RecordPreset<T>.GuidPreset
-    Sprite Icon { get; }         // from RecordPreset<T>.Icon
-    string Name { get; }         // from RecordPreset<T>.Name (raw, pre-localization)
+    string Name { get; }   // record name before translation — the identifier: marks are set on it, sorters use it
+    Sprite Icon { get; }   // preview; the gallery may override it for its grid
     void Show();
     void Hide();
 }
 ```
 
-- Implement **on the Record model**, not on the ScriptableObject preset: `Database.GetRecords(typeof(IGalleryEntry))` returns models.
-- Model must have `RecordType == Singleton` — `Database.GetRecords` only enumerates singletons.
-- `Show`/`Hide` are synchronous. If the implementation kicks off async work, it owns its lifecycle.
-- Implementations **must not** touch `RecordMarksBus` — mark status is managed externally.
+`Name` and `Icon` are satisfied by the same-named `Record` members. The name is unique among all gallery cards of the
+project — see "Card names".
 
-### `IGalleryEntryComparer`
+### `IGalleryCardComparer`
 
 ```csharp
-public interface IGalleryEntryComparer : IComparer<IGalleryEntry> { }
+public interface IGalleryCardComparer : IComparer<IGalleryCard> { }
 ```
 
-Empty marker over `IComparer<IGalleryEntry>`. Any class implementing it automatically appears in the `sorter` dropdown of `GalleryView`. Without the marker, the reflection scan would have to inspect generic type arguments and risk pulling in system types.
+The marker exists because `IComparer<T>` is contravariant: without it foreign `IComparer<object>` types would get into the picker.
 
-### Built-in comparers
+### Built-in sorters
 
-- **`GalleryEntrySortByRawName`** — `string.Compare(x.Name, y.Name, InvariantCultureIgnoreCase)`. Order stays stable across user locales.
-- **`GalleryEntrySortByLocalizedName`** — `x.Name.TryTranslate()` vs `y.Name.TryTranslate()`, `CurrentCultureIgnoreCase`. Degrades to raw order when a key has no translation.
+- **`GalleryCardSortByName`** — by name before translation. Independent of the game language and the system culture.
+- **`GalleryCardSortByTranslatedName`** — by name after translation into the Vortex localization language. No translation (no
+  key, empty or whitespace translation) — the original name.
 
-Consumer packages can add their own comparers — they show up in the dropdown automatically.
+Both compare the key case-insensitively with the invariant culture, then the same key ordinally; the translated-name sorter
+then also compares the original name ordinally (translations of different cards may coincide, names may not). Names are
+unique, so the order is complete. Invariant, not current culture: the current culture is the operating system's, not the game language. Limitations: languages with their
+own collation rules (Turkish, Swedish, Chinese, Japanese, Korean) are not ordered by their rules; numbers compare as text
+("CG 10" before "CG 2"); rich-text markup in a translation takes part in the comparison.
 
 ---
 
 ## Widget API
 
-### Public
-
 ```csharp
-public void Open(string guid);
-public static string LastViewedGuid { get; }
+public void SelectCard(string cardName);   // GalleryView — "open at card" by the card's record name
 ```
 
-- `Open(guid)` — sets focus on the given card if it is in the current pool. Warning + no-op if missing.
-- `LastViewedGuid` — session-static, shared across all instances. Written on Focus and Open, persists until app restart (not serialized).
+- Selects the card if it is in the current grid and remembers it as the last viewed one. A locked card can be selected.
+- Empty name, card not in the grid, gallery disabled or not built yet — a warning, state unchanged.
+- The gallery is enabled but not built yet (a call right after enabling) — the build runs right here. Do not call from
+  `Awake` / `OnEnable` of objects in the same activation: the pool may not have passed its `Awake` yet.
+- How a search mechanic obtains the widget instance is its own concern (an inspector reference, an object of its scene).
 
-### Subclassing
-
-`HandleShow(string guid)` is `protected virtual`. Override it to react to a card's Show event on the surrounding UI, after the card has invoked its own `entry.Show()` and `callbacks.OnShow()`.
-
-### `GallerySettings`
-
-```csharp
-public bool OpenGallery { get; }   // the "Open gallery" toggle
-```
+`onCardShown` (`UnityEvent<string>`, in the inspector) — the name of the shown card. Invoked after the show and may arrive when
+the gallery is already disabled (the show itself closed the window): listeners must be idempotent. Rename the field only with
+`[FormerlySerializedAs]`, otherwise prefab bindings are lost.
 
 ---
 
-## Card prefab
+## Tile prefab
 
-The card prefab goes into the `preset` field (the `PoolItem` at the prefab root) of the `Pool` component. `GalleryView` passes each `PoolItem` a data array:
+The tile prefab goes into the `preset` of the `Pool` component. The widget puts exactly one object of each type into every
+pool item:
 
 | Type | Meaning |
 |---|---|
-| `Sprite` | preview icon (with `iconOverrides` applied) |
-| `BoolData` | isLocked → visual state of a locked card (silhouette/blur/grayscale — on the prefab) |
-| `StringData` | selectedGuid — shared reactive across all PoolItems; compare with `entry.GuidPreset` for highlight |
-| `IGalleryEntry` | entry — `GuidPreset` for highlight, `Show()` for the "Show" button |
-| `GalleryPoolCallbacks` | `OnFocus` / `OnShow` — card invokes them on its own gestures |
+| `Sprite` | preview (with override applied) |
+| `BoolData` | "locked" flag; does not change during the grid's lifetime |
+| `StringData` | selected card — a reactive shared by the grid; only the widget writes it |
+| `IGalleryCard` | the card |
+| `GalleryTileCallbacks` | `OnSelected` / `OnShown` notifications |
 
-Data array: `{ Sprite, BoolData, StringData, IGalleryEntry, GalleryPoolCallbacks }`. Prefab widgets read it via `PoolItem.GetData<T>()`. `GalleryPoolCallbacks` is a wrapper: `GetData<T>()` looks up by type, so two separate `Action`s would be indistinguishable.
-
-### `GalleryCardView` — ready-made card widget
-
-Goes on the card prefab, reads the data itself and re-subscribes when the `PoolItem` is reused for another card (`OnUpdateLink`).
+### `GalleryTile` — ready-made tile
 
 | Field | Description |
 |---|---|
-| `storage` | `IDataStorage` holding the card data — usually the root `PoolItem` (`AutoLink`) |
-| `preview` | `UIComponent` that receives the preview `Sprite` |
-| `lockedTweener` | `TweenerHub`: Forward — card locked, Back — unlocked |
-| `selectedTweener` | `TweenerHub`: Forward — `selectedGuid` matches the card's guid, Back — it does not |
+| `storage` | `IDataStorage` with tile data — usually the root `PoolItem` (`AutoLink`) |
+| `preview` | Preview `UIComponent`. Optional |
+| `closedTweener` | "Locked" animation: forward — locked. Optional |
+| `selectedTweener` | "Selected" animation: forward — selected. Optional |
 
 | Method | Bind to |
 |---|---|
-| `Show()` | the "Show" button / card click: `entry.Show()`, then `callbacks.OnShow()` |
-| `SetFocus()` | hover / select gesture: `callbacks.OnFocus()` → `GalleryView` updates the highlight and `LastViewedGuid` |
+| `Select()` | hover / select gesture: the gallery selects the card and remembers the last viewed one |
+| `Show()` | "View" button: shows the card, then the "shown" notification. Does nothing on a locked card |
 
-A custom widget instead of `GalleryCardView` works off the same data array: on focus — `callbacks.OnFocus()`, on "Show" — `entry.Show()` and `callbacks.OnShow()`, the treatment of `isLocked` is up to the prefab.
+States are applied without animation on rebinding; live selection changes are animated. Incomplete data — the tile is empty
+and does nothing.
+
+A project's own tile is written against the same data set. Only the package tile enforces the "do not show a locked card" rule —
+your own tile must check the "locked" flag itself. Notifications are valid while the tile is bound to a pool item.
 
 ---
 
@@ -267,22 +377,24 @@ A custom widget instead of `GalleryCardView` works off the same data array: on f
 
 | Situation | Behaviour |
 |---|---|
-| Model without `RecordType == Singleton` | `Database.GetRecords` skips it — the card never appears in the gallery. |
-| `Icon == null` | If no override is set, PoolItem gets `null`-Sprite — visual reaction is up to the prefab. |
-| Empty `Name` | Raw comparer puts the record first; localized comparer behaves as `TryTranslate("")` does (usually empty string). |
-| `Show` throws | `GalleryView` and `GalleryCardView` do not wrap the call — the exception propagates; the implementation must be safe. |
-| Click on a locked card | `GalleryCardView.Show()` does not check `isLocked` — blocking clicks on locked cards, if needed, is on the prefab. |
-| Two models sharing `GuidPreset` | Database prevents it (guid is unique). |
-| `RecordMarksBus.IsReady == false` at OnEnable | Subscribe to `OnReady`, defer `RefreshPool`. On OnDisable subscription is cleaned. |
-| A mark is set while the gallery is open | The pool is not rebuilt (the widget does not subscribe to `OnMarked`) — the card unlocks on the next `OnEnable`. |
-| `GallerySettings` not found in `Resources/Settings` | Warning on pool build, the gallery works by marks — without the setting no art is revealed. |
-| `OpenGallery` is on | Every card is unlocked, `lockedMode` has no effect; marks are neither written nor read. |
-| `OpenGallery` toggled at runtime | Applies on the next `RefreshPool` (the asset is read on every pool build). |
-| `Database.GetRecords` is empty / all records filtered out | Empty pool → `stubTweener.Forward()`. |
-| `sorter` type not found in domain / does not implement `IGalleryEntryComparer` | Warning + Database order. |
-| `sorter` empty (neither a type nor `None` selected) | Warning + Database order. |
-| `LastViewedGuid` absent from current pool | With `resetSelectionWhenLastViewedAbsent` (default) — `selectedGuid` is reset to `null`; when off — keeps its previous value. |
-| `Open(guid)` — guid not in pool | Warning, no state change. |
-| `pool == null` | LogError at OnEnable, no further work. |
-| `GalleryCardView.storage` is not `IDataStorage` | LogError at OnEnable, the card is not bound. |
-| Fast Enter Play | Static `_lastViewedGuid` persists (per project convention); subscriptions are cleared on OnDisable. |
+| No `RecordMarksSettings` or the mark storage is not registered | Mark readiness never comes — the gallery stays empty (the mark system reports it). The gallery waits for marks in "entire gallery unlocked" mode too. |
+| Database not ready on enable | The grid is empty until the next enable; the gallery does not wait for the database. |
+| A mark is set or the language changes while the gallery is open | The grid is not rebuilt — the change shows on the next enable. |
+| The sorter throws | The error is logged (when building on mark readiness) or goes to the caller; the grid is empty until the next enable or `SelectCard` call. |
+| `pool` not set | `LogError`, no build. |
+| No `GalleryBuildSettings` | A warning on every build, mark-based behaviour. |
+| Empty mark list | All cards are locked (unless build settings unlock the gallery). |
+| The card is not a singleton record | `Database.GetRecords` does not return it — it is not in the gallery. |
+| Click on a locked tile | The package tile does not show the card and does not notify the gallery. |
+| The last viewed card is not in the grid | `resetSelectionIfLastViewedAbsent` on — the selection is reset; off — it is kept. |
+| Two open galleries | Selecting in one changes the shared "last viewed"; the other sees it on its next enable. |
+| The pool is disabled separately from the gallery | Pool items leave the pool — the grid empties until the gallery is reopened. |
+| `null` preview | The tile clears the picture; an `Image` with an empty sprite draws a rectangle — solved by the layout. |
+| Domain reload disabled (Enter Play Mode) | "Last viewed" is reset on entering Play Mode; subscriptions are removed on disable. |
+| Unknown mark in `marks` | The mark system warns; cards by that mark are locked. |
+| Two cards with the same name | Marks, exclusions, preview overrides and selection cannot tell them apart. Caught by the DataTests test "Gallery" («Дубль имени»). |
+| Empty card name | The card cannot be unlocked by a mark or picked in inspector lists. Caught by the DataTests test "Gallery" («Пустое имя»). |
+| A card record is renamed | Marks on the old name are lost; `excludedCards` and `previewOverrides` entries with the old name stop working. |
+| `GalleryCardMarkHandler` is enabled while the storage has no card yet (component `OnEnable` order is undefined), or the storage returns it only by its exact type | An error in the log, no mark is set. |
+| `GalleryCardMarkHandler` is enabled before the mark system is ready | The mark system warns, no mark is set. |
+| Two extra checks declare a category with the same Id | An exception when the "Gallery" test report is built. |

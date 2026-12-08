@@ -1,379 +1,367 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using UnityEngine;
+using UnityEngine.Events;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.Extensions.ReactiveValues;
 using Vortex.Sdk.GallerySystem.View.Config;
 using Vortex.Sdk.RecordMarksSystem.Bus;
-using Vortex.Sdk.RecordMarksSystem.Config;
-using Vortex.Unity.DatabaseSystem.Attributes;
 using Vortex.Unity.EditorTools.Attributes;
 using Vortex.Unity.UI.PoolSystem;
 using Vortex.Unity.UI.TweenerSystem;
-#if UNITY_EDITOR
-using UnityEditor;
-#endif
 
 namespace Vortex.Sdk.GallerySystem.View
 {
     /// <summary>
-    /// Виджет-пул галлереи. Собирает записи-<see cref="IGalleryEntry"/> из <c>Database</c>,
-    /// фильтрует по настройкам (marks + типы + guid + lockedMode), сортирует опциональным
-    /// компаратором, наполняет <see cref="Pool"/>. Не участвует в разблокировке —
-    /// статус читается из <see cref="RecordMarksBus"/> без записи.
-    ///
-    /// Focus и Show разведены: Focus обновляет реактив выбранного guid и статик-память
-    /// «последней просмотренной». Show вызывает сама карточка — этот компонент только
-    /// принимает уведомление через <see cref="GalleryPoolCallbacks.OnShow"/>.
-    ///
-    /// «Последняя просмотренная» живёт статически в рамках сессии — переживает
-    /// переоткрытия сцены, не сохраняется в save-систему.
+    /// Галерея одной сцены. По своим настройкам при каждом включении, дождавшись готовности меток, собирает из карточек
+    /// базы (<see cref="IGalleryCard"/>) сетку плиток: отбирает виды и исключённые карточки, определяет открытость по
+    /// меткам или настройке сборки «вся галерея открыта», прячет закрытые или помечает их, упорядочивает, подменяет превью
+    /// по настройке, показывает заглушку «пусто». Ведёт выделенную карточку и общую для всех галерей «последнюю
+    /// просмотренную», выделяет карточку по внешнему вызову (<see cref="SelectCard"/>) и сообщает вёрстке о показанной
+    /// карточке (<c>onCardShown</c>).
     /// </summary>
-    public class GalleryView : MonoBehaviour
+    /// <remarks>
+    /// <para>
+    /// Карточку везде определяет её имя (<see cref="IGalleryCard.Name"/>): по нему стоят метки, исключения, подмены
+    /// превью, выделение и «последняя просмотренная». Имена карточек уникальны — это проверяет DataTests
+    /// («Gallery»).
+    /// </para>
+    /// <para>
+    /// Галерея только читает метки и не пишет их. Пока она включена, сетка не пересобирается: метка, поставленная в это
+    /// время, и смена языка видны при следующем включении.
+    /// </para>
+    /// <para>
+    /// Первая сборка идёт в <c>Start</c>, когда пул уже прошёл <c>Awake</c>; следующие — при каждом включении. Если
+    /// система меток не готова, галерея ждёт её готовности — и в режиме «вся галерея открыта», где сами метки не
+    /// читаются. Нет настроек меток или их хранилище не зарегистрировано —
+    /// готовность не наступит, и галерея останется пустой (об этом пишет система меток). Готовность базы данных галерея
+    /// не ждёт: включённая до загрузки базы, она покажет «пусто» до следующего включения.
+    /// </para>
+    /// <para>
+    /// Выделение переживает выключение галереи. «Последняя просмотренная» — одна на все галереи до перезапуска игры, в
+    /// сохранения не идёт; другая уже открытая галерея увидит её только при своём следующем включении.
+    /// </para>
+    /// <para>
+    /// Показ закрытой карточки блокирует плитка пакета (<see cref="GalleryTile"/>); своя плитка проекта может эту
+    /// блокировку обойти. Пул должен включаться и выключаться вместе с галереей (лучше — на одном объекте): элемент пула
+    /// при выключении сам выходит из пула. В элементе пула лежит по одному объекту каждого типа: превью, признак
+    /// «закрыта», реактив выделения, карточка, уведомления плитки. Уведомления действительны, пока плитка привязана к
+    /// элементу пула: после пересборки сетки и после выключения галереи прежние уведомления вызывать нельзя.
+    /// </para>
+    /// </remarks>
+    [DisallowMultipleComponent]
+    public sealed partial class GalleryView : MonoBehaviour
     {
-        [Header("Data source")]
-        [SerializeField, ValueSelector("$GetAvailableMarks")]
+        [SerializeField, ValueSelector("$GetAvailableMarks"),
+         Tooltip("Метки открытия: карточка открыта, если на её имени стоит хотя бы одна из них. Пусто — все карточки " +
+                 "закрыты (если галерея не открыта настройкой сборки).")]
         private string[] marks = new string[0];
 
-        [SerializeField, ValueSelector("$GetGalleryEntryTypes")]
+        [SerializeField, ValueSelector("$GetCardTypes"),
+         Tooltip("Разрешённые виды карточек (точный тип записи). Пусто — все виды.")]
         private string[] allowedTypes = new string[0];
 
-        [SerializeField, ValueSelector("$GetGalleryEntryTypes")]
+        [SerializeField, ValueSelector("$GetCardTypes"),
+         Tooltip("Запрещённые виды карточек (точный тип записи). Запрет сильнее разрешения.")]
         private string[] deniedTypes = new string[0];
 
-        [SerializeField, DbRecord(GroupByType = true)]
-        private string[] deniedGuids = new string[0];
+        [SerializeField, ValueSelector("$GetCardNames"),
+         Tooltip("Карточки (по имени записи), которые эта галерея не показывает.")]
+        private string[] excludedCards = new string[0];
 
-        [Header("Behaviour")]
-        [SerializeField] private LockedMode lockedMode = LockedMode.Hide;
+        [SerializeField, Tooltip("Закрытые карточки: не попадают в сетку или попадают с признаком «закрыта».")]
+        private ClosedCardsMode closedCardsMode = ClosedCardsMode.Hide;
 
-        /// <summary>Значение <see cref="sorter"/> «без сортировки» — явный выбор, в отличие от пустого (не настроено).</summary>
-        public const string NoSorter = "None";
+        [SerializeReference, Tooltip("Порядок сетки. Пусто — без сортировки, порядок базы (не гарантирован).")]
+        private IGalleryCardComparer sorter;
 
-        [SerializeField, ValueSelector("$GetSorters"),
-         Tooltip("Сортировщик карточек: реализация IGalleryEntryComparer или None — без сортировки " +
-                 "(порядок как из Database). Пусто — не настроено: предупреждение, без сортировки.")]
-        private string sorter = NoSorter;
+        [SerializeField,
+         Tooltip("Сбрасывать выделение, если последней просмотренной карточки нет в сетке. Выключено — выделение " +
+                 "сохраняет прежнее значение.")]
+        private bool resetSelectionIfLastViewedAbsent = true;
 
-        [SerializeField, Tooltip("Сбрасывать выделение (highlight) в null, если последняя просмотренная " +
-                                 "карточка отсутствует в текущем пуле. Выкл — выделение сохраняет прежнее значение.")]
-        private bool resetSelectionWhenLastViewedAbsent = true;
+        [SerializeField, Tooltip("Своё превью для конкретной карточки в этой галерее.")]
+        private List<CardPreviewOverride> previewOverrides = new();
 
-        [Header("Overrides")]
-        [SerializeField] private List<IconOverride> iconOverrides = new();
+        [SerializeField, AutoLink, Tooltip("Пул плиток. Включается и выключается вместе с галереей.")]
+        private Pool pool;
 
-        [Header("Scene")]
-        [SerializeField, AutoLink] private Pool pool;
-        [SerializeField, AutoLink] private TweenerHub stubTweener;
+        [SerializeField, Tooltip("Необязательная анимация «пусто»: вперёд — сетка пуста, назад — есть карточки.")]
+        private TweenerHub emptyStub;
 
-        // Общая для всех инстансов сессионная память последней просмотренной карточки.
-        // Пишется при HandleFocus / Open, читается при OnEnable для восстановления фокуса.
-        private static string _lastViewedGuid;
+        /// <summary>
+        /// «Карточку показали» — точка расширения для вёрстки: имя показанной карточки. Вызывается после показа и может
+        /// прийти при уже выключенной галерее (показ сам выключил окно); слушатели должны быть идемпотентны. По умолчанию
+        /// ничего не делает. Переименование поля — только с <c>[FormerlySerializedAs]</c>, иначе привязки в префабах
+        /// потеряются.
+        /// </summary>
+        [SerializeField,
+         Tooltip("Карточку показали (имя карточки). Вызывается после показа, в том числе если показ выключил галерею; " +
+                 "слушатели должны быть идемпотентны. По умолчанию ничего не делает.")]
+        private UnityEvent<string> onCardShown = new();
 
-        /// <summary>Read-only снаружи. Заполняется при фокусе на карточке или Open(guid).</summary>
-        public static string LastViewedGuid => _lastViewedGuid;
+        /// <summary>Владелец реактивов выделения и признака «закрыта»: писать их может только код этого класса.</summary>
+        private static readonly object OwnerKey = new();
 
-        // Общий реактив выбранного guid на весь пул: одна подписка каждого PoolItem'а
-        // достаточно для перерисовки highlight по всей галлерее.
-        private StringData _selectedGuid;
+        /// <summary>Последняя просмотренная карточка (имя) — одна на все галереи до перезапуска игры.</summary>
+        private static string _lastViewed;
 
-        // Быстрый ответ на вопрос «есть ли guid в текущем пуле» (для Open и восстановления фокуса).
-        private readonly HashSet<string> _currentPoolGuids = new();
+        /// <summary>
+        /// Выделенная карточка этой галереи (имя). Создаётся один раз за жизнь компонента и переживает выключение.
+        /// </summary>
+        private readonly StringData _selected = new(null, OwnerKey);
+
+        /// <summary>Имена карточек текущей сетки.</summary>
+        private readonly HashSet<string> _gridNames = new();
+
+        private bool _started;
+        private bool _built;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetLastViewed() => _lastViewed = null;
+
+        /// <summary>
+        /// «Открыть на карточке»: выделяет карточку, если она в текущей сетке, и запоминает её как последнюю
+        /// просмотренную. Закрытую карточку выделить можно. Пустое имя, карточка не из сетки или галерея ещё не собрана —
+        /// предупреждение, состояние не меняется. Галерею не прокручивает.
+        /// </summary>
+        /// <remarks>
+        /// Если галерея включена, но ещё не собрана (вызов сразу после включения, до <c>Start</c>), сборка выполняется
+        /// здесь же. Не вызывать из <c>Awake</c> / <c>OnEnable</c> объектов той же активации: пул может ещё не пройти
+        /// свой <c>Awake</c>.
+        /// </remarks>
+        /// <param name="cardName">Имя записи карточки.</param>
+        public void SelectCard(string cardName)
+        {
+            if (string.IsNullOrEmpty(cardName))
+            {
+                Debug.LogWarning($"[GalleryView] '{name}': SelectCard — пустое имя карточки.", this);
+                return;
+            }
+
+            if (!_built && isActiveAndEnabled)
+                TryBuild();
+
+            if (!_built)
+            {
+                Debug.LogWarning($"[GalleryView] '{name}': SelectCard('{cardName}') — галерея ещё не собрана.", this);
+                return;
+            }
+
+            if (!_gridNames.Contains(cardName))
+            {
+                Debug.LogWarning($"[GalleryView] '{name}': SelectCard('{cardName}') — карточки нет в сетке.", this);
+                return;
+            }
+
+            ApplySelection(cardName);
+        }
+
+        private void Start()
+        {
+            _started = true;
+            if (isActiveAndEnabled)
+                TryBuild();
+        }
 
         private void OnEnable()
         {
-            if (pool == null)
-            {
-                Debug.LogError($"[GalleryView] '{name}': Pool reference is missing.", this);
-                return;
-            }
-
-            // StringData создаётся один раз с owner=this — только этот компонент может её менять.
-            _selectedGuid ??= new StringData(null, this);
-
-            // Если Bus ещё не готов при первом OnEnable (гонка сцены и Bootstrap),
-            // подписываемся на готовность и перезаполняем.
-            if (!RecordMarksBus.IsReady)
-            {
-                RecordMarksBus.OnReady -= RefreshPool;
-                RecordMarksBus.OnReady += RefreshPool;
-                return;
-            }
-
-            RefreshPool();
+            if (_started)
+                TryBuild();
         }
 
         private void OnDisable()
         {
-            RecordMarksBus.OnReady -= RefreshPool;
+            RecordMarksBus.OnReady -= OnMarksReady;
             if (pool != null)
                 pool.Clear();
-            _currentPoolGuids.Clear();
+            _gridNames.Clear();
+            _built = false;
         }
 
-        /// <summary>
-        /// Внешний позиционер: устанавливает фокус на карточке по guid, если она в пуле.
-        /// При отсутствии — warning, состояние не меняется.
-        /// </summary>
-        public void Open(string guid)
+        private void TryBuild()
         {
-            if (string.IsNullOrEmpty(guid))
+            if (_built)
                 return;
-            if (!_currentPoolGuids.Contains(guid))
+
+            if (pool == null)
             {
-                Debug.LogWarning($"[GalleryView] '{name}': Open('{guid}') — guid not in current pool.");
+                Debug.LogError($"[GalleryView] '{name}': пул плиток не задан.", this);
                 return;
             }
 
-            _selectedGuid.Set(guid, this);
-            _lastViewedGuid = guid;
-        }
-
-        private void RefreshPool()
-        {
-            pool.Clear();
-            _currentPoolGuids.Clear();
-
-            var raw = Database.GetRecords(typeof(IGalleryEntry));
-
-            var allowedSet = allowedTypes != null && allowedTypes.Length > 0
-                ? new HashSet<string>(allowedTypes)
-                : null;
-            var deniedSet = deniedTypes != null && deniedTypes.Length > 0
-                ? new HashSet<string>(deniedTypes)
-                : null;
-            var deniedGuidsSet = deniedGuids != null && deniedGuids.Length > 0
-                ? new HashSet<string>(deniedGuids)
-                : null;
-
-            var galleryOpened = IsGalleryOpenedBySettings();
-
-            // (entry, unlocked): статус метки считается один раз здесь и переиспользуется
-            // и фильтром lockedMode, и BoolData isLocked ниже — без повторного IsMarkedByAny.
-            // Открытая настройкой сборки галерея отметки не спрашивает: все карточки открыты.
-            var filtered = new List<(IGalleryEntry entry, bool unlocked)>(raw.Length);
-            for (var i = 0; i < raw.Length; i++)
+            if (!RecordMarksBus.IsReady)
             {
-                var rec = raw[i];
-                var typeName = rec.GetType().FullName;
-                if (allowedSet != null && !allowedSet.Contains(typeName)) continue;
-                if (deniedSet != null && deniedSet.Contains(typeName)) continue;
-
-                var entry = (IGalleryEntry)rec;
-                if (deniedGuidsSet != null && deniedGuidsSet.Contains(entry.GuidPreset)) continue;
-
-                var unlocked = galleryOpened || IsMarkedByAny(entry.GuidPreset);
-                if (lockedMode == LockedMode.Hide && !unlocked) continue;
-
-                filtered.Add((entry, unlocked));
-            }
-
-            var comparer = ResolveSorter();
-            if (comparer != null)
-                filtered.Sort((a, b) => comparer.Compare(a.entry, b.entry));
-
-            if (filtered.Count == 0)
-            {
-                if (stubTweener != null) stubTweener.Forward();
-                RestoreSelection();
+                RecordMarksBus.OnReady -= OnMarksReady;
+                RecordMarksBus.OnReady += OnMarksReady;
                 return;
             }
 
-            if (stubTweener != null) stubTweener.Back();
-
-            for (var i = 0; i < filtered.Count; i++)
-            {
-                var (entry, unlocked) = filtered[i];
-                var preview = ResolveIcon(entry);
-                var isLocked = new BoolData(!unlocked, this);
-
-                // Замыкание захватывает конкретный entry — карточка получает индивидуальные колбэки
-                // без необходимости передавать guid в сигнатуре.
-                var captured = entry;
-                var callbacks = new GalleryPoolCallbacks
-                {
-                    OnFocus = () => HandleFocus(captured.GuidPreset),
-                    OnShow  = () => HandleShow(captured.GuidPreset)
-                };
-
-                pool.AddItem(new object[] { preview, isLocked, _selectedGuid, entry, callbacks });
-                _currentPoolGuids.Add(entry.GuidPreset);
-            }
-
-            RestoreSelection();
+            Build();
         }
 
         /// <summary>
-        /// Восстановить выделение по «последней просмотренной»: если она в текущем пуле — выделить её.
-        /// Иначе, при включённом <see cref="resetSelectionWhenLastViewedAbsent"/> (по умолчанию) —
-        /// сбросить выделение в <c>null</c>; при выключенном — оставить прежнее значение.
+        /// Готовность меток. Сборка идёт внутри одноразовой рассылки шины, поэтому её исключение пишется в лог и не уходит
+        /// в рассылку — иначе другие подписчики не получат готовность. Сетка после сбоя пуста или неполна до следующего
+        /// включения; после сбоя сортировщика сборку повторит и вызов <see cref="SelectCard"/> (тогда исключение уйдёт
+        /// вызывающему).
         /// </summary>
-        private void RestoreSelection()
+        private void OnMarksReady()
         {
-            if (!string.IsNullOrEmpty(_lastViewedGuid) && _currentPoolGuids.Contains(_lastViewedGuid))
-                _selectedGuid.Set(_lastViewedGuid, this);
-            else if (resetSelectionWhenLastViewedAbsent)
-                _selectedGuid.Set(null, this);
-        }
-
-        private void HandleFocus(string guid)
-        {
-            _selectedGuid.Set(guid, this);
-            _lastViewedGuid = guid;
-        }
-
-        /// <summary>
-        /// Пусто по контракту — <c>entry.Show()</c> вызывает сама карточка.
-        /// Точка расширения для обрамляющего UI (счётчики, подсказки, аналитика) —
-        /// достаточно унаследоваться или подписать наблюдателя.
-        /// </summary>
-        protected virtual void HandleShow(string guid)
-        {
-        }
-
-        /// <summary>
-        /// Тоггл «Открыть галерею» из <see cref="GallerySettings"/> текущей сборки. Ассета нет — предупреждение
-        /// и обычная работа по отметкам: без настройки арт не раскрывается.
-        /// </summary>
-        private bool IsGalleryOpenedBySettings()
-        {
-            var settings = Resources.Load<GallerySettings>(GallerySettings.ResourcePath);
-            if (settings != null)
-                return settings.OpenGallery;
-
-            Debug.LogWarning($"[GalleryView] '{name}': GallerySettings не найден в Resources/" +
-                             $"{GallerySettings.ResourcePath} — галерея работает по отметкам.", this);
-            return false;
-        }
-
-        private bool IsMarkedByAny(string guid)
-        {
-            if (marks == null || marks.Length == 0) return false;
-            for (var i = 0; i < marks.Length; i++)
-            {
-                if (RecordMarksBus.IsMarked(marks[i], guid))
-                    return true;
-            }
-            return false;
-        }
-
-        private Sprite ResolveIcon(IGalleryEntry entry)
-        {
-            if (iconOverrides != null)
-            {
-                for (var i = 0; i < iconOverrides.Count; i++)
-                {
-                    var ov = iconOverrides[i];
-                    if (ov != null && ov.Guid == entry.GuidPreset && ov.Sprite != null)
-                        return ov.Sprite;
-                }
-            }
-            return entry.Icon;
-        }
-
-        private IGalleryEntryComparer ResolveSorter()
-        {
-            if (sorter == NoSorter) return null;
-            if (string.IsNullOrEmpty(sorter))
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': sorter не выбран — выбери None или тип сортировщика.");
-                return null;
-            }
-
-            var type = Type.GetType(sorter);
-            if (type == null)
-            {
-                // Type.GetType не находит сборки помимо текущей — сканируем домен.
-                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    type = asm.GetType(sorter);
-                    if (type != null) break;
-                }
-            }
-
-            if (type == null)
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': sorter type '{sorter}' not found.");
-                return null;
-            }
-            if (!typeof(IGalleryEntryComparer).IsAssignableFrom(type))
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': sorter type '{sorter}' does not implement IGalleryEntryComparer.");
-                return null;
-            }
+            RecordMarksBus.OnReady -= OnMarksReady;
+            if (!isActiveAndEnabled)
+                return;
 
             try
             {
-                return (IGalleryEntryComparer)Activator.CreateInstance(type);
+                TryBuild();
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                Debug.LogWarning($"[GalleryView] '{name}': failed to instantiate sorter '{sorter}': {ex.Message}");
-                return null;
+                Debug.LogException(e, this);
             }
         }
 
-#if UNITY_EDITOR
-        // ================= Editor-only провайдеры для [ValueSelector] =================
-
-        // Метки — берём из RecordMarksSettings (Resources/Settings/RecordMarksSettings).
-        // Читаем через Resources.Load, а не AssetDatabase, чтобы провайдер работал единообразно
-        // и в редакторе, и при возможных playmode-инспекциях; сам Resources.Load в редакторе
-        // корректно резолвит SO из Resources.
-        private string[] GetAvailableMarks()
+        /// <summary>
+        /// Сборка сетки. Сначала список считается целиком без записи в поля (сбой здесь, в том числе сортировщика, не
+        /// меняет состояние), затем записываются признак сборки и состав сетки, восстанавливается выделение, ставится
+        /// заглушка и наполняется пул. Порядок шагов не менять: на нём держатся повторный вход и описание сбоев.
+        /// </summary>
+        private void Build()
         {
-            var settings = Resources.Load<RecordMarksSettings>("Settings/RecordMarksSettings");
-            if (settings == null)
-                return Array.Empty<string>();
+            var cards = CollectCards();
+            if (sorter != null)
+                cards.Sort((a, b) => sorter.Compare(a.card, b.card));
 
-            var slot = settings.SlotMarks ?? Array.Empty<string>();
-            var global = settings.GlobalMarks ?? Array.Empty<string>();
+            _built = true;
+            _gridNames.Clear();
+            foreach (var (card, _) in cards)
+                _gridNames.Add(card.Name);
+
+            RestoreSelection();
+            ApplyEmptyStub(cards.Count == 0);
+            FillPool(cards);
+        }
+
+        /// <summary>
+        /// Карточки сетки без порядка: виды (запрет сильнее разрешения), исключённые, открытость по меткам или настройке
+        /// сборки, режим закрытых. Поля виджета не меняет.
+        /// </summary>
+        private List<(IGalleryCard card, bool open)> CollectCards()
+        {
+            var allCardsOpen = ReadAllCardsOpen();
+            var marked = allCardsOpen ? null : CollectMarked();
+
+            var allowed = allowedTypes.Length > 0 ? new HashSet<string>(allowedTypes) : null;
+            var denied = deniedTypes.Length > 0 ? new HashSet<string>(deniedTypes) : null;
+            var excluded = excludedCards.Length > 0 ? new HashSet<string>(excludedCards) : null;
+
+            var records = Database.GetRecords(typeof(IGalleryCard));
+            var cards = new List<(IGalleryCard card, bool open)>(records.Length);
+            foreach (var record in records)
+            {
+                var typeName = record.GetType().FullName;
+                if (allowed != null && !allowed.Contains(typeName)) continue;
+                if (denied != null && denied.Contains(typeName)) continue;
+
+                var card = (IGalleryCard)record;
+                if (excluded != null && excluded.Contains(card.Name)) continue;
+
+                var open = allCardsOpen || marked.Contains(card.Name);
+                if (!open && closedCardsMode == ClosedCardsMode.Hide) continue;
+
+                cards.Add((card, open));
+            }
+
+            return cards;
+        }
+
+        /// <summary>
+        /// Выделение по «последней просмотренной»: она в сетке — выделить её; иначе при включённом сбросе — снять
+        /// выделение, при выключенном — оставить прежнее. «Последнюю просмотренную» не пишет.
+        /// </summary>
+        private void RestoreSelection()
+        {
+            if (_lastViewed != null && _gridNames.Contains(_lastViewed))
+                _selected.Set(_lastViewed, OwnerKey);
+            else if (resetSelectionIfLastViewedAbsent)
+                _selected.Set(null, OwnerKey);
+        }
+
+        /// <summary>Заглушка «пусто» без анимации: сборка — момент открытия галереи.</summary>
+        private void ApplyEmptyStub(bool empty)
+        {
+            if (emptyStub == null)
+                return;
+
+            if (empty) emptyStub.Forward(true);
+            else emptyStub.Back(true);
+        }
+
+        /// <summary>Пул заново: по элементу на карточку — превью (с подменой), «закрыта», выделение, карточка, уведомления.</summary>
+        private void FillPool(List<(IGalleryCard card, bool open)> cards)
+        {
+            var previews = CollectPreviewOverrides();
+
+            pool.Clear();
+            foreach (var (card, open) in cards)
+            {
+                var cardName = card.Name;
+                var preview = previews.TryGetValue(cardName, out var overridden) ? overridden : card.Icon;
+                var callbacks = new GalleryTileCallbacks(() => ApplySelection(cardName), () => OnTileShown(cardName));
+                pool.AddItem(new object[] { preview, new BoolData(!open, OwnerKey), _selected, card, callbacks });
+            }
+        }
+
+        /// <summary>
+        /// Режим «вся галерея открыта» из настройки сборки. Ассета нет — предупреждение и обычная работа по меткам.
+        /// </summary>
+        private bool ReadAllCardsOpen()
+        {
+            var settings = Resources.Load<GallerySettings>(GallerySettings.ResourcePath);
+            if (settings != null)
+                return settings.AllCardsOpen;
+
+            Debug.LogWarning($"[GalleryView] '{name}': настройка сборки не найдена в Resources/" +
+                             $"{GallerySettings.ResourcePath} — галерея работает по меткам.", this);
+            return false;
+        }
+
+        /// <summary>
+        /// Имена карточек, помеченные хотя бы одной из выбранных меток. Пустой список меток — пустой набор.
+        /// </summary>
+        private HashSet<string> CollectMarked()
+        {
             var result = new HashSet<string>();
-            foreach (var m in slot)
-                if (!string.IsNullOrWhiteSpace(m)) result.Add(m);
-            foreach (var m in global)
-                if (!string.IsNullOrWhiteSpace(m)) result.Add(m);
-            var arr = result.ToArray();
-            Array.Sort(arr, StringComparer.OrdinalIgnoreCase);
-            return arr;
-        }
-
-        // Типы реализаций IGalleryEntry — key=короткое имя, value=FullName (пишется в поле).
-        private Dictionary<string, string> GetGalleryEntryTypes()
-            => ScanConcreteTypes<IGalleryEntry>();
-
-        // Типы реализаций IGalleryEntryComparer. Первым пунктом выпадашки — явная
-        // опция "None": выбор пишет NoSorter в sorter, ResolveSorter трактует как «без сортировки».
-        // Пустое значение остаётся «не настроено» и рисуется как [NULL].
-        private Dictionary<string, string> GetSorters()
-        {
-            var result = new Dictionary<string, string> { { "None", NoSorter } };
-            foreach (var kv in ScanConcreteTypes<IGalleryEntryComparer>())
-                if (!result.ContainsKey(kv.Key))
-                    result[kv.Key] = kv.Value;
+            foreach (var mark in marks)
+                result.UnionWith(RecordMarksBus.GetMarked(mark));
             return result;
         }
 
-        // ValueSelector зовёт источник раз в секунду на каждое поле — берём готовый индекс
-        // TypeCache вместо обхода всех типов всех сборок домена.
-        private static Dictionary<string, string> ScanConcreteTypes<TBase>()
+        /// <summary>
+        /// Подмены превью по именам карточек: пустое имя или пустая картинка — подмены нет; при повторе карточки действует
+        /// первая.
+        /// </summary>
+        private Dictionary<string, Sprite> CollectPreviewOverrides()
         {
-            var result = new Dictionary<string, string>();
-            foreach (var t in TypeCache.GetTypesDerivedFrom<TBase>())
+            var result = new Dictionary<string, Sprite>();
+            foreach (var entry in previewOverrides)
             {
-                if (t.IsAbstract || t.IsInterface) continue;
-                if (t.FullName == null) continue;
-                if (!result.ContainsKey(t.Name))
-                    result[t.Name] = t.FullName;
-                else
-                    // Разрешаем неоднозначность: если два типа с одним именем в разных namespace,
-                    // ключ уже занят — добавляем FullName как ключ, чтобы оба были видны.
-                    result[t.FullName] = t.FullName;
+                if (entry == null || string.IsNullOrEmpty(entry.CardName) || entry.Preview == null)
+                    continue;
+                result.TryAdd(entry.CardName, entry.Preview);
             }
+
             return result;
         }
-#endif
+
+        /// <summary>Выделить карточку: сначала «последняя просмотренная», затем реактив выделения.</summary>
+        private void ApplySelection(string cardName)
+        {
+            _lastViewed = cardName;
+            _selected.Set(cardName, OwnerKey);
+        }
+
+        private void OnTileShown(string cardName) => onCardShown.Invoke(cardName);
     }
 }

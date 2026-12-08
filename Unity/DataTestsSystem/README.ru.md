@@ -39,6 +39,7 @@
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка, клипа, ключа локализации или аудиоканала |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.ru.md) | Сироты, неиспользуемые метки, битые переходы сценариев |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.ru.md) | Потеряшки переменных Naninovel, двойники по регистру |
+| Gallery | `Gallery` | [GallerySystem](../../Sdk/GallerySystem/README.ru.md) | Пустые и повторяющиеся имена карточек галереи; дополнительные проверки других сборок (`IGalleryDataCheck`), например фабрики катсцен |
 
 Вне ответственности:
 - Автоматическое исправление: прогон только читает проект; данные меняет лишь явная кнопка «Исправить» у категорий, которые проверка умеет чинить.

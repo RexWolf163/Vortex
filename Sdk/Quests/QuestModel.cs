@@ -63,6 +63,31 @@ namespace Vortex.Sdk.Quests
         public bool BlockRemovable { get; private set; }
 
         /// <summary>
+        /// Приоритет квеста — копия значения пресета. Больше — раньше в проходах контроллера (восстановление и автозапуск
+        /// при загрузке, проверка условий старта, проходы прерываний); при равенстве сохраняется порядок индекса.
+        /// Отрицательные значения допустимы. Из пресета, в рантайме не меняется и в сейв не пишется — как Autorun.
+        /// </summary>
+        [NotPOCO]
+        public int Priority { get; private set; }
+
+        /// <summary>
+        /// Прогрев: квест временно идёт раньше всех приоритетов в проходах контроллера. Только в памяти, в сейв не
+        /// пишется. Ставят и снимают сеттеры контроллера. Снимается сам при <see cref="Reset"/> и при переходе в
+        /// Reward/Completed/Failed/Blocked (<see cref="SetState"/>); возврат в Locked прогрев сохраняет.
+        /// </summary>
+        [NotPOCO]
+        public bool IsWarm { get; internal set; }
+
+        /// <summary>
+        /// Точка старта ближайшего восстановления: номер логики, с которой продолжится квест «в процессе» при загрузке.
+        /// −1 — не задана, восстановление обычное (после SavePoint). Задаётся сеттером контроллера в событии подготовки
+        /// при загрузке, применяется один раз. Только в памяти, в сейв не пишется. Начальное −1 обязательно: запись
+        /// создаётся из пресета через <c>new T()</c>, а 0 означал бы «с логики 0».
+        /// </summary>
+        [NotPOCO]
+        public int RestoreFrom { get; internal set; } = -1;
+
+        /// <summary>
         /// Сохраненный этап квеста
         /// Если при загрузке квест уже запущен, то нужно запустить его повторно с точки сохранения
         /// которая задается этим параметром 
@@ -83,22 +108,33 @@ namespace Vortex.Sdk.Quests
         /// <summary>
         /// Единая точка смены состояния. Каждая фактическая смена пишется в журнал монитора квестов (только
         /// редактор, INV-D2); причина, номер логики и детали в билде не используются.
+        /// Здесь же самосброс прогрева: в Reward/Completed/Failed/Blocked <see cref="IsWarm"/> снимается.
         /// </summary>
         internal void SetState(QuestState state, TransitionReason reason, int logicIndex = -1, string detail = null)
         {
             if (State != state)
                 QuestDiagnostics.RecordTransition(this, State, state, reason, logicIndex, detail);
             State = state;
+
+            // Прогрев в конечных состояниях и в Blocked смысла не имеет. Сброс по целевому состоянию, вне проверки
+            // «состояние сменилось» — повторная запись того же состояния тоже снимает. Только собственное поле: без
+            // вызовов, событий и записей журнала. Locked/Unset/Ready/InProgress прогрев не трогают.
+            if (state == QuestState.Reward || state == QuestState.Completed || state == QuestState.Failed ||
+                state == QuestState.Blocked)
+                IsWarm = false;
         }
 
         /// <summary>
         /// Очистка подписок квестов
-        /// Перевод в состояние Unset
+        /// Перевод в состояние Unset, стирание прогрева и точки старта восстановления
         /// </summary>
         public void Reset()
         {
             SetState(QuestState.Unset, TransitionReason.GameStateReset);
             Step = 0;
+            // Unset не входит в самосброс SetState — стираем явно
+            IsWarm = false;
+            RestoreFrom = -1;
             foreach (var condition in StartConditions)
                 condition.DisposeListeners();
             foreach (var condition in InterruptConditions)

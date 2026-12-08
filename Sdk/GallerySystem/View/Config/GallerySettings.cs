@@ -6,27 +6,44 @@ using Vortex.Unity.EditorTools.Attributes;
 namespace Vortex.Sdk.GallerySystem.View.Config
 {
     /// <summary>
-    /// Настройки галереи уровня сборки. Единственный экземпляр лежит в <c>Assets/Resources/Settings/</c> и
-    /// создаётся автоматически (<see cref="ICoreAsset"/>: <c>Tools → Vortex → Debug → Check Core Assets</c>).
-    /// Редакции сборки (модераторская, премиум) получают свой вариант ассета подменой файла через
-    /// <c>AssetSwapSystem</c> перед сборкой.
-    ///
-    /// <see cref="OpenGallery"/> — все карточки во всех <see cref="GalleryView"/> показываются открытыми,
-    /// независимо от отметок <c>RecordMarksSystem</c>. Подмена только при чтении: отметки не пишутся,
-    /// сборка с выключенным тогглом снова видит замки по сохранённым отметкам.
+    /// Настройка сборки комплекта <c>GallerySystem</c> — режим «вся галерея открыта»: все карточки во всех галереях
+    /// комплекта считаются открытыми, метки не читаются.
     /// </summary>
-    [CreateAssetMenu(fileName = "GallerySettings", menuName = "Vortex/Settings/Gallery")]
-    public class GallerySettings : ScriptableObject, ICoreAsset
+    /// <remarks>
+    /// <para>
+    /// Единственный экземпляр лежит в <c>Assets/Resources/Settings/GalleryBuildSettings.asset</c>. Его создаёт
+    /// CoreAssets (<see cref="ICoreAsset"/>): автоматически при каждой перезагрузке домена, если автосоздание включено в
+    /// настройках CoreAssets, иначе вручную — <c>Tools → Vortex → Debug → Check Core Assets</c>.
+    /// </para>
+    /// <para>
+    /// Режим меток не пишет: сборка с выключенным переключателем снова видит замки по сохранённым меткам.
+    /// </para>
+    /// <para>
+    /// Модераторские и премиум сборки получают свой вариант ассета подменой файла через <c>AssetSwapSystem</c>.
+    /// Варианты хранить вне папок <c>Resources</c>: найдя такой тип в любой из них, CoreAssets не создаст основной ассет.
+    /// </para>
+    /// <para>
+    /// Тип только хранит значение. Ассет читает виджет галереи — при каждой сборке сетки; если ассета нет, виджет
+    /// предупреждает и работает по меткам. Показ закрытой карточки блокирует плитка галереи по готовому признаку
+    /// «закрыта», который ей передаёт виджет.
+    /// </para>
+    /// </remarks>
+    [CreateAssetMenu(fileName = nameof(GallerySettings), menuName = "Vortex/Settings/Gallery")]
+    internal sealed class GallerySettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь для <c>Resources.Load</c> — каноничное место ассетов <see cref="ICoreAsset"/>.</summary>
-        internal const string ResourcePath = "Settings/GallerySettings";
+        /// <summary>
+        /// Путь для <c>Resources.Load</c>. Совпадает с местом, куда CoreAssets создаёт ассет: <c>Settings/</c> + имя типа.
+        /// </summary>
+        internal const string ResourcePath = "Settings/" + nameof(GallerySettings);
 
         [SerializeField, ToggleButton(isSingleButton: true), LabelText("Открыть галерею"),
-         Tooltip("Все карточки галереи показываются открытыми, независимо от отметок. В сохранения ничего " +
-                 "не пишется. Для модераторских и премиум сборок — вариант ассета через AssetSwap.")]
-        private bool openGallery;
+         Tooltip("Все карточки во всех галереях GallerySystem показываются открытыми, независимо от меток. " +
+                 "В сохранения ничего не пишется. Для модераторских и премиум сборок — вариант ассета через AssetSwap.")]
+        private bool allCardsOpen;
 
-        /// <summary>Галерея открыта целиком: замки карточек не учитываются.</summary>
-        public bool OpenGallery => openGallery;
+        /// <summary>
+        /// Все карточки считаются открытыми, метки не читаются. По умолчанию выключено.
+        /// </summary>
+        internal bool AllCardsOpen => allCardsOpen;
     }
 }

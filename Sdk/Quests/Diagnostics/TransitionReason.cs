@@ -1,8 +1,9 @@
 namespace Vortex.Sdk.Quests.Diagnostics
 {
     /// <summary>
-    /// Причина смены состояния квеста. Пишется в журнал монитора квестов (только редактор);
-    /// в билде — аргумент <see cref="QuestModel.SetState"/> без эффекта.
+    /// Причина смены состояния квеста или событие квеста без смены состояния (прогрев, точка старта).
+    /// Пишется в журнал монитора квестов (только редактор); в билде — аргумент без эффекта.
+    /// Новые значения добавляются только в конец.
     /// </summary>
     public enum TransitionReason
     {
@@ -46,7 +47,28 @@ namespace Vortex.Sdk.Quests.Diagnostics
         GameStateReset,
 
         /// <summary>Действие из монитора квестов</summary>
-        DebugAction
+        DebugAction,
+
+        /// <summary>Квест прогрет (запись без смены состояния)</summary>
+        WarmSet,
+
+        /// <summary>Прогрев отклонён: конечное состояние или Blocked, индекс недоступен или не текущий</summary>
+        WarmSetRejected,
+
+        /// <summary>Прогрев снят явно (самосброс в Reward/Completed/Failed/Blocked отдельно не пишется)</summary>
+        WarmCleared,
+
+        /// <summary>Снятие прогрева отклонено: индекс недоступен или не текущий</summary>
+        WarmClearRejected,
+
+        /// <summary>Задана точка старта восстановления (номер логики — в записи)</summary>
+        RestoreFromSet,
+
+        /// <summary>Точка старта отклонена: вне события подготовки, квест не в процессе, номер вне диапазона или раньше обычной точки</summary>
+        RestoreFromRejected,
+
+        /// <summary>Точка старта применена при восстановлении квеста</summary>
+        RestoreFromApplied
     }
 
     /// <summary>

@@ -1,60 +1,76 @@
 # GallerySystem
 
-**Пакет:** SDK-каркас галлереи + Unity-виджет пула
+**Пакет:** SDK-каркас галереи — контракт карточки, сортировщики, Unity-виджет галереи и плитка
 
 | Часть | Namespace | Assembly |
 |---|---|---|
-| Контракт | `Vortex.Sdk.GallerySystem.*` | `ru.vortex.sdk.gallery` |
-| Виджет | `Vortex.Sdk.GallerySystem.View.*` | `ru.vortex.sdk.gallery.view` |
-| Настройки сборки | `Vortex.Sdk.GallerySystem.View.Config.*` | `ru.vortex.sdk.gallery.view` |
+| Контракт и сортировщики | `Vortex.Sdk.GallerySystem`, `Vortex.Sdk.GallerySystem.Comparers` | `ru.vortex.sdk.gallery` |
+| Виджет галереи и плитка | `Vortex.Sdk.GallerySystem.View` | `ru.vortex.sdk.gallery.view` |
+| Хэндлер метки карточки | `Vortex.Sdk.GallerySystem.View` | `ru.vortex.sdk.gallery.view` |
+| Настройка сборки | `Vortex.Sdk.GallerySystem.View.Config` | `ru.vortex.sdk.gallery.view` |
+| Тест DataTests «Gallery» и его точка расширения (только редактор) | `Vortex.Sdk.GallerySystem.Editor` | `ru.vortex.sdk.gallery.editor` |
 
-Физически лежат вместе: `Assets/Vortex/Sdk/GallerySystem/` — контракт и компараторы, `View/` — виджет пула и виджет карточки, `View/Config/` — ассет настроек.
+Лежит в `Assets/Vortex/Sdk/GallerySystem/`: в корне — контракт, `Comparers/` — встроенные сортировщики, `View/` — виджет, плитка,
+хэндлер метки и их вспомогательные типы, `View/Config/` — настройка сборки, `Editor/` — тест DataTests «Gallery».
+
+Комплект галереи — этот пакет и поставщики карточек [GallerySpritesSystem](../GallerySpritesSystem/README.ru.md) (арт) и
+[GalleryStoriesSystem](../../NaniExtensions/GalleryStoriesSystem/README.ru.md) (сюжеты Naninovel).
 
 ---
 
 ## Назначение
 
-Универсальный галлерейный пул: SDK-часть задаёт контракт `IGalleryEntry` и точку сортировки `IGalleryEntryComparer`, Unity-часть предоставляет виджет `GalleryView`, который собирает записи из `Database`, фильтрует их и наполняет `Pool` из `Vortex.Unity.UI.PoolSystem`, и готовый виджет карточки `GalleryCardView`. Разблокировка — вне ответственности пакета: статус меток управляется извне через `RecordMarksBus`, пакет только читает.
+Галерея карточек: контракт `IGalleryCard` задаёт, что такое карточка, а виджет `GalleryView` по своим настройкам собирает
+из базы данных сетку плиток `GalleryTile`. Карточку определяет её имя — имя записи до перевода, уникальное среди всех
+карточек галереи проекта. Открыта ли карточка, решают метки `RecordMarksSystem` на её имени — пакет их только читает.
+Показ содержимого (полноэкранная картинка, сценарий) — забота пакета-поставщика карточки.
 
 Возможности:
 
-- Тонкий контракт из пяти членов: `GuidPreset`, `Icon`, `Name`, `Show()`, `Hide()`.
-- Синхронные `Show`/`Hide` — асинхронка (загрузка ассетов, запуск сценариев) на ответственности реализации.
-- Инспектор-настройка «одной сцены галлереи»: набор меток, белый/чёрный список типов, чёрный список guid, оверрайды превью, сортировщик, режим показа закрытых.
-- Настройка уровня сборки `GallerySettings`: тоггл «Открыть галерею» — все карточки открыты без учёта меток. Для модераторских и премиум редакций — вариант ассета через `AssetSwapSystem`.
-- Focus и Show разведены: Focus обновляет реактив выбранного guid и статик-память «последней просмотренной», Show вызывает сама карточка.
-- Готовый виджет карточки `GalleryCardView`: превью, твинеры закрытого и выбранного состояния, точки привязки `Show()` и `SetFocus()` для кнопок префаба.
-- Внешний позиционер `Open(guid)` — для механик поиска/навигации.
-- Заглушка пустого пула через `TweenerHub` (Vortex-native, опциональна).
-- Выпадашки `GalleryView` в инспекторе — на `[ValueSelector]` от Vortex, без Odin. `GallerySettings` использует Odin (`[LabelText]`, отрисовка `[ToggleButton]`).
+- Контракт карточки из четырёх членов: `Name`, `Icon`, `Show()`, `Hide()`; первые два закрываются членами `Record`.
+- Имя карточки — её идентификатор: по нему стоят метки, исключения, подмены превью, выделение и «последняя просмотренная».
+  Уникальность имён проверяет тест DataTests «Gallery».
+- Тест DataTests «Gallery» с точкой расширения `IGalleryDataCheck`: пакеты и инструменты проекта, которые ведут карточки
+  (например, фабрика катсцен), выводят в него свои проверки.
+- Хэндлер `GalleryCardMarkHandler`: при включении объекта ставит метку на имя карточки из хранилища данных.
+- Сборка сетки при каждом включении галереи: виды карточек, исключённые карточки, открытость по меткам, режим закрытых,
+  порядок, подмена превью, заглушка «пусто».
+- Режим сборки «вся галерея открыта» (`GalleryBuildSettings`) для модераторских и премиум сборок — подмена при чтении,
+  сохранения не меняются.
+- Выделение и общая для всех галерей «последняя просмотренная» карточка; внешний вызов «открыть на карточке»
+  (`SelectCard`) для механик поиска.
+- Сортировщик — точка расширения: любая реализация `IGalleryCardComparer` сама появляется в выборе инспектора. Встроенные —
+  по имени до перевода и по имени после перевода.
+- Готовая плитка `GalleryTile`: превью, состояния «закрыта» и «выделена», действия «выделить» и «показать» для привязки к
+  жестам. Закрытую карточку плитка не показывает — даже если вёрстка пропустила клик.
+- Событие инспектора «карточку показали» (`onCardShown`) — реакция вёрстки без кода.
 
 Вне ответственности:
 
-- Хранение факта «разблокирована» — это `RecordMarksSystem`. Пакет метки не пишет; тоггл `GallerySettings` подменяет их только при чтении.
-- Показ конкретного контента карточки (fullscreen viewer, nani-скрипт) — реализация `Show()` в модели пакета-поставщика.
-- Механизм поиска карточки — консьюмер использует `Open(guid)` и `LastViewedGuid`, но что именно они значат — вне пакета.
-- Загрузка тяжёлых ассетов — на consumer'ах (карточки-спрайты через `AssetHandle<Sprite>`, стори через путь `Naninovel.Script`).
-- Выбор редакции сборки — подмена `GallerySettings` делается `AssetSwapSystem` руками или скриптом сборки.
+- Когда карточка становится открытой — решает проект: ставит `GalleryCardMarkHandler` туда, где карточку видит игрок, или
+  ставит метку на имя карточки сам через `RecordMarksBus`. Виджет галереи и карточки метки не пишут.
+- Показ содержимого карточки и загрузка тяжёлых ассетов — реализация `Show()` / `Hide()` в пакете-поставщике.
+- Что происходит с окном галереи во время показа и куда возвращается игрок — вёрстка.
+- Прокрутка сетки к карточке — `SelectCard` только выделяет.
+- Выбор варианта сборки — подмена ассета настройки делается `AssetSwapSystem`.
 
 ---
 
 ## Зависимости
 
 | Зависимость | Часть | Назначение |
-|-------------|---|-----------|
-| `Vortex.Core.LocalizationSystem` (`StringExt.TryTranslate`) | SDK | Компаратор `GalleryEntrySortByLocalizedName` |
-| `Vortex.Core.DatabaseSystem` (`Database.GetRecords`) | View | Источник моделей |
-| `Vortex.Sdk.RecordMarksSystem` (`RecordMarksBus`, `RecordMarksSettings`) | View | Чтение статуса меток + список доступных меток для инспектора |
-| `Vortex.Core.Extensions.ReactiveValues` (`StringData`, `BoolData`) | View | Реактивы для highlight и lock-состояния |
-| `Vortex.Core.System.Abstractions` (`IDataStorage`) | View | Источник данных `GalleryCardView` (обычно `PoolItem`) |
-| `Vortex.Unity.DatabaseSystem.Attributes` (`DbRecord`) | View | Выпадашки для `deniedGuids` и `iconOverrides` |
-| `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Инспектор-выпадашки, авто-биндинги, тоггл настроек |
-| `Vortex.Unity.UI.PoolSystem` (`Pool`, `PoolItem`) | View | Механика пула |
-| `Vortex.Unity.UI.TweenerSystem` (`TweenerHub`) | View | Заглушка пустого пула, состояния карточки |
-| `Vortex.Unity.UI.UIComponents` (`UIComponent`) | View | Превью карточки |
-| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Автосоздание `GallerySettings` в `Resources/Settings/` |
-| Sirenix Odin Inspector | View | `[LabelText]` и отрисовка `[ToggleButton]` в `GallerySettings` |
-| Unity Engine | обе | `Sprite`, `MonoBehaviour`, `ScriptableObject` |
+|---|---|---|
+| `Vortex.Core.LocalizationSystem` (`StringExt.TryTranslate`) | контракт | Сортировщик по имени после перевода |
+| `Vortex.Core.DatabaseSystem` (`Database.GetRecords`, `Record`) | View | Источник карточек |
+| `Vortex.Sdk.RecordMarksSystem` (`RecordMarksBus`, `RecordMarksSettings`) | View | Метки открытия и их готовность; постановка метки хэндлером; список меток в инспекторе |
+| `Vortex.Core.Extensions.ReactiveValues` (`StringData`, `BoolData`) | View | Реактив выделения, признак «закрыта» |
+| `Vortex.Core.System.Abstractions` (`IDataStorage`) | View | Хранилище данных плитки (обычно `PoolItem`) и хэндлера метки |
+| `Vortex.Unity.UI.PoolSystem`, `TweenerSystem`, `UIComponents` | View | Пул плиток, анимации, превью |
+| `Vortex.Unity.DatabaseSystem.Presets` (`IRecordPreset`, `RecordPreset<T>`) | View (только редактор) | Пресеты карточек проекта: список имён карточек в инспекторе и для проверки имён |
+| `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Инспектор |
+| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Автосоздание `GalleryBuildSettings` |
+| Sirenix Odin Inspector | View | Выбор сортировщика (`[SerializeReference]`), отрисовка атрибутов |
+| `Vortex.Unity.DataTestsSystem` (`ru.vortex.unity.datatests`: `IDataCheck`, `DataTestsMenu`, модели отчёта) | Editor | Тест «Gallery» и контракт его дополнительных проверок |
 
 ---
 
@@ -64,202 +80,293 @@
 
 | Поле | Описание |
 |---|---|
-| `marks` | Одно или несколько mark-имён из `RecordMarksSettings`. Карточка открыта, если хотя бы одной из этих меток помечен её guid. Пустой список — все карточки закрыты (если галерею не открывает `GallerySettings`). |
-| `allowedTypes` | Белый список FullName реализаций `IGalleryEntry`. Пустой — все допустимы. |
-| `deniedTypes` | Чёрный список FullName. |
-| `deniedGuids` | Точечные исключения guid'ов. |
-| `lockedMode` | `Hide` — закрытые не в пуле; `ShowAsLocked` — в пуле, `isLocked=true`. При открытой через `GallerySettings` галерее закрытых нет, режим ни на что не влияет. |
-| `sorter` | FullName реализации `IGalleryEntryComparer` или `None` (`GalleryView.NoSorter`, по умолчанию) — без сортировки (порядок как из Database — не гарантирован). Пусто — не настроено: в инспекторе `[NULL]`, при сборке пула warning, без сортировки. |
-| `resetSelectionWhenLastViewedAbsent` | Сбрасывать highlight в `null`, если последняя просмотренная карточка не в текущем пуле. По умолчанию вкл; выкл — highlight сохраняет прежнее значение. |
-| `iconOverrides` | Список `(guid, Sprite)` — заменить иконку модели на «эту» для конкретной сцены. |
-| `pool` | `Pool` из `Vortex.Unity.UI.PoolSystem`. |
-| `stubTweener` | Опциональный `TweenerHub`. Forward при пустом пуле, Back — при непустом. |
+| `marks` | Метки открытия из `RecordMarksSettings`. Карточка открыта, если на её имени стоит хотя бы одна. Пусто (по умолчанию) — все карточки закрыты, если галерею не открывает настройка сборки. |
+| `allowedTypes` | Разрешённые виды карточек — точный тип записи (полное имя). Пусто — все виды. |
+| `deniedTypes` | Запрещённые виды. Запрет сильнее разрешения. |
+| `excludedCards` | Карточки (по имени записи), которые эта галерея не показывает. Выбираются из выпадающего списка имён карточек проекта. |
+| `closedCardsMode` | `Hide` (по умолчанию) — закрытые не попадают в сетку; `ShowAsLocked` — попадают с признаком «закрыта». |
+| `sorter` | Реализация `IGalleryCardComparer`, выбирается в инспекторе. Пусто (по умолчанию) — порядок базы, он не гарантирован. |
+| `resetSelectionIfLastViewedAbsent` | Сбрасывать выделение, если последней просмотренной карточки нет в сетке (по умолчанию вкл). Выкл — выделение сохраняет прежнее значение. |
+| `previewOverrides` | Своё превью для конкретной карточки в этой галерее: карточка (по имени записи) выбирается из выпадающего списка имён карточек проекта. Пустое имя или пустая картинка — подмены нет; повтор карточки — действует первая. |
+| `pool` | `Pool` плиток. Обязателен; подставляется автоматически (`AutoLink`). Должен включаться и выключаться вместе с галереей (лучше — на одном объекте). |
+| `emptyStub` | Необязательная анимация «пусто»: вперёд — сетка пуста, назад — есть карточки. |
+| `onCardShown` | Событие «карточку показали» (имя карточки). По умолчанию ничего не делает. |
 
-Перед использованием — добавить нужные mark-имена в `RecordMarksSettings` (`Tools → Vortex → Record Marks → Settings`) в `slotMarks[]` (per-slot) или `globalMarks[]` (per-account).
+Перед использованием имена меток вносятся в `RecordMarksSettings` (`Tools → Vortex → Record Marks → Settings`): в метки
+аккаунта (открыто во всех прохождениях) или прохождения.
 
-### `GallerySettings` — настройки уровня сборки
+### Имена карточек
 
-ScriptableObject в `Assets/Resources/Settings/GallerySettings.asset`. Реализует `ICoreAsset` — создаётся автоматически (`Tools → Vortex → Debug → Check Core Assets`, либо при включённом авто-режиме — на перезагрузке домена). Ручное создание — `Create → Vortex → Settings → Gallery`. Читается из `Resources` по пути `Settings/GallerySettings`.
+Имя записи карточки — её идентификатор в галерее: метки «открыта», `excludedCards`, `previewOverrides`, выделение,
+«последняя просмотренная», `SelectCard` и `onCardShown` работают по нему.
+
+Уникальность карточки внутри галереи определяется только полем `Name`. Guid записи из базы данных (`GuidPreset`) галерея не
+использует. Причина — необходимость гарантии уникальности имени. Поэтому все проверки уникальности в тестах выведены на
+`Name`.
+
+Выпадающий список имён в инспекторе собирается
+(только в редакторе) из всех ассетов-пресетов, чья запись реализует `IGalleryCard`: без пустых и повторов, по алфавиту.
+
+Имя не пустое и уникально среди всех пресетов карточек галереи проекта, всех видов вместе. Это проверяет тест DataTests
+«Gallery» (см. ниже).
+
+Переименование записи меняет идентификатор карточки: метки, поставленные на прежнее имя, теряются, записи `excludedCards` и
+`previewOverrides` с прежним именем перестают действовать.
+
+### `GalleryCardMarkHandler` — метка на имя карточки
+
+Ставится на объект, который игрок видит вместе с карточкой (например, на персонажа или контент катсцены). При каждом
+включении объекта берёт карточку из хранилища (`GetData<IGalleryCard>()`) и ставит на её имя выбранную метку
+(`RecordMarksBus.Mark`). Повторная постановка ничего не меняет. Смену карточки в хранилище после включения хэндлер не
+отслеживает.
 
 | Поле | Описание |
 |---|---|
-| `openGallery` («Открыть галерею») | Все карточки во всех `GalleryView` открыты, независимо от `marks` и отметок `RecordMarksSystem`. По умолчанию выкл. |
+| `storage` | `IDataStorage`, из которого берётся карточка (`AutoLink`). Хранилище должно отдавать карточку по запросу `IGalleryCard`. |
+| `mark` | Метка из `RecordMarksSettings`, выбирается из выпадающего списка — тот же список, что у `marks` галереи. |
 
-Подмена только при чтении: `GalleryView` считает карточку открытой, но метки не пишет. Сборка с выключенным тогглом снова видит замки по сохранённым отметкам, а сохранения игрока не меняются.
+Хранилище не задано или не `IDataStorage`, метка не выбрана, в хранилище нет карточки — ошибка в лог, метка не ставится.
 
-Редакции сборки (модераторская, премиум с предоткрытым артом) получают свой вариант ассета через `AssetSwapSystem`:
+### Тест DataTests «Gallery»
 
-1. `Project Settings → Vortex/AssetSwap`: выделить `Resources/Settings/GallerySettings.asset` и привязать его к группе как цель (`New Group` или `Add label to Selected`).
-2. Положить в Editor-папки копии ассета с тем же именем файла — например `Assets/Editor/AssetSwapVariants/<группа>/Variant1/GallerySettings.asset` (тоггл выкл) и `…/Variant2/GallerySettings.asset` (тоггл вкл), привязать каждую к своему варианту (`Add Variant` / `Add label`).
-3. `Validate`, затем перед сборкой — `Apply` нужного варианта. Из внешнего билдера — `AssetSwapController.ApplyFromCommandLine -assetSwap <группа>:<вариант>`.
+`Tools → Vortex → Tests → Gallery` (и «Run All»). Свои проверки теста — имена карточек: проверяются все ассеты-пресеты, чья
+запись реализует `IGalleryCard`, кроме исключённых в DataTests папок, а не только загружаемые базой; имена сравниваются
+посимвольно. Категории — OK, «Дубль имени», «Пустое имя»; исправления нет — какое имя менять, решает разработчик.
 
-GUID ассета при подмене не меняется — ссылки и `Resources.Load` продолжают работать.
-
-### Consumer-модель (пример)
+Затем тест запускает все дополнительные проверки — реализации `IGalleryDataCheck` из любых сборок — и выводит их находки в
+тот же отчёт. Так проверки инструментов, которые создают или ведут карточки (фабрика катсцен проекта), видны в тесте галереи,
+а пакет о них не знает.
 
 ```csharp
-public class MyCardModel : Record, IGalleryEntry
+public sealed class MyGalleryCheck : IGalleryDataCheck
 {
-    // GuidPreset, Name, Description и Icon уже есть у Record — повторно не объявлять.
-    // Собственные данные — публичное свойство с internal-сеттером, имя как у свойства пресета:
-    // RecordPreset<T>.GetData() копирует их общим ObjectExtCopy.CopyFrom по имени,
-    // свой CopyFrom у модели он не вызовет.
-    public string ContentPath { get; internal set; }
+    private static readonly FindingCategory[] AllCategories =
+    {
+        new("my-ok", "Моя проверка: OK", FindingSeverity.Ok),
+        new("my-broken", "Моя проверка: ошибка", FindingSeverity.Error),
+    };
 
-    // Каталог статичен — в сейв не пишется. Статус «разблокирована» живёт в RecordMarksSystem.
-    public override string GetDataForSave() => null;
-    public override void LoadFromSaveData(string data) { }
+    public string Title => "Моя проверка";                       // для полосы прогресса
+    public IReadOnlyList<FindingCategory> Categories => AllCategories;
 
-    public void Show() { /* ваш viewer */ }
-    public void Hide() { /* ваш closer */ }
-}
-
-public class MyCardPreset : RecordPreset<MyCardModel>
-{
-    [SerializeField] private string contentPath;
-    public string ContentPath => contentPath;   // имя совпадает со свойством модели
+    public int Run(DataTestsSettings settings, ICheckProgress progress, List<CheckFinding> findings)
+    {
+        // ... по одной находке на проверенное значение, включая «OK»
+        return 0;   // число проверенных объектов — прибавляется к счётчику отчёта
+    }
 }
 ```
 
-Пресет — singleton-запись Database (Addressable с меткой базы данных). Дальше `GalleryView` в сцене подхватит модель через Database — регистрировать пакет вручную не нужно. Готовые поставщики — `GallerySpritesSystem` (арт) и `GalleryStoriesSystem` (nani-сценарии).
+- Находится через `TypeCache`, нужен открытый конструктор без параметров; порядок запуска — по полному имени типа.
+- Id категорий не совпадают с категориями теста (`ok`, `duplicate-name`, `empty-name`) и других проверок: повтор — исключение
+  при сборке отчёта.
+- Только чтение. Отмена — `OperationCanceledException` по ответу `progress.Report`; исключение прерывает весь тест.
+- Кнопки «Исправить» у дополнительных категорий нет.
+
+### `GalleryBuildSettings` — настройка сборки
+
+ScriptableObject в `Assets/Resources/Settings/GalleryBuildSettings.asset`. Реализует `ICoreAsset`: создаётся автоматически при
+перезагрузке домена, если автосоздание включено в настройках CoreAssets, иначе — `Tools → Vortex → Debug → Check Core Assets`.
+Ручное создание — `Create → Vortex → Settings → Gallery`.
+
+| Поле | Описание |
+|---|---|
+| «Открыть галерею» (`allCardsOpen`) | Все карточки во всех галереях `GallerySystem` считаются открытыми, метки не читаются. По умолчанию выкл. |
+
+Подмена только при чтении: метки не пишутся, сборка с выключенной настройкой снова видит замки. Ассет читается при каждой
+сборке сетки; его нет — предупреждение и обычная работа по меткам.
+
+Варианты для модераторских и премиум сборок — через `AssetSwapSystem`: основной ассет — цель группы, копии с тем же именем
+файла и нужным значением — варианты. Копии держать **вне папок `Resources`**: найдя тип в любой из них, CoreAssets не создаст
+основной ассет. Подмена сохраняет GUID и путь, `Resources.Load` продолжает работать.
+
+### Своя карточка (поставщик)
+
+```csharp
+public class MyCardModel : Record, IGalleryCard
+{
+    // Name и Icon уже есть у Record — повторно не объявлять:
+    // повторное объявление скроет член Record и оторвёт карточку от данных пресета.
+    public string ContentPath { get; internal set; }   // имя как у свойства пресета
+
+    public override string GetDataForSave() => null;
+    public override void LoadFromSaveData(string data) { }
+
+    // Только передача вызова шине или контроллеру своего пакета — без своего состояния, подписок и логики.
+    public void Show() => MyCardBus.Show(this);
+    public void Hide() => MyCardBus.Hide(this);
+}
+```
+
+- Контракт реализуется **на модели одиночной записи** (`RecordType == Singleton`), не на пресете: галерея собирает
+  карточки выборкой базы, записи MultiInstance в неё не попадают.
+- `Show()` / `Hide()` синхронные: асинхронную работу, её отмену и ошибки ведёт пакет-поставщик.
+- Имя записи — идентификатор карточки: уникально среди всех карточек галереи проекта (см. «Имена карточек»).
+- Карточка не пишет метки и не проверяет, закрыта ли она.
+- `Hide()` галерея не вызывает — он для поставщиков и окружающего интерфейса.
+
+### Свой сортировщик
+
+```csharp
+[Serializable, Preserve]
+public sealed class MyCardSort : IGalleryCardComparer
+{
+    public int Compare(IGalleryCard x, IGalleryCard y)
+    {
+        if (ReferenceEquals(x, y)) return 0;
+        if (x is null) return -1;
+        if (y is null) return 1;
+        var result = /* основной ключ */ 0;
+        return result != 0 ? result : string.CompareOrdinal(x.Name, y.Name);
+    }
+}
+```
+
+- Класс (не структура, не наследник `UnityEngine.Object`) со своим `[Serializable]` и конструктором без параметров: галерея
+  хранит сортировщик полем `[SerializeReference]`. Без `[Serializable]` выбор не сохранится.
+- Тип хранится по сборке, пространству имён и имени класса: переименование и перенос — только с `[MovedFrom]`.
+- `[Preserve]` — страховка от вырезания кода под IL2CPP.
+- Без изменяемого состояния между вызовами; полный согласованный порядок — при равенстве основного ключа вторичный
+  (например, имя карточки посимвольно — оно уникально): сортировка списка неустойчива.
+- Не вызывает `Show()` / `Hide()`.
 
 ---
 
 ## Архитектура
 
 ```
-[SDK-часть]
-    IGalleryEntry            — контракт единицы контента
-    IGalleryEntryComparer    — маркёр сортировщика
-    Comparers/               — коробочные компараторы
+[контракт — ru.vortex.sdk.gallery]
+    IGalleryCard             — карточка: Name (идентификатор), Icon, Show(), Hide()
+    IGalleryCardComparer     — маркер сортировщика (IComparer<IGalleryCard>)
+    Comparers/               — GalleryCardSortByName, GalleryCardSortByTranslatedName
 
-[View-часть]
-    GallerySettings (SO, Resources/Settings) — тоггл «Открыть галерею» уровня сборки
+[View — ru.vortex.sdk.gallery.view]
+    GalleryBuildSettings (SO, Resources/Settings) — «вся галерея открыта»
+    GalleryCardPresets (только редактор)         — пресеты карточек проекта: имена для списков инспектора и проверки
 
     GalleryView (MonoBehaviour)
         │
-        ├── OnEnable → RefreshPool (или по RecordMarksBus.OnReady, если bus ещё не готов)
+        ├── Start — первая сборка (пул уже прошёл Awake); OnEnable — следующие
         │       │
-        │       ├─→ Database.GetRecords(typeof(IGalleryEntry))
-        │       │
-        │       ├─→ GallerySettings.OpenGallery — открыта ли галерея целиком
-        │       │
-        │       ├─→ filter (allowedTypes ∩ ¬deniedTypes ∩ ¬deniedGuids ∩ (OpenGallery ∪ marks) ∩ lockedMode)
-        │       │
-        │       ├─→ sort (IGalleryEntryComparer или без)
-        │       │
-        │       ├─→ если пусто: stubTweener.Forward()
-        │       │
-        │       └─→ pool.AddItem(preview, isLocked, selectedGuid, entry, callbacks) × N
+        │       └─→ метки не готовы → ждать RecordMarksBus.OnReady (исключение сборки — в лог, рассылку не рвёт)
         │
-        ├── HandleFocus(guid) — обновление selectedGuid + LastViewedGuid
+        ├── Build
+        │       ├─→ GalleryBuildSettings: вся галерея открыта?
+        │       ├─→ GetMarked по каждой метке → набор помеченных имён
+        │       ├─→ Database.GetRecords(typeof(IGalleryCard)) → виды, исключённые, открытость (по имени), режим закрытых
+        │       ├─→ sorter → одна сортировка
+        │       ├─→ восстановить выделение по «последней просмотренной»
+        │       ├─→ заглушка «пусто»
+        │       └─→ pool.AddItem(превью, «закрыта», выделение, карточка, уведомления) × N
         │
-        ├── HandleShow(guid)  — точка расширения для наследников (базовая — no-op)
-        │
-        └── Open(guid)        — внешний позиционер
+        ├── SelectCard(cardName) — «открыть на карточке»
+        └── onCardShown          — событие инспектора «карточку показали» (имя)
 
-    GalleryCardView (MonoBehaviour, на префабе карточки)
-        ├── OnEnable / IDataStorage.OnUpdateLink → Relink: читает 5 компонентов data-массива
-        ├── isLocked     → lockedTweener   (Forward — закрыта, Back — открыта)
-        ├── selectedGuid → selectedTweener (Forward — guid совпал с entry.GuidPreset)
-        ├── Show()      → entry.Show() + callbacks.OnShow()
-        └── SetFocus()  → callbacks.OnFocus()
+    GalleryTile (MonoBehaviour, на префабе плитки)
+        ├── OnEnable / OnUpdateLink → Relink: карточка, «закрыта», выделение, уведомления (все или ничего); превью может быть null
+        ├── «закрыта»   → closedTweener
+        ├── выделение   → selectedTweener (живые изменения — с анимацией)
+        ├── Select()    → уведомление «выделили»
+        └── Show()      → закрыта? ничего : card.Show() + уведомление «показали»
+
+    GalleryCardMarkHandler (MonoBehaviour)
+        └── OnEnable → storage.GetData<IGalleryCard>() → RecordMarksBus.Mark(mark, card.Name)
+
+[Editor — ru.vortex.sdk.gallery.editor]
+    GalleryCheck             — DataTests «Gallery»: имена карточек не пустые и уникальны + дополнительные проверки
+    IGalleryDataCheck        — дополнительная проверка теста «Gallery» из других сборок
 ```
 
 ---
 
-## Контракт (SDK)
+## Контракт
 
-### `IGalleryEntry`
+### `IGalleryCard`
 
 ```csharp
-public interface IGalleryEntry
+public interface IGalleryCard
 {
-    string GuidPreset { get; }   // из RecordPreset<T>.GuidPreset
-    Sprite Icon { get; }         // из RecordPreset<T>.Icon
-    string Name { get; }         // из RecordPreset<T>.Name (raw, до локализации)
+    string Name { get; }   // имя записи до перевода — идентификатор: по нему ставятся метки и работают сортировки
+    Sprite Icon { get; }   // превью; галерея может подменить его для своей сетки
     void Show();
     void Hide();
 }
 ```
 
-- Реализуется **на модели-Record**, не на пресете-SO: `Database.GetRecords(typeof(IGalleryEntry))` возвращает модели.
-- Модель должна иметь `RecordType == Singleton` — `Database.GetRecords` работает только по singleton'ам.
-- `Show`/`Hide` синхронные. Если реализация запускает асинхронку, она сама владеет её жизненным циклом.
-- Реализация **не должна** трогать `RecordMarksBus` — статус меток управляется извне.
+`Name` и `Icon` закрываются одноимёнными членами `Record`. Имя уникально среди всех карточек галереи проекта — см.
+«Имена карточек».
 
-### `IGalleryEntryComparer`
+### `IGalleryCardComparer`
 
 ```csharp
-public interface IGalleryEntryComparer : IComparer<IGalleryEntry> { }
+public interface IGalleryCardComparer : IComparer<IGalleryCard> { }
 ```
 
-Пустой маркёр над `IComparer<IGalleryEntry>`. Любой класс, реализующий его, автоматически попадает в выпадашку `sorter` виджета `GalleryView`. Без маркёра reflection-скан пришлось бы натаскивать на условия «`IComparer<>` c параметром `IGalleryEntry`» и рисковать притянуть системные типы.
+Маркер нужен потому, что `IComparer<T>` контравариантен: без него в выбор попали бы чужие `IComparer<object>`.
 
-### Коробочные компараторы
+### Встроенные сортировщики
 
-- **`GalleryEntrySortByRawName`** — `string.Compare(x.Name, y.Name, InvariantCultureIgnoreCase)`. Порядок стабилен на любой пользовательской локали.
-- **`GalleryEntrySortByLocalizedName`** — `x.Name.TryTranslate()` vs `y.Name.TryTranslate()`, `CurrentCultureIgnoreCase`. При отсутствии перевода деградирует к raw-порядку.
+- **`GalleryCardSortByName`** — по имени до перевода. Не зависит от языка игры и культуры системы.
+- **`GalleryCardSortByTranslatedName`** — по имени после перевода на язык локализации Vortex. Нет перевода (нет ключа, перевод
+  пуст или из пробелов) — исходное имя.
 
-Consumer-пакеты могут добавлять свои компараторы — попадут в выпадашку автоматически.
+Оба сравнивают ключ без учёта регистра по инвариантной культуре, затем тот же ключ посимвольно; сортировщик по переводу
+затем ещё исходное имя посимвольно (переводы разных карточек могут совпасть, имена — нет). Имена уникальны, поэтому порядок
+полный. Инвариантная культура, а не текущая: текущая — культура операционной системы, а не язык игры. Ограничения: языки со своими
+правилами сортировки (турецкий, шведский, китайский, японский, корейский) упорядочиваются не по своим правилам; числа
+сравниваются как текст («CG 10» раньше «CG 2»); разметка rich-text в переводе участвует в сравнении.
 
 ---
 
 ## API виджета
 
-### Публичный
-
 ```csharp
-public void Open(string guid);
-public static string LastViewedGuid { get; }
+public void SelectCard(string cardName);   // GalleryView — «открыть на карточке» по имени записи карточки
 ```
 
-- `Open(guid)` — устанавливает фокус на карточке в текущем пуле. Если guid не найден — warning без изменений.
-- `LastViewedGuid` — сессионный статик, общий на все инстансы. Пишется при Focus и Open, живёт до перезапуска приложения (не сериализуется).
+- Выделяет карточку, если она в текущей сетке, и запоминает её как последнюю просмотренную. Закрытую выделить можно.
+- Пустое имя, карточки нет в сетке, галерея выключена или ещё не собрана — предупреждение, состояние не меняется.
+- Галерея включена, но ещё не собрана (вызов сразу после включения) — сборка выполняется здесь же. Не вызывать из `Awake` /
+  `OnEnable` объектов той же активации: пул может ещё не пройти свой `Awake`.
+- Как механика поиска получает экземпляр виджета — её забота (ссылка в инспекторе, объект своей сцены).
 
-### Наследование
-
-`HandleShow(string guid)` — `protected virtual`. Переопределите для нотификации обрамляющего UI после того, как карточка вызвала свой `entry.Show()` и `callbacks.OnShow()`.
-
-### `GallerySettings`
-
-```csharp
-public bool OpenGallery { get; }   // тоггл «Открыть галерею»
-```
+`onCardShown` (`UnityEvent<string>`, в инспекторе) — имя показанной карточки. Вызывается после показа и может прийти при уже
+выключенной галерее (показ сам выключил окно): слушатели должны быть идемпотентны. Переименование поля — только с
+`[FormerlySerializedAs]`, иначе привязки в префабах потеряются.
 
 ---
 
-## Префаб карточки
+## Префаб плитки
 
-Префаб-карточка ставится в поле `preset` (`PoolItem` корня префаба) компонента `Pool`. `GalleryView` кладёт в каждый `PoolItem` data-массив:
+Префаб плитки ставится в `preset` компонента `Pool`. Виджет кладёт в каждый элемент пула по одному объекту каждого типа:
 
 | Тип | Что значит |
 |---|---|
-| `Sprite` | превью-иконка (с учётом `iconOverrides`) |
-| `BoolData` | isLocked → визуальное состояние закрытой карточки (силуэт/blur/grayscale — на дизайне) |
-| `StringData` | selectedGuid — общий реактив на все PoolItem, сравнение с `entry.GuidPreset` даёт highlight |
-| `IGalleryEntry` | entry — `GuidPreset` для highlight, `Show()` для кнопки «Смотреть» |
-| `GalleryPoolCallbacks` | `OnFocus` / `OnShow` — карточка вызывает на своих жестах |
+| `Sprite` | превью (с учётом подмены) |
+| `BoolData` | признак «закрыта»; за жизнь сетки не меняется |
+| `StringData` | выделенная карточка — общий реактив сетки; пишет только виджет |
+| `IGalleryCard` | карточка |
+| `GalleryTileCallbacks` | уведомления `OnSelected` / `OnShown` |
 
-Data-массив: `{ Sprite, BoolData, StringData, IGalleryEntry, GalleryPoolCallbacks }`. Виджеты префаба читают его через `PoolItem.GetData<T>()`. `GalleryPoolCallbacks` — обёртка: `GetData<T>()` ищет по типу, два отдельных `Action` были бы неразличимы.
-
-### `GalleryCardView` — готовый виджет карточки
-
-Ставится на префаб карточки, данные читает сам, переподписывается при переиспользовании `PoolItem` под другую карточку (`OnUpdateLink`).
+### `GalleryTile` — готовая плитка
 
 | Поле | Описание |
 |---|---|
-| `storage` | `IDataStorage` с данными карточки — обычно `PoolItem` корня (`AutoLink`) |
-| `preview` | `UIComponent`, в который кладётся превью-`Sprite` |
-| `lockedTweener` | `TweenerHub`: Forward — карточка закрыта, Back — открыта |
-| `selectedTweener` | `TweenerHub`: Forward — `selectedGuid` совпал с guid карточки, Back — нет |
+| `storage` | `IDataStorage` с данными плитки — обычно `PoolItem` корня (`AutoLink`) |
+| `preview` | `UIComponent` превью. Необязательное |
+| `closedTweener` | Анимация «закрыта»: вперёд — закрыта. Необязательная |
+| `selectedTweener` | Анимация «выделена»: вперёд — выделена. Необязательная |
 
 | Метод | Куда привязать |
 |---|---|
-| `Show()` | кнопка «Смотреть» / клик по карточке: `entry.Show()`, затем `callbacks.OnShow()` |
-| `SetFocus()` | ховер / select-жест: `callbacks.OnFocus()` → `GalleryView` обновит highlight и `LastViewedGuid` |
+| `Select()` | наведение / жест выбора: галерея выделит карточку и запомнит последнюю просмотренную |
+| `Show()` | кнопка «Смотреть»: показ карточки, затем уведомление «показали». На закрытой — ничего |
 
-Свой виджет вместо `GalleryCardView` пишется по тому же data-массиву: на фокус — `callbacks.OnFocus()`, на «Смотреть» — `entry.Show()` и `callbacks.OnShow()`, трактовка `isLocked` — на дизайне.
+Состояния при перепривязке применяются без анимации, живая смена выделения — с анимацией. Неполные данные — плитка пуста и
+ничего не делает.
+
+Своя плитка проекта пишется по тому же набору данных. Запрет показа закрытой карточки держит только плитка пакета — своя
+плитка обязана проверять признак «закрыта» сама. Уведомления действительны, пока плитка привязана к элементу пула.
 
 ---
 
@@ -267,22 +374,24 @@ Data-массив: `{ Sprite, BoolData, StringData, IGalleryEntry, GalleryPoolCa
 
 | Ситуация | Поведение |
 |---|---|
-| Модель без `RecordType == Singleton` | `Database.GetRecords` не вернёт её — карточка не появится в галлерее. |
-| `Icon == null` | Если override не задан, PoolItem получит `null`-Sprite — визуальная реакция на дизайне префаба. |
-| `Name` — пустая строка | Raw-компаратор поставит запись в начало; локализованный компаратор — как повезёт с `TryTranslate("")` (обычно пустая строка). |
-| `Show` бросает исключение | `GalleryView` и `GalleryCardView` не оборачивают вызов — исключение уйдёт наверх; реализация обязана быть безопасной. |
-| Клик по закрытой карточке | `GalleryCardView.Show()` `isLocked` не проверяет — блокировка клика у закрытых, если нужна, на префабе. |
-| Две модели с одинаковым `GuidPreset` | Database не даст такому случиться (guid уникален). |
-| `RecordMarksBus.IsReady == false` при OnEnable | Подписка на `OnReady`, отложенное `RefreshPool`. При закрытии виджета подписка снимается. |
-| Метка поставлена, пока галерея открыта | Пул не перестраивается (на `OnMarked` виджет не подписан) — карточка откроется при следующем `OnEnable`. |
-| `GallerySettings` не найден в `Resources/Settings` | Warning при сборке пула, галерея работает по меткам — без настройки арт не раскрывается. |
-| `OpenGallery` включён | Все карточки открыты, `lockedMode` не влияет; метки не пишутся и не читаются. |
-| `OpenGallery` переключён в рантайме | Применится при следующем `RefreshPool` (ассет читается на каждую сборку пула). |
-| `Database.GetRecords` пуст, либо всё отфильтровано | Пустой пул → `stubTweener.Forward()`. |
-| `sorter` не найден в домене / не реализует `IGalleryEntryComparer` | Warning + порядок как из Database. |
-| `sorter` пустой (не выбран ни тип, ни `None`) | Warning + порядок как из Database. |
-| `LastViewedGuid` отсутствует в текущем пуле | При `resetSelectionWhenLastViewedAbsent` (по умолчанию) — `selectedGuid` сбрасывается в `null`; при выключенном — сохраняет прежнее значение. |
-| `Open(guid)` — guid не в пуле | Warning, состояние не меняется. |
-| `pool == null` | LogError при OnEnable, дальнейшая работа отменена. |
-| `GalleryCardView.storage` не `IDataStorage` | LogError при OnEnable, карточка не привязывается. |
-| Fast Enter Play | Статик `_lastViewedGuid` сохраняется (по конвенции проекта); подписки очищаются в OnDisable. |
+| Нет `RecordMarksSettings` или хранилище меток не зарегистрировано | Готовность меток не наступит — галерея останется пустой (об этом пишет система меток). Галерея ждёт меток и в режиме «вся галерея открыта». |
+| База данных не готова при включении | Сетка пуста до следующего включения; готовность базы галерея не ждёт. |
+| Метка поставлена или сменился язык, пока галерея открыта | Сетка не пересобирается — изменение видно при следующем включении. |
+| Сортировщик бросил исключение | Ошибка уходит в лог (при сборке по готовности меток) или вызывающему; сетка пуста до следующего включения или вызова `SelectCard`. |
+| `pool` не задан | `LogError`, сборка не идёт. |
+| Нет `GalleryBuildSettings` | Предупреждение при каждой сборке, работа по меткам. |
+| Пустой список меток | Все карточки закрыты (если галерея не открыта настройкой сборки). |
+| Карточка — не одиночная запись | `Database.GetRecords` её не вернёт — в галерее её нет. |
+| Клик по закрытой плитке | Плитка пакета не показывает карточку и не уведомляет галерею. |
+| Последней просмотренной нет в сетке | `resetSelectionIfLastViewedAbsent` вкл — выделение сбрасывается; выкл — сохраняется. |
+| Две открытые галереи | Выделение в одной меняет общую «последнюю просмотренную»; другая увидит её при своём следующем включении. |
+| Пул выключен отдельно от галереи | Элементы пула выходят из пула — сетка опустеет до переоткрытия галереи. |
+| Превью `null` | Плитка очищает картинку; `Image` с пустым спрайтом рисует прямоугольник — решается вёрсткой. |
+| Выключение перезагрузки домена (Enter Play Mode) | «Последняя просмотренная» сбрасывается при входе в Play Mode; подписки снимаются при выключении. |
+| Неизвестная метка в `marks` | Система меток предупреждает; карточки по этой метке закрыты. |
+| Две карточки с одним именем | Метки, исключения, подмены превью и выделение их не различают. Ловит тест DataTests «Gallery» («Дубль имени»). |
+| Пустое имя карточки | Карточку не открыть меткой и не выбрать в списках инспектора. Ловит тест DataTests «Gallery» («Пустое имя»). |
+| Запись карточки переименована | Метки на прежнем имени теряются; `excludedCards` и `previewOverrides` с прежним именем перестают действовать. |
+| `GalleryCardMarkHandler` включён, а карточки в хранилище ещё нет (порядок `OnEnable` компонентов не определён) или хранилище отдаёт её только по точному типу | Ошибка в лог, метка не ставится. |
+| `GalleryCardMarkHandler` включён до готовности системы меток | Система меток предупреждает, метка не ставится. |
+| Две дополнительные проверки объявили категорию с одним Id | Исключение при сборке отчёта теста «Gallery». |

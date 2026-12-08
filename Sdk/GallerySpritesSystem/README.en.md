@@ -1,252 +1,240 @@
 # GallerySpritesSystem
 
-**Namespace:** `Vortex.Sdk.GallerySpritesSystem.*`
-**Assembly:** `ru.vortex.sdk.gallery.sprites`
-**Package type:** consumer for [GallerySystem](../GallerySystem/README.en.md) — art sprite gallery cards
+**Package:** SDK provider of art cards for the `GallerySystem` gallery — card model and preset with a full-screen picture,
+load controller, show bus and a ready-made viewer
+
+| Part | Namespace | Assembly |
+|---|---|---|
+| Model, preset, controller, bus | `Vortex.Sdk.GallerySpritesSystem.Models`, `.Presets`, `.Controllers`, `.Bus` | `ru.vortex.sdk.gallery.sprites` |
+| Viewer | `Vortex.Sdk.GallerySpritesSystem.View` | `ru.vortex.sdk.gallery.sprites.view` |
+| Card-from-sprite menu item (editor) | `Vortex.Sdk.GallerySpritesSystem.Editor` | `ru.vortex.sdk.gallery.sprites.editor` |
+
+Located in `Assets/Vortex/Sdk/GallerySpritesSystem/`: `Models/` — card model, `Presets/` — preset, `Controllers/` — picture
+load and release, `Bus/` — show bus and viewer contract, `View/` — viewer (own assembly), `Editor/` — menu item that creates a
+card from a sprite (own assembly, editor only, Addressables only).
+
+The package is part of the [GallerySystem](../GallerySystem/README.en.md) gallery set.
 
 ---
 
 ## Purpose
 
-One of three gallery content types — **art sprite cards**: a fullscreen illustration the player opens from the gallery and views. Classic CG content in JRPGs / visual novels: preview tile in the list, click → fullscreen with the large image.
+An art card is a database record that the `GallerySystem` gallery shows as a tile. On "View" the card asks the show bus to open
+its full-screen picture; the viewer loads the picture through an `AssetHandle<Sprite>` pointer and shows it.
 
 Features:
 
-- **`GallerySpriteModel`** implements `IGalleryEntry` from GallerySystem — enters the gallery pool automatically; `GalleryView` picks it up via `Database.GetRecords(typeof(IGalleryEntry))`.
-- **`GallerySpritePreset`** holds the standard `RecordPreset<T>` fields (Guid, Name, Description, Icon-preview) plus a polymorphic `AssetHandle<Sprite>` for the fullscreen asset.
-- **Designer chooses per preset**: `DirectAssetHandle<Sprite>` (fullscreen always in memory) or `AddressableAssetHandle<Sprite>` (Addressables lazy load) via the Odin `[SerializeReference]` picker.
-- **Show through a static bus** — the model knows nothing about the viewer, it just fires `RequestShow`/`RequestHide`. One registered viewer per project.
-- **Unlocking is orthogonal** — "unlocked" status lives in `RecordMarksSystem`; this package doesn't write there.
+- The `GallerySpriteCard` model implements `IGalleryCard`; the preview is the record's `Icon`, the full-screen picture is its own
+  pointer.
+- How the picture is stored is chosen in the preset inspector: a direct reference (`DirectAssetHandle`) or lazy loading through
+  Addressables (`AddressableAssetHandle`).
+- Load and release go only through the controller: an explicit failure instead of a silently empty picture (card name in the
+  text).
+- A show bus with a single viewer: the model does not know who shows the picture or how.
+- Ready-made viewer `GallerySpriteCardViewer`: switching cards cancels an unfinished load and releases the previous picture,
+  closing by button, the current card is handed to child widgets of the panel.
+- A project's own viewer implements `IGallerySpriteCardViewer`.
 
 Out of scope:
 
-- **The fullscreen-viewer UI component** — not in the package; lives in the app's UI layer (art direction and animation are game-specific).
-- **Card unlocking** — the job of story mechanics (Nani command, drop trigger); they write directly to `RecordMarksBus`.
-- **Asset loading** — delegated to `AssetHandle<T>`, which for the Addressable implementation delegates to `AssetCache`.
+- Recording the "unlocked" fact — `GalleryCardMarkHandler` (GallerySystem) or a project mechanic through `RecordMarksSystem`,
+  with a mark on the card name. The card, bus and viewer do not write marks.
+- Checking whether a card is locked — the gallery tile. The model and the viewer do not check it.
+- What happens to the gallery window while a card is shown — layout.
 
 ---
 
 ## Dependencies
 
-| Dependency | Purpose |
-|---|---|
-| `Vortex.Sdk.GallerySystem` | `IGalleryEntry` contract |
-| `Vortex.Core.AssetHandleSystem` | Fullscreen asset abstraction |
-| `Vortex.Core.DatabaseSystem` | `Record`, entry into the gallery pool |
-| `Vortex.Unity.DatabaseSystem` | `RecordPreset<T>` |
-| `Vortex.Core.Extensions.LogicExtensions` | `ObjectExtCopy.CopyFrom`, `ObjectExtDeepClone.DeepCopy` — `RecordPreset<T>.GetData()` uses them to carry preset fields into the model |
-| `Vortex.Core.LoggerSystem` | Warning when no viewer, LogError on re-registration |
-| UniTask | Async contract for `LoadFullscreenAsync` |
+| Dependency | Part | Purpose |
+|---|---|---|
+| `Vortex.Sdk.GallerySystem` (`IGalleryCard`) | model | Gallery card contract |
+| `Vortex.Core.AssetHandleSystem` (`AssetHandle<T>`) | model, preset, controller | Picture pointer |
+| `Vortex.Core.DatabaseSystem` (`Record`) | model | Database record |
+| `Vortex.Unity.DatabaseSystem` (`RecordPreset<T>`) | preset | Record preset |
+| `Vortex.Unity.Extensions` (`SoData`) | preset | Preset base |
+| UniTask | controller, viewer | Asynchronous loading |
+| `Vortex.Core.System.Abstractions` (`SystemModel`, `IDataStorage`) | model, viewer | Record base; handing the card to child widgets |
+| `Vortex.Unity.UI` (`UIComponent`, `TweenerHub`) | viewer | Picture output, panel animation |
+| Addressables, `Vortex.Unity.AssetCacheSystem` (`AddressableAssetHandle<T>`), `DatabasePresetAddressables` | menu item | Sprite reference, marking the preset as a database record |
 
 ---
 
-## Creating a card (for the designer)
+## Setup
 
-1. **Create a preset:** Project → Create → Database → Gallery → Sprite. You get a `GallerySpritePreset`.
-2. **Fill the base fields:** Name, Description, Icon (preview for the gallery tile).
-3. **Pick an `AssetHandle<Sprite>` implementation:** click the `fullscreen` field in the inspector; the Odin picker offers:
-   - **`DirectAssetHandle<Sprite>`** — direct reference. Fullscreen always in memory. Good for light / always-needed sprites.
-   - **`AddressableAssetHandle<Sprite>`** — Addressables lazy-load. Loads on demand, unloads on `Release`.
-4. **Assign the asset** to the chosen implementation.
-5. **Unlock mark:** `RecordMarksSettings` must contain a mark that story mechanics will apply to the card's `GuidPreset` for "unlocked". The gallery scene designer specifies that mark in `GalleryView.marks`.
+### Creating a card from a sprite
 
-The card enters `GalleryView` automatically when its type is allowed (`allowedTypes` empty or contains it, `deniedTypes` doesn't) and its `GuidPreset` is tagged with a listed mark.
+Right-click a sprite in the Project window → **Vortex → Create Gallery Sprite Card**. Works on the whole selection: one card per
+sprite (a selected sprite or a texture with a single sprite; for a texture with several sprites select the sprites themselves).
+
+- The path is asked in a dialog: one sprite — a file (next to the sprite by default, named after the sprite), several — a
+  folder, files are named after the sprites. A file already at the path — the sprite is skipped, the file is untouched.
+- The card: record name — the sprite name, type — Singleton, "Fullscreen" — lazy loading (`AddressableAssetHandle`) of this
+  sprite; `Icon` is left empty. A sprite texture outside Addressables becomes an entry of the default group.
+- The preset is marked as a database record if the Addressables database driver is active and database labels are set;
+  otherwise — a warning, marking is up to you.
+- The result (created and skipped) goes to the console.
+
+The item exists only when the Addressables package is installed.
+
+### Creating a card manually
+
+1. `Create → Database → Gallery → Sprite` — a `GallerySpriteCardPreset` preset.
+2. Fill in the base record fields: name (the card's identifier in the gallery — marks are set on it and sorters use it;
+   unique among all gallery cards of the project, Data Tests test "Gallery"), description, `Icon` (tile
+   preview). Record type —
+   **Singleton**: MultiInstance records do not get into the gallery.
+3. In the "Fullscreen" field choose how the picture is stored and set it:
+   - direct reference — the picture stays in memory for the whole lifetime of the preset and the model;
+   - lazy loading — the picture is loaded on show and unloaded on hide. In a project without the Addressables package such a
+     pointer deserializes to `null` — showing fails with "pointer not set".
+4. Make the preset a database record:
+   - Addressables driver — the **Mark as DatabasePreset** item or "Fix" in the Data Tests check "Database GUIDs";
+   - Resources driver — put the preset into `Assets/Resources/Database/`.
+
+   Details — [DatabaseSystem](../../Unity/DatabaseSystem/README.en.md).
+5. To unlock the card, the gallery mark is put on its name — by a `GalleryCardMarkHandler` (GallerySystem) with a storage
+   that returns the card, or by a project mechanic through `RecordMarksBus`. Renaming the record loses marks set on the old
+   name.
+
+Do not add other public properties to the preset: when a record is created the preset copies properties into the model by name
+(case-insensitive); a matching name with a different type logs an error and leaves the model partially filled. Do not load or
+release the preset's pointer — neither in play mode nor in the editor: the loaded state would be copied into the model.
+
+### `GallerySpriteCardViewer` in the inspector
+
+| Field | Description |
+|---|---|
+| `fullscreen` | `UIComponent` that displays the full-screen picture. Required. |
+| `showTweener` | Show `TweenerHub`: forward — open the panel (after the picture is loaded), back — close. Required. |
+
+Without either field the viewer logs an error and does not register on the bus.
+
+Layout:
+
+- Keep the viewer with its component and animator on an **always active** object, and the panel with the picture as its child.
+  Disabling the viewer's object unregisters it: show requests are lost with a warning.
+- One viewer is enabled at a time — the second one is rejected with an error.
+- Bind the close button or gesture to `Close()`: closing goes through the card model and the bus, so everyone sees it.
+- Child widgets of the panel (caption, description) get the card through `IDataStorage.GetData<T>()` (`GallerySpriteCard` or
+  `IGalleryCard`) and re-read it on `OnUpdateLink`. They do not load or release the card's picture.
 
 ---
 
 ## Architecture
 
 ```
-GallerySpritePreset (SO)
-    ├── [SerializeField] Icon (preview)         — from RecordPreset<T> base
-    └── [SerializeReference] fullscreen         — DirectAssetHandle<Sprite> OR AddressableAssetHandle<Sprite>
-                    │
-                    │   Database.GetRecords → RecordPreset<T>.GetData()
-                    │       ↓
-                    ▼
-GallerySpriteModel (Record, IGalleryEntry)
-    ├── GuidPreset, Icon, Name, Description     — from Record, filled by GetData() → ObjectExtCopy.CopyFrom
-    ├── Fullscreen { get; internal set; }       — deep-clone of the preset's same-named handle (same CopyFrom)
-    ├── Show()  → GallerySpritesBus.RequestShow(this, ct)
-    └── Hide()  → GallerySpritesBus.RequestHide(this)
-                    │
-                    ▼
-GallerySpritesBus (static, registry)
-    ├── Register(showHandler, hideHandler)      — one viewer per project
-    ├── Unregister()
-    ├── RequestShow(model, ct)  → showHandler   — Warning if no viewer registered
-    └── RequestHide(model)      → hideHandler
-                    │
-                    ▼
-Viewer (MonoBehaviour in the app UI layer — not in this package)
-    ├── Awake:    GallerySpritesBus.Register(HandleShow, HandleHide)
-    ├── OnDestroy: GallerySpritesBus.Unregister()
-    ├── HandleShow(model, ct): await model.LoadFullscreenAsync(ct); show UI
-    ├── HandleHide(model): if (_current == model) InternalClose()
-    ├── OnDisable: InternalClose()
-    └── InternalClose(): _current?.ReleaseFullscreen(); _current = null; hide UI
+GallerySpriteCardPreset (SO, database record)
+    └─→ on record creation: copy of the Fullscreen pointer → GallerySpriteCard
+
+GallerySpriteCard (model, IGalleryCard)
+    ├── Show() → GallerySpriteCardBus.RequestShow(this)
+    └── Hide() → GallerySpriteCardBus.RequestHide(this)
+
+GallerySpriteCardBus (static bus)
+    ├── Register / Unregister — one viewer
+    └── RequestShow / RequestHide → viewer.Show / viewer.Hide   (no viewer — warning)
+
+GallerySpriteCardController (model extensions)
+    ├── LoadFullscreenAsync(ct) → Sprite or exception
+    └── ReleaseFullscreen()
+
+GallerySpriteCardViewer (MonoBehaviour, IGallerySpriteCardViewer, IDataStorage)
+    ├── OnEnable → Register;  OnDisable → Unregister + close the show, release the picture
+    ├── Show(card) → current = card; cancel load; release previous; Back; load → SetSprite + Forward
+    ├── Hide(card) → current only: cancel load; release; Back
+    └── Close() → current.Hide()
 ```
 
 ---
 
-## Contract
+## API
 
-### `GallerySpriteModel : Record, IGalleryEntry`
+### Model `GallerySpriteCard`
 
 ```csharp
-public class GallerySpriteModel : Record, IGalleryEntry
-{
-    // GuidPreset, Name, Description, Icon — inherited from Record
-    public AssetHandle<Sprite> Fullscreen { get; internal set; }   // deep-clone of GallerySpritePreset.Fullscreen
+public AssetHandle<Sprite> Fullscreen { get; }   // own copy of the pointer; null — not set in the preset
+public void Show();                              // ask the bus to show
+public void Hide();                              // ask the bus to hide
+```
 
-    public void Show();
-    public void Show(CancellationToken ct);
-    public void Hide();
+- `Show()` / `Hide()` are synchronous: loading, its cancellation and errors are handled by the viewer. No viewer — warning, the
+  request is lost.
+- `Hide()` for a card that is not the viewer's current card (not shown and not loading) changes nothing.
+- An exception the viewer throws inside `Show()` / `Hide()` reaches the caller: the bus does not catch it.
+- The card does not touch marks or lock state.
+- The full type name is stored as a string in the type filters of gallery views in scenes: renaming or moving it to another
+  namespace silently drops the type from those filters.
+
+### Controller `GallerySpriteCardController`
+
+```csharp
+public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteCard card, CancellationToken ct);
+public static void ReleaseFullscreen(this GallerySpriteCard card);
+```
+
+- `LoadFullscreenAsync` never throws synchronously — all errors come through the task. Pointer not set or returned `null` —
+  `InvalidOperationException` with the card name. Other load failures — as is.
+- Cancellation does not stop the load early and does not guarantee an exception: a direct reference ignores the token, lazy
+  loading returns an already loaded or cached asset without checking the token, and a cancelled call waits for a new load to
+  finish and only then gets `OperationCanceledException`. After `await` the holder itself checks whether the card is
+  still current and releases a stale result.
+- `ReleaseFullscreen` is repeatable; for a direct reference and an empty pointer it does nothing. During an unfinished lazy load
+  release does nothing — such a load's hold is dropped by cancelling its token.
+- A card has a single pointer: only one holder should load it at a time, otherwise one holder's release unloads the picture for
+  the other.
+
+### Bus `GallerySpriteCardBus`
+
+```csharp
+public static bool Register(IGallerySpriteCardViewer viewer);   // false — a viewer already exists; do not unregister then
+public static void Unregister(IGallerySpriteCardViewer viewer); // the same instance only
+```
+
+- A rejected viewer does not become active when the first one unregisters — it has to register again.
+- Unregistering before the viewer is destroyed is mandatory: the bus does not recognise a destroyed object.
+- State is reset on entering Play Mode. The bus has no events.
+
+### Your own viewer — `IGallerySpriteCardViewer`
+
+```csharp
+public interface IGallerySpriteCardViewer
+{
+    void Show(GallerySpriteCard card);
+    void Hide(GallerySpriteCard card);
 }
 ```
 
-### `GallerySpritePreset : RecordPreset<GallerySpriteModel>`
-
-```csharp
-public class GallerySpritePreset : RecordPreset<GallerySpriteModel>
-{
-    [SerializeReference] private AssetHandle<Sprite> fullscreen;
-    public AssetHandle<Sprite> Fullscreen => fullscreen;
-}
-```
-
-### `GallerySpritesBus` (static)
-
-```csharp
-public static class GallerySpritesBus
-{
-    public static bool HasViewer { get; }
-
-    public static void Register(Action<GallerySpriteModel, CancellationToken> showHandler,
-                                Action<GallerySpriteModel> hideHandler);
-    public static void Unregister();
-
-    public static void RequestShow(GallerySpriteModel model, CancellationToken ct);
-    public static void RequestHide(GallerySpriteModel model);
-}
-```
-
-### `GallerySpriteController` (extension)
-
-```csharp
-public static class GallerySpriteController
-{
-    public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteModel model, CancellationToken ct);
-    public static UniTask<Sprite> LoadFullscreenAsync(this GallerySpriteModel model);
-    public static void            ReleaseFullscreen(this GallerySpriteModel model);
-}
-```
-
-### Invariants
-
-- **I1.** `Fullscreen` is read-only from outside: the setter is internal, the handle cannot be replaced outside the assembly. Loading and releasing go only through `GallerySpriteController` (`LoadFullscreenAsync` / `ReleaseFullscreen`), so there is a single load holder. The property name must match on the model and the preset: `RecordPreset<T>.GetData()` calls the shared `ObjectExtCopy.CopyFrom` (it never sees a model's own `CopyFrom` — a call on `T : Record` binds to the extension), which copies the preset's public properties into same-named model properties.
-- **I2.** The model's handle is an independent deep-clone of the preset's handle (`CopyFrom` copies values via `DeepCopy`): the load state (`_cached`) is not shared.
-- **I3.** Only one viewer is active at a time (registry).
-- **I4.** `Show`/`Hide` are synchronous (as `IGalleryEntry` requires); inside — only a bus call.
-
----
-
-## Viewer implementation guide
-
-The package ships a **ready-made** `GallerySpriteViewer` (`View/`): it registers with the bus on `Awake`, loads the fullscreen asset via `GallerySpriteController`, puts the sprite into an `Image` field, launches the reveal with a `TweenerHub` (Forward — open, Back — close) and implements `IDataStorage` — exposing the current model to the panel's child widgets via `GetData<T>()` / `OnUpdateLink`. For a typical gallery it is enough to put it on the fullscreen panel and assign the `Image` + tweener.
-
-If you need custom behaviour (custom transitions, analytics, multiple states) — write your own viewer against the same contract. Template:
-
-```csharp
-using System.Threading;
-using Cysharp.Threading.Tasks;
-using UnityEngine;
-using UnityEngine.UI;
-using Vortex.Sdk.GallerySpritesSystem.Bus;
-using Vortex.Sdk.GallerySpritesSystem.Controllers;
-using Vortex.Sdk.GallerySpritesSystem.Models;
-
-public class FullscreenSpriteViewer : MonoBehaviour
-{
-    [SerializeField] private GameObject panel;   // UI panel root
-    [SerializeField] private Image image;        // component to display the sprite
-    [SerializeField] private Button closeButton;
-
-    private GallerySpriteModel _current;
-
-    private void Awake()
-    {
-        GallerySpritesBus.Register(HandleShow, HandleHide);
-        closeButton.onClick.AddListener(OnCloseClicked);
-    }
-
-    private void OnDestroy()
-    {
-        GallerySpritesBus.Unregister();
-        closeButton.onClick.RemoveListener(OnCloseClicked);
-    }
-
-    private void OnDisable()
-    {
-        InternalClose();
-    }
-
-    private async void HandleShow(GallerySpriteModel model, CancellationToken ct)
-    {
-        // Transitioning to a new entry: close the old one without calling its Hide (avoid a bus loop).
-        if (_current != null && _current != model)
-            InternalClose();
-
-        _current = model;
-        var sprite = await model.LoadFullscreenAsync(ct);
-        if (_current != model) return;   // another Show came in during await — this one is cancelled
-
-        image.sprite = sprite;
-        panel.SetActive(true);
-    }
-
-    private void HandleHide(GallerySpriteModel model)
-    {
-        if (_current != model) return;
-        InternalClose();
-    }
-
-    private void OnCloseClicked()
-    {
-        // Via the model — the single public "close" path; it comes back into HandleHide.
-        // This lets loggers/analytics see the close event.
-        _current?.Hide();
-    }
-
-    private void InternalClose()
-    {
-        if (_current == null) return;
-        _current.ReleaseFullscreen();
-        _current = null;
-        panel.SetActive(false);
-    }
-}
-```
-
-**Discipline (important):**
-
-- **One viewer for the whole project and the whole session.** `Register` on `Awake`, `Unregister` on `OnDestroy`. A second concurrently-alive viewer is rejected by the bus (LogError, the first stays active). This is a design invariant: two sprite-gallery viewers do not coexist. Switching the gallery scene assumes the old viewer is destroyed (Unregister) before the new one appears — keeping two viewers alive at once (additive load with overlap) is not allowed.
-- **`InternalClose` does not call `model.Hide()`** — that would create a bus loop. When the viewer closes on its own initiative (OnDisable, transition to a new entry) — only direct `ReleaseFullscreen` + hide UI.
-- **`OnCloseClicked` calls `_current.Hide()`**, not `InternalClose()` directly. This routes the close through model → bus → HandleHide → InternalClose, and any listener (analytics) sees the event.
-- **Race on rapid switching**: while `await LoadFullscreenAsync` is running, a new `Show` may come in. Check `if (_current != model) return` after the await.
+- **Current card** — the last one accepted by `Show`, not hidden, not replaced, not failed and not reset by disabling, including
+  one that is still loading.
+- A repeated `Show` of the current card does nothing: releasing would unload the shown picture.
+- On a card switch — cancel the unfinished load and release the previous card's picture. Do not show the result of a stale
+  request; release it only if its card is no longer current.
+- Load failure — error in the log with the card name, the show does not open, the card stops being current.
+- `Hide` of the current card — cancel the load, **release the picture**, close the show. `Hide` of a non-current card — nothing.
+- Load and release the picture only through the package controller.
+- Do not answer bus calls with `card.Show()` / `card.Hide()` — that loops through the bus. Your own closing (button, gesture) —
+  through `card.Hide()` of the current card.
+- When disabled, close the show and release the picture without calling `card.Hide()`.
+- The implementation must not throw: the exception would reach whoever called `card.Show()` / `card.Hide()`.
+- To reuse the child widgets of the package viewer, your own viewer also implements `IDataStorage`.
 
 ---
 
 ## Edge cases
 
-| Situation | Behavior |
+| Situation | Behaviour |
 |---|---|
-| `Show()` with no registered viewer | Warning to logger, command lost |
-| `Hide()` with no viewer | Warning to logger |
-| Repeated `Register` while a viewer is active | LogError, the second is rejected; the first keeps working |
-| `Unregister` without a prior `Register` | Idempotent no-op |
-| Viewer destroyed without `Unregister` | The handler delegates keep a reference to the destroyed MonoBehaviour → NRE on the next `RequestShow`. **Always `Unregister` in OnDestroy** |
-| A new entry arrives while loading the previous one | The viewer checks `_current` after the await; if it changed, the previous Show is cancelled |
-| `AddressableAssetHandle` in a project without Addressables | On deserialization the field is null; `LoadFullscreenAsync` throws NRE. Decide up-front in the project (see AssetHandle README) |
-| `Fullscreen` handle instance in model vs preset | Different objects (deep-clone in `GetData()`). Release on the model doesn't affect the preset's handle |
-| `model.Fullscreen.LoadAsync()` / `Release()` called directly outside the package | Compiles (the property is readable) but bypasses the controller — a second load holder. Only through `LoadFullscreenAsync` / `ReleaseFullscreen` |
+| No viewer or it is disabled | `Show()` / `Hide()` — warning, the request is lost. |
+| Two viewers enabled | The second one — error, not registered. |
+| Pointer not set / lazy loading without the Addressables package | Error in the log with the card name, the show does not open. |
+| Pointer returned an empty picture | Same. |
+| `Show` of the same card while it is shown or loading | Nothing. |
+| Card switch A → B on an open panel | The panel closes at once; picture A is released; B opens after loading. With asynchronous loading child widgets already show B while the panel closes with picture A; with zero survivors capacity of the asset cache an empty frame is possible. Solved by layout. |
+| `Hide` during loading | The load is cancelled, the show does not open. |
+| Load failure during a fast switch A → B → A | The shared load error is logged twice. |
+| Exception of an `OnUpdateLink` subscriber or `SetSprite` in the asynchronous branch | Goes to the UniTask scheduler (regular — logged, cancellation — silently), not to the caller of `card.Show()`. |
+| An `OnUpdateLink` handler repeats the show of the same card on a persistent failure | Infinite recursion — do not do this. |
+| Disabling the viewer with an open show | The show closes without animation, the picture is released, the card is not notified. |
+| The card is not a single record | It does not get into the gallery. |
+| Domain reload disabled (Enter Play Mode) | The bus is reset on entering Play Mode. |

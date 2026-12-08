@@ -39,6 +39,7 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language, a clip, a localization key or an audio channel |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.en.md) | Lost Naninovel variables, case twins |
+| Gallery | `Gallery` | [GallerySystem](../../Sdk/GallerySystem/README.en.md) | Empty and duplicate gallery card names; extra checks of other assemblies (`IGalleryDataCheck`), e.g. the cutscene factory |
 
 Out of scope:
 - Automatic fixing: a run only reads the project; data is changed only by the explicit "Fix" button on categories the check knows how to repair.

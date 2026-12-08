@@ -69,6 +69,17 @@ namespace Vortex.Sdk.Quests
         /// </summary>
         public bool Autorun => autorun;
 
+        [InfoBox("Приоритет квеста: больше — раньше в проходах контроллера; отрицательные допустимы. " +
+                 "По умолчанию 0.")]
+        [SerializeField]
+        private int priority;
+
+        /// <summary>
+        /// Приоритет квеста: больше — раньше в проходах контроллера; отрицательные допустимы. 0 (по умолчанию) —
+        /// порядок как до доработки. Переносится в модель (<see cref="QuestModel.Priority"/>) как [NotPOCO]:
+        /// из пресета, в рантайме не меняется, в сейв не пишется.
+        /// </summary>
+        public int Priority => priority;
 
         [SerializeReference] private QuestLogic[] logic = new QuestLogic[0];
 

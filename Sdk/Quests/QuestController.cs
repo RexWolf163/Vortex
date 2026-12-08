@@ -32,6 +32,24 @@ namespace Vortex.Sdk.Quests
         public static event Action OnCheckConditions;
 
         /// <summary>
+        /// Момент подготовки при загрузке: данные квестов загружены, квесты ещё не запущены.
+        /// Вызывается синхронно при каждой загрузке игры (на новой игре — нет): после сброса контроллера, удаления
+        /// осиротевших записей, восстановления имён и регистрации завершённых квестов (<see cref="IsComplete"/> здесь
+        /// уже верен), до прохода по состояниям квестов. Порядок этого прохода вычисляется в его начале, поэтому
+        /// прогрев, поставленный здесь, в нём уже учтён.
+        /// Назначение: читать модели (<c>GameController.Get&lt;QuestModels&gt;().Index</c>), прогревать и снимать
+        /// прогрев (<see cref="SetWarm(QuestModel)"/>, <see cref="ClearWarm(QuestModel)"/>), задавать точку старта
+        /// восстановления (<see cref="SetRestoreFrom(QuestModel,int)"/> — только здесь); то же по GUID.
+        /// Пока событие идёт, запуск квестов (<see cref="Run(QuestModel)"/>) отклоняется с ошибкой в лог; остальной
+        /// публичный API квестов допустим. Загрузку, выход и новую игру из подписчика не запускать: смена состояния
+        /// игры синхронно сбрасывает квесты посреди события.
+        /// Каждый подписчик вызывается изолированно: его исключение пишется в лог и не прерывает ни остальных
+        /// подписчиков, ни загрузку.
+        /// Подписываться парой <c>-=</c>/<c>+=</c>: при выключенной перезагрузке домена подписки переживают выход из Play.
+        /// </summary>
+        public static event Action OnLoadPreparation;
+
+        /// <summary>
         /// Индекс выполненных квестов с любым результатом (Failed или иным)
         /// </summary>
         private static readonly Dictionary<string, QuestModel> CompletedQuests = new();
@@ -104,7 +122,17 @@ namespace Vortex.Sdk.Quests
 
             FillQuestNames();
 
+            // Регистрация завершённых — до события подготовки (IsComplete в нём верен) и вне порядка прохода, как
+            // FillQuestNames: порядок индекса. Порядок Dictionary не контракт — держится, пока из индекса не удаляли.
             foreach (var quest in _data.Index.Values)
+                if (quest.State == QuestState.Reward || quest.State == QuestState.Completed ||
+                    quest.State == QuestState.Failed)
+                    CompletedQuests.Add(quest.GuidPreset, quest);
+
+            RaiseLoadPreparation();
+
+            // Порядок вычисляется после события: прогрев, поставленный в нём, уже учтён.
+            foreach (var quest in GetPassOrder())
             {
                 switch (quest.State)
                 {
@@ -129,14 +157,15 @@ namespace Vortex.Sdk.Quests
                             Run(quest);
                         break;
                     case QuestState.InProgress:
-                        // Порядок запуска между квестами не гарантирован. Приоритет прерывания не соблюдается —
-                        // как у Ready+autorun выше: восстановление стартует до отложенного interrupt-пасса.
+                        // Порядок запуска между квестами — порядок прохода (прогрев, приоритет, при равенстве —
+                        // индекс). Приоритет прерывания не соблюдается — как у Ready+autorun выше: восстановление
+                        // стартует до отложенного interrupt-пасса.
                         Run(quest);
                         break;
                     case QuestState.Reward:
                     case QuestState.Completed:
                     case QuestState.Failed:
-                        CompletedQuests.Add(quest.GuidPreset, quest);
+                        // Зарегистрирован в CompletedQuests до события подготовки.
                         break;
                     case QuestState.Blocked:
                         // Обратимый блок: если условия прерывания снялись — назад в турникет, дальше его
@@ -233,9 +262,13 @@ namespace Vortex.Sdk.Quests
 
             CheckQuestInterruptConditions();
 
-            var list = _data.Index.Values.Where(q => q.State == QuestState.Locked);
+            // Порядок — после interrupt-пасса, на начало старт-прохода; состояние проверяется на месте: квест,
+            // переведённый в Locked синхронной логикой квеста, запущенного раньше в этом проходе, попадает в него же.
             var updated = false;
-            foreach (var quest in list)
+            foreach (var quest in GetPassOrder())
+            {
+                if (quest.State != QuestState.Locked)
+                    continue;
                 if (CheckQuestStart(quest))
                 {
                     updated = true;
@@ -259,6 +292,7 @@ namespace Vortex.Sdk.Quests
 
                     RunQuest(quest, CreateQuestToken(quest)).Forget();
                 }
+            }
 
             if (updated && ++counter < 10)
             {
@@ -338,8 +372,10 @@ namespace Vortex.Sdk.Quests
         }
 
         /// <summary>
-        /// Продолжение InProgress-квеста с точки сохранения. Состояние проверяет <see cref="Run"/>: ранний выход
-        /// здесь миновал бы <see cref="FinishRun"/> и оставил квест в реестре активных навсегда.
+        /// Продолжение InProgress-квеста с точки сохранения или с точки старта восстановления
+        /// (<see cref="QuestModel.RestoreFrom"/>, применяется один раз и стирается до первой логики).
+        /// Состояние проверяет <see cref="Run(QuestModel)"/>: ранний выход здесь миновал бы <see cref="FinishRun"/>
+        /// и оставил квест в реестре активных навсегда.
         /// </summary>
         private static async UniTask RestoreQuest(QuestModel quest, CancellationToken token)
         {
@@ -347,20 +383,21 @@ namespace Vortex.Sdk.Quests
             Exception exception = null;
             try
             {
-                var search = quest.Step != 0;
-                QuestDiagnostics.SetRestoreStart(quest, search ? FindRestoreStart(quest) : 0);
+                // Чтение и стирание точки — в локальных, до первого await и вне аргументов [Conditional]-вызовов
+                // диагностики (в билде они вырезаются вместе с аргументами).
+                var restoreFrom = quest.RestoreFrom;
+                quest.RestoreFrom = -1;
+                var start = restoreFrom >= 0 ? restoreFrom : GetNormalRestoreStart(quest);
+                QuestDiagnostics.SetRestoreStart(quest, start);
                 QuestDiagnostics.RecordNote(quest, TransitionReason.Restored, $"Step {quest.Step}");
+                if (restoreFrom >= 0)
+                    QuestDiagnostics.RecordNote(quest, TransitionReason.RestoreFromApplied,
+                        $"точка старта {restoreFrom}", logicIndex: restoreFrom);
                 quest.CallOnUpdated();
-                for (logicIndex = 0; logicIndex < quest.Logics.Length; logicIndex++)
+                // Логики до start пропускаются; SavePoint после start обновляют Step как обычно.
+                for (logicIndex = start; logicIndex < quest.Logics.Length; logicIndex++)
                 {
                     var logic = quest.Logics[logicIndex];
-                    if (search)
-                    {
-                        if (logic is SavePoint s && quest.Step == s.Key)
-                            search = false;
-                        continue;
-                    }
-
                     if (token.IsCancellationRequested)
                         return;
                     //Обработка уникальных маркерных логик
@@ -507,8 +544,8 @@ namespace Vortex.Sdk.Quests
         /// </summary>
         private static void CheckQuestInterruptConditions()
         {
-            // Проход A — детект блокировки. Снимок перед итерацией: Block меняет состояние по ходу.
-            foreach (var quest in _data.Index.Values.ToArray())
+            // Проход A — детект блокировки. Снимок порядка перед итерацией: Block меняет состояние по ходу.
+            foreach (var quest in GetPassOrder())
             {
                 if (quest.State != QuestState.Locked &&
                     quest.State != QuestState.Ready &&
@@ -518,8 +555,8 @@ namespace Vortex.Sdk.Quests
                     quest.BlockQuest();
             }
 
-            // Проход B — детект разблокировки (только обратимые).
-            foreach (var quest in _data.Index.Values.ToArray())
+            // Проход B — детект разблокировки (только обратимые). Свой снимок: блокировка в A снимает прогрев.
+            foreach (var quest in GetPassOrder())
             {
                 if (quest.State != QuestState.Blocked || !quest.BlockRemovable)
                     continue;
@@ -585,8 +622,8 @@ namespace Vortex.Sdk.Quests
 
         /// <summary>
         /// Выход из <see cref="QuestState.Blocked"/> в <see cref="QuestState.Locked"/>: exit-watch
-        /// снимается, а перегейтит квест старт-пасс того же цикла (interrupt раньше, старт — следом по
-        /// ленивому Where над актуальным состоянием).
+        /// снимается, а перегейтит квест старт-пасс того же цикла (interrupt раньше, старт — следом; состояние
+        /// проверяется на месте при обходе порядка прохода).
         /// </summary>
         private static void UnblockQuest(this QuestModel quest,
             TransitionReason reason = TransitionReason.Unblocked, string detail = null)
@@ -660,6 +697,13 @@ namespace Vortex.Sdk.Quests
         /// <param name="quest"></param>
         public static void Run(this QuestModel quest)
         {
+            if (_inLoadPreparation)
+            {
+                Debug.LogError(
+                    $"[QuestController] Квест «{quest.Name}»: запуск во время события подготовки при загрузке отклонён");
+                return;
+            }
+
             if (quest.State != QuestState.Ready && quest.State != QuestState.InProgress)
             {
                 Debug.LogError(

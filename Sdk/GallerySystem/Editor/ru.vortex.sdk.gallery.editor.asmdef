@@ -1,0 +1,19 @@
+{
+    "name": "ru.vortex.sdk.gallery.editor",
+    "rootNamespace": "",
+    "references": [
+        "GUID:c8c5c510bd9a76a439f2ac183461eb79",
+        "ru.vortex.unity.datatests"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

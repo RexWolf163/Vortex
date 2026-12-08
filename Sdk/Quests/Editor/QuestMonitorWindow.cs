@@ -28,7 +28,16 @@ namespace Vortex.Sdk.Quests.Editor
             Journal
         }
 
-        private const float ListWidth = 360f;
+        /// <summary>Сортировка списка: по имени или в порядке прохода контроллера</summary>
+        private enum ListOrder
+        {
+            ByName,
+            Pass
+        }
+
+        private static readonly string[] ListOrderLabels = { "По имени", "В порядке прохода" };
+
+        private const float ListWidth = 400f;
         private const float RowHeight = 18f;
         private const float ActionsWidth = 160f;
 
@@ -55,6 +64,7 @@ namespace Vortex.Sdk.Quests.Editor
         private int _stateMask = -1;
         private string _selectedGuid;
         private Tab _tab;
+        private ListOrder _listOrder;
         private bool _journalOnlySelected;
         private bool _journalOnlyProblems;
         private Vector2 _listScroll;
@@ -71,7 +81,7 @@ namespace Vortex.Sdk.Quests.Editor
         private static void Open()
         {
             var window = GetWindow<QuestMonitorWindow>("Quest Monitor");
-            window.minSize = new Vector2(900f, 360f);
+            window.minSize = new Vector2(940f, 360f);
         }
 
         private void OnInspectorUpdate()
@@ -97,7 +107,10 @@ namespace Vortex.Sdk.Quests.Editor
             }
 
             CollectProblemQuests();
-            var quests = data.Index.Values.OrderBy(q => q.QuestName).ToList();
+            // Порядок прохода монитор не вычисляет — берёт снимок контроллера.
+            var quests = _listOrder == ListOrder.Pass
+                ? QuestController.GetPassOrder().ToList()
+                : data.Index.Values.OrderBy(q => q.QuestName).ToList();
 
             DrawToolbar(quests);
             using (new EditorGUILayout.HorizontalScope())
@@ -171,17 +184,23 @@ namespace Vortex.Sdk.Quests.Editor
 
         private void DrawList(List<QuestModel> quests)
         {
-            using var scroll = new EditorGUILayout.ScrollViewScope(_listScroll, GUILayout.Width(ListWidth));
-            _listScroll = scroll.scrollPosition;
-
-            foreach (var quest in quests)
+            using (new EditorGUILayout.VerticalScope(GUILayout.Width(ListWidth)))
             {
-                if ((_stateMask & (1 << (int)quest.State)) == 0)
-                    continue;
-                if (_search.Length > 0 &&
-                    (quest.QuestName ?? "").IndexOf(_search, StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                DrawListRow(quest);
+                _listOrder = (ListOrder)GUILayout.Toolbar((int)_listOrder, ListOrderLabels,
+                    EditorStyles.toolbarButton);
+
+                using var scroll = new EditorGUILayout.ScrollViewScope(_listScroll);
+                _listScroll = scroll.scrollPosition;
+
+                foreach (var quest in quests)
+                {
+                    if ((_stateMask & (1 << (int)quest.State)) == 0)
+                        continue;
+                    if (_search.Length > 0 &&
+                        (quest.QuestName ?? "").IndexOf(_search, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    DrawListRow(quest);
+                }
             }
         }
 
@@ -204,16 +223,18 @@ namespace Vortex.Sdk.Quests.Editor
             var logic = trace != null && trace.CurrentLogicIndex >= 0
                 ? $"{trace.CurrentLogicIndex + 1}/{quest.Logics.Length}"
                 : "";
-            var flags = $"{(quest.Autorun ? "A" : "·")}{(quest.UnFailable ? "U" : "·")}{(quest.BlockRemovable ? "B" : "·")}";
+            var flags = $"{(quest.Autorun ? "A" : "·")}{(quest.UnFailable ? "U" : "·")}{(quest.BlockRemovable ? "B" : "·")}" +
+                        $"{(quest.IsWarm ? "W" : "·")}";
 
             var x = rect.x;
             StateLabel(new Rect(x, rect.y, 78f, rect.height), quest.State);
             x += 80f;
-            EditorGUI.LabelField(new Rect(x, rect.y, rect.width - 80f - 110f, rect.height), quest.QuestName);
-            x = rect.xMax - 108f;
+            EditorGUI.LabelField(new Rect(x, rect.y, rect.width - 80f - 150f, rect.height), quest.QuestName);
+            x = rect.xMax - 148f;
             EditorGUI.LabelField(new Rect(x, rect.y, 40f, rect.height), logic, EditorStyles.miniLabel);
-            EditorGUI.LabelField(new Rect(x + 40f, rect.y, 30f, rect.height), flags, EditorStyles.miniLabel);
-            EditorGUI.LabelField(new Rect(x + 70f, rect.y, 38f, rect.height), $"s{quest.Step}", EditorStyles.miniLabel);
+            EditorGUI.LabelField(new Rect(x + 40f, rect.y, 40f, rect.height), flags, EditorStyles.miniLabel);
+            EditorGUI.LabelField(new Rect(x + 80f, rect.y, 34f, rect.height), $"p{quest.Priority}", EditorStyles.miniLabel);
+            EditorGUI.LabelField(new Rect(x + 114f, rect.y, 34f, rect.height), $"s{quest.Step}", EditorStyles.miniLabel);
         }
 
         #endregion
@@ -258,6 +279,8 @@ namespace Vortex.Sdk.Quests.Editor
                 GUILayout.Label($"Step {quest.Step}   Autorun: {YesNo(quest.Autorun)}   UnFailable: {YesNo(quest.UnFailable)}" +
                                 $"   BlockRemovable: {YesNo(quest.BlockRemovable)}", EditorStyles.miniLabel);
             }
+
+            GUILayout.Label($"Priority: {quest.Priority}   Warm: {YesNo(quest.IsWarm)}", EditorStyles.miniLabel);
         }
 
         private static string YesNo(bool value) => value ? "да" : "нет";

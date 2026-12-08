@@ -72,9 +72,13 @@ namespace Vortex.Sdk.Quests.Diagnostics
 #endif
         }
 
-        /// <summary>Событие без смены состояния; quest == null — событие сессии (напр. перепроверка всех условий)</summary>
+        /// <summary>
+        /// Событие без смены состояния; quest == null — событие сессии (напр. перепроверка всех условий).
+        /// logicIndex — номер логики, к которой относится событие (например, точка старта); −1 — нет.
+        /// </summary>
         [Conditional("UNITY_EDITOR")]
-        internal static void RecordNote(QuestModel quest, TransitionReason reason, string detail = null)
+        internal static void RecordNote(QuestModel quest, TransitionReason reason, string detail = null,
+            int logicIndex = -1)
         {
 #if UNITY_EDITOR
             var entry = NewEntry(JournalEntryKind.Note);
@@ -82,6 +86,7 @@ namespace Vortex.Sdk.Quests.Diagnostics
             entry.QuestName = quest?.QuestName;
             entry.From = entry.To = quest?.State ?? QuestState.Unset;
             entry.Reason = reason;
+            entry.LogicIndex = logicIndex;
             entry.Detail = detail;
             Journal.Add(entry);
 #endif

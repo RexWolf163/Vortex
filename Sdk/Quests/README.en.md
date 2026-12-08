@@ -22,8 +22,10 @@ Capabilities:
 - Protection against checks in inactive game states (`GameStates.Off`, `Loading`)
 - `UnFailable` mode — on failure, quest returns to `Locked` instead of `Failed`
 - Cancellation of all active quests via `CancellationToken` on new game
-- Quest restoration on load — skips logics up to the saved `SavePoint`
+- Quest restoration on load — skips logics up to the saved `SavePoint` or starts from a restoration start point set on load
 - Interrupt conditions (`InterruptConditions`) and the `Blocked` state — a quest is blocked from any live state (`Locked`/`Ready`/`InProgress`); the `BlockRemovable` flag sets reversibility
+- Pass order — the controller processes quests by warm-up and priority (`priority` in the preset); a warmed-up quest goes ahead of all priorities
+- Load preparation moment (`OnLoadPreparation`) — external systems warm up quests and set the restoration start point before quests are started
 
 Out of scope:
 - Specific quest logic (implemented in `QuestLogic` subclasses)
@@ -86,7 +88,7 @@ public class LevelReached : QuestConditionLogic
 ```
 
 3. Create a `QuestPreset` via **Assets → Create → Database → Quest Preset**
-4. Configure in inspector: start conditions, logics, autorun, unFailable
+4. Configure in inspector: start conditions, logics, autorun, unFailable, priority (higher — earlier in controller passes; negatives allowed; default 0)
 
 ### Looped quest (`AlwaysFail`)
 
@@ -212,7 +214,10 @@ QuestController (static, partial)
 │       ├── Step: byte                             ← SavePoint key for restoration
 │       ├── Autorun                               ← auto-start when Ready
 │       ├── UnFailable                            ← return to Locked on failure
-│       └── BlockRemovable                        ← Blocked reversibility (else — permanent)
+│       ├── BlockRemovable                        ← Blocked reversibility (else — permanent)
+│       ├── Priority: int                         ← from the preset, private set (like Autorun); pass-order key
+│       ├── IsWarm: bool                          ← warm-up: first in passes; not saved
+│       └── RestoreFrom: int                      ← restoration start point (−1 — none); not saved
 ├── ActiveCts                                     ← Dictionary<QuestModel, CTS>: registry of quests with running logic + per-quest cancellation
 ├── CompletedQuests                               ← Dictionary<string, QuestModel>
 ├── Listeners                                     ← IReactiveData → auto re-check (alternative API)
@@ -241,11 +246,53 @@ On `LoadGame()`, quests in `InProgress` state are restored via `RestoreQuest`:
 
 ```
 Run(quest) ──[State == InProgress]──→ RestoreQuest()
+                                        ├── RestoreFrom != −1 → start from logic X (the point is applied once and cleared)
                                         ├── Step != 0 → skip logics until SavePoint with Key == Step
                                         └── Step == 0 → execute from the beginning
 ```
 
 `SavePoint` is a marker logic that saves its `Key` to `QuestModel.Step` during execution. On restoration, all logics up to and including the matching `SavePoint` are skipped. If the quest has no `SavePoint` with that key (the preset changed after the save), all logics are skipped and the quest completes at once.
+
+**Restoration start point.** In the load preparation moment (see below) an external system may ask to restore an `InProgress` quest from logic X instead of the usual point: `SetRestoreFrom(X)`. X must be in `[0, Logics.Length)` and not before the usual point (0 when `Step == 0`, otherwise the logic after the saved `SavePoint`) — restoration cannot go back past the saved stage. Logics before X are skipped (their `SavePoint`s do not update `Step`); `SavePoint`s met from X on update `Step` as usual. The point is read and cleared at the very start of `RestoreQuest`, before the first logic — it applies exactly once. The model does not save it.
+
+### Pass Order
+
+Every controller pass over quests takes the order at its start: warmed-up quests (`IsWarm`) first, then by `Priority` descending; with equal keys — index order, as before the feature (the index order itself is not a contract). Passes that follow this order: the load loop over states, every level of the start-condition check (including settle recursion), both interrupt passes (block and unblock). The state filter is checked in place when the pass reaches the quest: a quest moved to `Locked` by the synchronous logic of a quest started earlier in the same pass gets into this pass.
+
+A change of warm-up during a pass does not affect the running pass and applies from the next one — including the next recursion level of the same check. Warm-up does not start a condition re-check by itself.
+
+**Priority** comes from the preset (`priority`, default 0) and does not change at runtime. **Warm-up** is a temporary precedence over all priorities:
+- `SetWarm()` — warm up; rejected for a quest in `Reward`/`Completed`/`Failed`/`Blocked`.
+- `ClearWarm()` — clear warm-up.
+- Warm-up resets by itself when the quest enters `Reward`/`Completed`/`Failed`/`Blocked` and on `Reset()` (`Off`/`Loading`).
+- Return to `Locked` keeps warm-up: `UnFailable` failure (including the `AlwaysFail` loop) and the monitor's "Reset" / "Complete with failure" (for an `UnFailable` quest). Such a quest stays first until warm-up is cleared explicitly.
+
+Both operations are rejected while the quest index is unavailable or not current: before a new game or load, in `Off`/`Loading`, in the load window before the preparation moment.
+
+### Load Preparation Moment (`OnLoadPreparation`)
+
+`QuestController.OnLoadPreparation` is raised synchronously on every game load (not on a new game): after the controller reset, orphan removal, name restoration and registration of finished quests (`IsComplete(id)` is already correct), before the load pass over quest states. The pass order is computed after the event, so warm-up set here is already counted.
+
+Purpose — read models (`GameController.Get<QuestModels>().Index`), warm up and clear warm-up, set the restoration start point (only here). Rules:
+- each subscriber is called in isolation: its exception is logged and interrupts neither the other subscribers nor the load;
+- while the event runs, `Run()` is rejected with an error in the log; the rest of the quest API is allowed;
+- do not start a load, exit or new game from a subscriber — the game state change synchronously resets quests in the middle of the event;
+- subscribe with a `-=`/`+=` pair: with domain reload disabled, subscriptions survive exiting Play Mode.
+
+```csharp
+QuestController.OnLoadPreparation -= OnQuestsLoad;
+QuestController.OnLoadPreparation += OnQuestsLoad;
+
+private static void OnQuestsLoad()
+{
+    // the scenario owner quest goes first in the load pass
+    QuestController.SetWarm(ownerQuestGuid);
+    // and resumes from the logic at index 3 (Logics[3], zero-based) instead of the logic after its SavePoint
+    QuestController.SetRestoreFrom(ownerQuestGuid, 3);
+}
+```
+
+**Rejection of warm-up and start-point operations** is the same everywhere: the result is `false`, a warning in the log, and a journal entry with the reason (Quest Monitor). A rejection itself never throws.
 
 ### Readable name (`QuestName`)
 
@@ -284,9 +331,9 @@ Window **Tools → Vortex → Debug → Quest Monitor**, Play Mode only. Shows t
 
 Window layout:
 - **Toolbar** — name search, state filter, per-state counters, journal fill (red on eviction), journal export.
-- **Quest list** (left) — state, name, current logic N/M, flags `A`utorun/`U`nFailable/`B`lockRemovable, `Step`; quests with an exception in the journal are highlighted.
-- **"Quest" tab** — card of the selected quest: header (name, GUID, state, flags), logics with statuses, start and interrupt condition trees with results and the blocker, rewards, the quest's journal. On the right — a fixed column: debug actions (disabled when not allowed for the current state), below a separator — "Preset" (pings the preset asset in Project).
-- **"Journal" tab** — the whole journal with "selected quest only" / "errors only" filters; clicking an entry selects its quest.
+- **Quest list** (left) — above it, a sort switch "By name / In pass order" ("По имени" / "В порядке прохода"; by name by default; the pass order is taken from the controller). Rows: state, name, current logic N/M, flags `A`utorun/`U`nFailable/`B`lockRemovable/`W`arm-up, priority `p`, `Step`; quests with an exception in the journal are highlighted. The sort mode is not stored between editor sessions, but survives a domain reload, like the other filters.
+- **"Quest" tab** — card of the selected quest: header (name, GUID, state, flags; a line with `Priority` and `Warm`), logics with statuses (an applied restoration start point shows as "skipped" logics; the point itself is not shown), start and interrupt condition trees with results and the blocker, rewards, the quest's journal. On the right — a fixed column: debug actions (disabled when not allowed for the current state), below a separator — "Preset" (pings the preset asset in Project).
+- **"Journal" tab** — the whole journal with "selected quest only" / "errors only" filters; clicking an entry selects its quest. Besides transitions, the journal records warm-up, warm-up clear, start point set / applied, and their rejections with the reason (rejections are not highlighted as errors); rejections by GUID of a quest missing from the index are shown only in the whole journal, without a quest.
 
 - **Editor only.** Recording points (`QuestDiagnostics`) are `[Conditional("UNITY_EDITOR")]`: in a build the calls are stripped together with their arguments. Only the `TransitionReason`/`ConditionSetKind` enums (`SetState` arguments) and the `QuestDebugSettings`/`ConditionLabel` settings classes (data, no logic) remain in a build.
 - **Observation without interference (INV-D1).** The monitor never calls `Check()`: condition results are recorded at the moment of the regular check, inside a context opened by the controller. Conditions not reached (short-circuit) are shown as "not evaluated". Checks outside the controller (UI switchers by conditions, etc.) do not get into the snapshots.
@@ -304,7 +351,9 @@ Window layout:
 | Class | Type | Purpose |
 |-------|------|---------|
 | `QuestController` | static, partial | Lifecycle controller |
-| `QuestControllerExtIndex` | partial | Queries: `IsComplete(id)`; inside the assembly — `TryGetQuest(id, out quest)` (the current game's quest by GUID; before a new game or load — `false`) |
+| `QuestControllerExtIndex` | partial | Operations by GUID: `IsComplete(id)`; `SetWarm(id)` / `ClearWarm(id)` / `SetRestoreFrom(id, X)` — wrappers over the setters (a quest missing from the index — rejection); inside the assembly — `TryGetQuest(id, out quest)` (the current game's quest by GUID; before a new game or load — `false`) |
+| `QuestControllerExtOrder` | partial | Setter extensions on `QuestModel`: `SetWarm()`, `ClearWarm()`, `SetRestoreFrom(X)` and their rejection rules |
+| `QuestControllerExtPass` | partial | Pass order (`GetPassOrder()`, inside the assembly; the monitor uses it too) and raising `OnLoadPreparation` |
 | `QuestControllerExtEditor` | partial, `#if UNITY_EDITOR` | Editor integration |
 | `QuestControllerExtDebug` | partial, `#if UNITY_EDITOR` | Quest Monitor debug actions |
 | `QuestDiagnostics` | static, internal | Monitor recording points: journal, quest trace, condition check context |
@@ -332,7 +381,7 @@ Window layout:
 ## Contract
 
 ### Input
-- `QuestPreset` — ScriptableObject registered in Database as MultiInstance
+- `QuestPreset` — ScriptableObject registered in Database as MultiInstance; `priority` field — quest priority
 - `GameController.OnNewGame` — new game trigger
 - `GameController.OnLoadGame` — save load trigger
 - `GameController.OnGameStateChanged` — quest reset on `Off`/`Loading`
@@ -346,14 +395,20 @@ Window layout:
 - `QuestModel.Run()` — start a `Ready` quest / restore an `InProgress` one
 - `QuestController.GetRewardsReady()`, `QuestModel.GiveRewards()` — quests in `Reward` and giving their rewards
 - `QuestModel.OnStateUpdated` — state change event for a specific quest
+- `QuestController.OnLoadPreparation` — load preparation moment: data loaded, quests not started yet
+- `QuestModel.SetWarm()`, `QuestModel.ClearWarm()`, `QuestModel.SetRestoreFrom(X)` and the same by GUID (`QuestController.SetWarm(id)`, `ClearWarm(id)`, `SetRestoreFrom(id, X)`) — warm-up, warm-up clear, restoration start point; result `bool`
+- `QuestModel.Priority`, `QuestModel.IsWarm` — read-only
 
 ### Guarantees
 - Logics execute strictly sequentially
 - On `NewGame()` and `LoadGame()`, all active quests are cancelled via `CancellationToken`
-- When the game enters `GameStates.Off` or `Loading`, the controller resets: active quests are cancelled, every quest gets `Reset()` (→ `Unset`, `Step = 0`, subscriptions removed). `CheckQuestStartConditions` does nothing in these states
+- When the game enters `GameStates.Off` or `Loading`, the controller resets: active quests are cancelled, every quest gets `Reset()` (→ `Unset`, `Step = 0`, warm-up and restoration start point cleared, subscriptions removed). `CheckQuestStartConditions` does nothing in these states
+- Pass order — by warm-up and priority, descending; with equal keys — index order, as before the feature; the index order itself is not a contract. The order is taken at the start of each pass
 - Recursive condition re-check limited to depth 10
 - `UnFailable` quest on failure returns to `Locked` and does not enter `CompletedQuests` — can be restarted
-- `Run()` on a quest with state `Ready` — launches `RunQuest`; with state `InProgress` — launches `RestoreQuest`; other states, or if the quest's logic is already running — error logged, call ignored
+- `Run()` on a quest with state `Ready` — launches `RunQuest`; with state `InProgress` — launches `RestoreQuest`; other states, if the quest's logic is already running, or while `OnLoadPreparation` runs — error logged, call ignored
+- The restoration start point is applied exactly once — at the start of the quest's `RestoreQuest`
+- A rejected warm-up or start-point operation does not throw: `false`, a warning in the log and a journal entry
 - On quest start, start-condition subscriptions are removed (`DisposeListeners`); interrupt subscriptions live through `Locked → Ready → InProgress`
 - Interrupt is prioritized over start: the interrupt pass is the first line of `CheckQuestStartConditions`, before the start pass and on every settle-recursion iteration. **Exception — `LoadGame`:** `InProgress` and `Ready` + `Autorun` quests are started immediately (`Run()`), while `CheckQuestStartConditions` is deferred to the end of the frame — the synchronous part of their logics (up to the first incomplete `await`) runs before the interrupt check; if the interrupt holds, the quest is blocked at the end of the frame, side effects of already executed logics are not rolled back
 - An interrupted `InProgress` quest loses progress (`Step = 0`); on a reversible block, re-entry is strictly from scratch via `RunQuest`
@@ -375,7 +430,8 @@ Window layout:
 | `NewGame()` / `LoadGame()` with active quests | All cancelled via `CancellationToken`, subscriptions removed |
 | Entering `GameStates.Off` / `Loading` | Active quests cancelled, `Reset()` on every quest → `Unset`; `CheckQuestStartConditions` is skipped in these states |
 | Condition recursion > 10 levels | Interrupted (guard) |
-| `Run()` on quest in `InProgress` | Restoration via `RestoreQuest` — skips logics up to `SavePoint` |
+| `Run()` on quest in `InProgress` | Restoration via `RestoreQuest` — skips logics up to `SavePoint`; with a start point set in `OnLoadPreparation` — from logic X |
+| `Run()` inside `OnLoadPreparation` | Error logged, launch rejected |
 | `Run()` on a quest whose logic is already running | Error logged, repeated launch rejected |
 | No `SavePoint` matches the saved `Step` | All logics skipped, the quest completes (`Reward`/`Completed`) |
 | A logic throws | The exception is logged, the quest is forced → `Completed` and added to `CompletedQuests` |
@@ -390,3 +446,15 @@ Window layout:
 | `BlockRemovable = true`, condition cleared | → `Locked`; if start conditions hold — restart from scratch |
 | Save/load while `Blocked` | Conditions re-read: true → stays `Blocked`; cleared and `BlockRemovable` → `Locked` |
 | Interrupt in `Reward`/`Completed`/`Failed` | Does not fire — terminal states are non-interruptible |
+| All priorities 0, no warm-up | Pass order is the same as before the feature |
+| Warmed-up quest returns to `Locked` (`UnFailable` failure, `AlwaysFail` loop, monitor "Reset" / "Complete with failure" for an `UnFailable` quest) | Warm-up is kept — the quest stays first until `ClearWarm()` |
+| Warmed-up quest enters `Reward`/`Completed`/`Failed`/`Blocked` | Warm-up resets by itself; the order goes back to priorities |
+| Warm-up of a quest in `Reward`/`Completed`/`Failed`/`Blocked` | Rejected |
+| Warm-up or clear before a new game or load, in `Off`/`Loading`, in the load window before `OnLoadPreparation` | Rejected |
+| Warm-up on load | Allowed starting from `OnLoadPreparation`; already counted in the load pass |
+| Warm-up during a pass | The running pass is not affected; applies from the next pass or recursion level |
+| `SetRestoreFrom` outside `OnLoadPreparation`, on a quest not in `InProgress`, X out of `[0, Logics.Length)` or before the usual point | Rejected; a valid point set earlier in the same event stays, otherwise the quest restores as usual |
+| Repeated `SetRestoreFrom` for the same quest in one event | The last valid point replaces the previous one |
+| No `SavePoint` matches the saved `Step` + start point | Any X is rejected (the usual point is `Logics.Length`) — behavior as before |
+| `OnLoadPreparation` subscriber throws | Logged; other subscribers and the load continue |
+| Operation by GUID for a quest missing from the index | Rejected; the journal entry has no quest binding |
