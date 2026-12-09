@@ -29,7 +29,7 @@ name — the package only reads them. Showing the content (fullscreen picture, s
 Features:
 
 - A four-member card contract: `Name`, `Icon`, `Show()`, `Hide()`; the first two are satisfied by `Record` members.
-- The card name is its identifier: marks, exclusions, preview overrides, selection and "last viewed" all use it. Name
+- The card name is its identifier: marks, exclusions and preview overrides all use it. Name
   uniqueness is verified by the DataTests test "Gallery".
 - The DataTests test "Gallery" with the `IGalleryDataCheck` extension point: packages and project tools that manage cards
   (for example, the cutscene factory) report their checks in it.
@@ -40,12 +40,9 @@ Features:
   order, preview overrides, "empty" placeholder.
 - An "entire gallery unlocked" build mode (`GallerySettings`) for moderator and premium builds — a read-time override,
   saves are not touched.
-- Selection and a "last viewed" card shared by all galleries; an external "open at card" call (`SelectCard`) for search
-  mechanics.
 - The sorter is an extension point: any `IGalleryCardComparer` implementation appears in the inspector picker on its own.
   Built-in: by name before translation and by name after translation.
-- A ready-made `GalleryTile`: preview, "locked" and "selected" states, "select" and "show" actions to bind to gestures. The
-  tile does not show a locked card — even if the layout let the click through.
+- A ready-made `GalleryTile`: preview, the "locked" state, a "show" action to bind to a button. The tile does not show a locked card — even if the layout let the click through.
 - An inspector event "card shown" (`onCardShown`) — a layout reaction without code.
 
 Out of scope:
@@ -54,7 +51,8 @@ Out of scope:
   or puts the mark on the card name itself via `RecordMarksBus`. Neither the gallery widget nor cards write marks.
 - Showing a card's content and loading heavy assets — the `Show()` / `Hide()` implementation in the provider package.
 - What happens to the gallery window during a show and where the player returns — the layout.
-- Scrolling the grid to a card — `SelectCard` only selects.
+- Hover and focus on a tile — states of its button in the layout; the gallery does not know about them.
+- Opening the gallery at a specific card, returning to the last shown one, scrolling the grid to a card.
 - Picking the build variant — the settings asset is swapped by `AssetSwapSystem`.
 
 ---
@@ -66,7 +64,7 @@ Out of scope:
 | `Vortex.Core.LocalizationSystem` (`StringExt.TryTranslate`) | contract | Sorter by translated name |
 | `Vortex.Core.DatabaseSystem` (`Database.GetRecords`, `Record`) | View | Card source |
 | `Vortex.Sdk.RecordMarksSystem` (`RecordMarksBus`, `RecordMarksSettings`) | View | Unlock marks and their readiness; marking by the handler; mark list in the inspector |
-| `Vortex.Core.Extensions.ReactiveValues` (`StringData`, `BoolData`) | View | Selection reactive, "locked" flag |
+| `Vortex.Core.Extensions.ReactiveValues` (`BoolData`) | View | "Locked" flag |
 | `Vortex.Core.System.Abstractions` (`IDataStorage`) | View | Data storage of the tile (usually `PoolItem`) and of the mark handler |
 | `Vortex.Unity.UI.PoolSystem`, `TweenerSystem`, `UIComponents` | View | Tile pool, animations, preview |
 | `Vortex.Unity.DatabaseSystem.Presets` (`IRecordPreset`, `RecordPreset<T>`) | View (editor only) | The project's card presets: card name list in the inspector and for the name check |
@@ -89,7 +87,6 @@ Out of scope:
 | `excludedCards` | Cards (by record name) this gallery does not show. Picked from a dropdown of the project's card names. |
 | `closedCardsMode` | `Hide` (default) — locked cards are left out of the grid; `ShowAsLocked` — they are included with the "locked" flag. |
 | `sorter` | An `IGalleryCardComparer` implementation picked in the inspector. Empty (default) — database order, not guaranteed. |
-| `resetSelectionIfLastViewedAbsent` | Reset the selection if the last viewed card is not in the grid (on by default). Off — the selection keeps its previous value. |
 | `previewOverrides` | A custom preview for a specific card in this gallery: the card (by record name) is picked from a dropdown of the project's card names. Empty name or empty picture — no override; duplicate card — the first one wins. |
 | `pool` | The tile `Pool`. Required; auto-filled (`AutoLink`). Must be enabled and disabled together with the gallery (preferably on the same object). |
 | `emptyStub` | Optional "empty" animation: forward — the grid is empty, back — there are cards. |
@@ -100,8 +97,8 @@ Before use, add mark names to `RecordMarksSettings` (`Tools → Vortex → Recor
 
 ### Card names
 
-A card's record name is its identifier in the gallery: unlock marks, `excludedCards`, `previewOverrides`, selection,
-"last viewed", `SelectCard` and `onCardShown` all work by it.
+A card's record name is its identifier in the gallery: unlock marks, `excludedCards`, `previewOverrides` and `onCardShown` all
+work by it.
 
 Inside the gallery a card's uniqueness is defined by the `Name` field only. The database record guid (`GuidPreset`) is not
 used by the gallery. The reason is the need to guarantee name uniqueness. That is why all uniqueness checks in tests are
@@ -283,18 +280,14 @@ public sealed class MyCardSort : IGalleryCardComparer
         │       ├─→ GetMarked for each mark → set of marked names
         │       ├─→ Database.GetRecords(typeof(IGalleryCard)) → kinds, excluded, unlocked (by name), locked-card mode
         │       ├─→ sorter → a single sort
-        │       ├─→ restore the selection from "last viewed"
         │       ├─→ "empty" placeholder
-        │       └─→ pool.AddItem(preview, "locked", selection, card, notifications) × N
+        │       └─→ pool.AddItem(preview, "locked", card, notification) × N
         │
-        ├── SelectCard(cardName) — "open at card"
-        └── onCardShown          — inspector event "card shown" (name)
+        └── onCardShown — inspector event "card shown" (name)
 
     GalleryTile (MonoBehaviour, on the tile prefab)
-        ├── OnEnable / OnUpdateLink → Relink: card, "locked", selection, notifications (all or nothing); the preview may be null
+        ├── OnEnable / OnUpdateLink → Relink: card, "locked", notification (all or nothing); the preview may be null
         ├── "locked"    → closedTweener
-        ├── selection   → selectedTweener (live changes are animated)
-        ├── Select()    → "selected" notification
         └── Show()      → locked? nothing : card.Show() + "shown" notification
 
     GalleryCardMarkHandler (MonoBehaviour)
@@ -349,17 +342,9 @@ own collation rules (Turkish, Swedish, Chinese, Japanese, Korean) are not ordere
 
 ---
 
-## Widget API
+## Widget event
 
-```csharp
-public void SelectCard(string cardName);   // GalleryView — "open at card" by the card's record name
-```
-
-- Selects the card if it is in the current grid and remembers it as the last viewed one. A locked card can be selected.
-- Empty name, card not in the grid, gallery disabled or not built yet — a warning, state unchanged.
-- The gallery is enabled but not built yet (a call right after enabling) — the build runs right here. Do not call from
-  `Awake` / `OnEnable` of objects in the same activation: the pool may not have passed its `Awake` yet.
-- How a search mechanic obtains the widget instance is its own concern (an inspector reference, an object of its scene).
+The widget has no public methods.
 
 `onCardShown` (`UnityEvent<string>`, in the inspector) — the name of the shown card. Invoked after the show and may arrive when
 the gallery is already disabled (the show itself closed the window): listeners must be idempotent. Rename the field only with
@@ -376,9 +361,8 @@ pool item:
 |---|---|
 | `Sprite` | preview (with override applied) |
 | `BoolData` | "locked" flag; does not change during the grid's lifetime |
-| `StringData` | selected card — a reactive shared by the grid; only the widget writes it |
 | `IGalleryCard` | the card |
-| `GalleryTileCallbacks` | `OnSelected` / `OnShown` notifications |
+| `GalleryTileCallbacks` | the `OnShown` notification |
 
 ### `GalleryTile` — ready-made tile
 
@@ -387,18 +371,16 @@ pool item:
 | `storage` | `IDataStorage` with tile data — usually the root `PoolItem` (`AutoLink`) |
 | `preview` | Preview `UIComponent`. Optional |
 | `closedTweener` | "Locked" animation: forward — locked. Optional |
-| `selectedTweener` | "Selected" animation: forward — selected. Optional |
 
 | Method | Bind to |
 |---|---|
-| `Select()` | hover / select gesture: the gallery selects the card and remembers the last viewed one |
 | `Show()` | "View" button: shows the card, then the "shown" notification. Does nothing on a locked card |
 
-States are applied without animation on rebinding; live selection changes are animated. Incomplete data — the tile is empty
-and does nothing.
+The "locked" state is applied without animation on rebinding. Incomplete data — the tile is empty and does nothing. Hover,
+press and focus are states of the tile's button in the layout; the tile does not know about them.
 
 A project's own tile is written against the same data set. Only the package tile enforces the "do not show a locked card" rule —
-your own tile must check the "locked" flag itself. Notifications are valid while the tile is bound to a pool item.
+your own tile must check the "locked" flag itself. The notification is valid while the tile is bound to a pool item.
 
 ---
 
@@ -409,19 +391,17 @@ your own tile must check the "locked" flag itself. Notifications are valid while
 | No `RecordMarksSettings` or the mark storage is not registered | Mark readiness never comes — the gallery stays empty (the mark system reports it). The gallery waits for marks in "entire gallery unlocked" mode too. |
 | Database not ready on enable | The grid is empty until the next enable; the gallery does not wait for the database. |
 | A mark is set or the language changes while the gallery is open | The grid is not rebuilt — the change shows on the next enable. |
-| The sorter throws | The error is logged (when building on mark readiness) or goes to the caller; the grid is empty until the next enable or `SelectCard` call. |
+| The sorter throws | The error is logged (when building on mark readiness) or goes to the caller; the grid is empty until the next enable. |
 | `pool` not set | `LogError`, no build. |
 | No `GallerySettings` | A warning on every grid build, mark-based behaviour. |
 | Empty mark list | All cards are locked (unless build settings unlock the gallery). |
 | The card is not a singleton record | `Database.GetRecords` does not return it — it is not in the gallery. |
 | Click on a locked tile | The package tile does not show the card and does not notify the gallery. |
-| The last viewed card is not in the grid | `resetSelectionIfLastViewedAbsent` on — the selection is reset; off — it is kept. |
-| Two open galleries | Selecting in one changes the shared "last viewed"; the other sees it on its next enable. |
 | The pool is disabled separately from the gallery | Pool items leave the pool — the grid empties until the gallery is reopened. |
 | `null` preview | The tile clears the picture; an `Image` with an empty sprite draws a rectangle — solved by the layout. |
-| Domain reload disabled (Enter Play Mode) | "Last viewed" is reset on entering Play Mode; subscriptions are removed on disable. |
+| Domain reload disabled (Enter Play Mode) | The widget has no static state; subscriptions are removed on disable. |
 | Unknown mark in `marks` | The mark system warns; cards by that mark are locked. |
-| Two cards with the same name | Marks, exclusions, preview overrides and selection cannot tell them apart. Caught by the DataTests test "Gallery" («Дубль имени»). |
+| Two cards with the same name | Marks, exclusions and preview overrides cannot tell them apart. Caught by the DataTests test "Gallery" («Дубль имени»). |
 | Empty card name | The card cannot be unlocked by a mark or picked in inspector lists. Caught by the DataTests test "Gallery" («Пустое имя»). |
 | A card record is renamed | Marks on the old name are lost; `excludedCards` and `previewOverrides` entries with the old name stop working. |
 | `GalleryCardMarkHandler` is enabled while the storage has no card yet (component `OnEnable` order is undefined), or the storage returns it only by its exact type | An error in the log, no mark is set. |

@@ -38,7 +38,9 @@ namespace Vortex.Sdk.RebindSystem.Views
     /// Глифы (текст-символ и спрайт) берутся из <see cref="RebindGlyphTable"/> — и для основной клавиши, и для
     /// модификаторов. Клавиши нет в таблице — текст по читаемому имени контрола Input System, спрайта нет.
     /// Текст клавиши локализуется по ключу <see cref="localePrefix"/> + текст (по умолчанию документ <c>GlyphLabels</c>):
-    /// перевод есть — выводится он, нет — текст как есть; смена языка обновляет вывод.
+    /// перевод есть — выводится он, нет — текст как есть; смена языка обновляет вывод. Переводит представление, поэтому
+    /// у связанного <see cref="UIComponent"/> локализация (<c>useLocalization</c>) должна быть выключена: иначе готовая
+    /// строка уйдёт в перевод как ключ. Это проверяют инспектор и самопроверка Data Tests.
     ///
     /// Паттерн принадлежит представлению: <c>{0}</c> — текст клавиши, <c>{1}</c> — текст модификаторов, каждый
     /// с разделителем после себя (пусто без модификаторов). Пример: «Прыжок (клавиши {1}{0}) позволит перепрыгнуть
@@ -67,7 +69,14 @@ namespace Vortex.Sdk.RebindSystem.Views
                                  "Пусто — подписи не локализуются.")]
         private string localePrefix = "GlyphLabels.";
 
-        [SerializeField, AutoLink] private UIComponent component;
+        // Имя условия строкой, не nameof: метод живёт под UNITY_EDITOR, в билде имени нет.
+        [SerializeField, AutoLink,
+         InfoBox("У UIComponent включена локализация (useLocalization): готовая строка клавиши уйдёт в перевод как ключ " +
+                 "и выведется как «##!…!##». Подписи клавиш переводит это представление — у UIComponent локализацию " +
+                 "выключите.", InfoMessageType.Error, "ComponentLocalized"),
+         Tooltip("Компонент вывода: текст по паттерну, спрайты клавиши и модификаторов, свитчер модификаторов. " +
+                 "Локализация у него выключена — переводит представление.")]
+        private UIComponent component;
 
         [SerializeField, ValueDropdown("GroupKeys"),
          Tooltip("Группа-приоритет, пока устройство ввода не определено (ввода через VirtualCursor ещё не было или " +
@@ -75,7 +84,8 @@ namespace Vortex.Sdk.RebindSystem.Views
         private string defaultGroup;
 
         [SerializeField, Tooltip("Паттерн строки: {0} — текст клавиши, {1} — текст модификаторов (каждый с " +
-                                 "разделителем после себя, пусто без модификаторов). Проходит локализацию UIComponent.")]
+                                 "разделителем после себя, пусто без модификаторов). Не переводится: локализация " +
+                                 "UIComponent выключена.")]
         private string pattern = "{1}{0}";
 
         [SerializeField, Tooltip("Разделитель после текста каждого модификатора в {1}.")]
@@ -285,8 +295,29 @@ namespace Vortex.Sdk.RebindSystem.Views
                                                      || secondModifierSpritePosition == modifierSpritePosition);
 
         /// <summary>
-        /// Самопроверка для Data Tests: связь с хэндлером (без неё при включении ошибка в лог) и наложение спрайтов
-        /// модификаторов (предупреждения инспектора).
+        /// Защищённое поле флага локализации <see cref="UIComponent"/>: <c>nameof</c> из другой сборки недоступен.
+        /// </summary>
+        private const string ComponentLocalizationField = "useLocalization";
+
+        /// <summary>
+        /// Флаг локализации связанного <see cref="UIComponent"/>; компонента нет или поле не найдено — <c>null</c>.
+        /// </summary>
+        private bool? ReadComponentLocalization()
+        {
+            if (component == null)
+                return null;
+            using var serialized = new UnityEditor.SerializedObject(component);
+            var property = serialized.FindProperty(ComponentLocalizationField);
+            return property?.boolValue;
+        }
+
+        /// <summary>У связанного <see cref="UIComponent"/> включена локализация.</summary>
+        private bool ComponentLocalized() => ReadComponentLocalization() == true;
+
+        /// <summary>
+        /// Самопроверка для Data Tests: связь с хэндлером (без неё при включении ошибка в лог), выключенная локализация
+        /// связанного <see cref="UIComponent"/> (ошибка инспектора) и наложение спрайтов модификаторов (предупреждения
+        /// инспектора).
         /// </summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
@@ -294,6 +325,18 @@ namespace Vortex.Sdk.RebindSystem.Views
             if (actionHandler == null)
                 issues.Add(new SelfCheckIssue(nameof(actionHandler), SelfCheckIssueKind.Error,
                     "Не связан InputActionHandler — клавиша не выводится."));
+            if (component != null)
+            {
+                var localized = ReadComponentLocalization();
+                if (localized == null)
+                    issues.Add(new SelfCheckIssue(nameof(component), SelfCheckIssueKind.NoContext,
+                        $"У UIComponent не найдено поле «{ComponentLocalizationField}» — локализацию не проверить."));
+                else if (localized.Value)
+                    issues.Add(new SelfCheckIssue(nameof(component), SelfCheckIssueKind.Error,
+                        "У UIComponent включена локализация (useLocalization): строка клавиши уйдёт в перевод как " +
+                        "ключ и выведется как «##!…!##». Выключите локализацию у UIComponent — подписи переводит " +
+                        "представление."));
+            }
             if (ModifierOverlapsKey())
                 issues.Add(new SelfCheckIssue(nameof(modifierSpritePosition), SelfCheckIssueKind.Warning,
                     "Спрайт первого модификатора выводится в ту же часть-графику, что и спрайт клавиши: модификатор " +

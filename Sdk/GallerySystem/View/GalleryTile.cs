@@ -8,10 +8,9 @@ using Vortex.Unity.UI.UIComponents;
 namespace Vortex.Sdk.GallerySystem.View
 {
     /// <summary>
-    /// Плитка сетки галереи. Из хранилища элемента пула берёт превью, признак «закрыта», общий реактив выделения,
-    /// карточку и уведомления (<see cref="GalleryTileCallbacks"/>); показывает превью и состояния «закрыта» и «выделена».
-    /// По жестам вёрстки просит галерею выделить карточку (<see cref="Select"/>) и показывает карточку, если она не закрыта,
-    /// сообщая галерее о показе (<see cref="Show"/>).
+    /// Плитка сетки галереи. Из хранилища элемента пула берёт превью, признак «закрыта», карточку и уведомление
+    /// (<see cref="GalleryTileCallbacks"/>); показывает превью и состояние «закрыта». По жесту вёрстки показывает карточку,
+    /// если она не закрыта, и сообщает галерее о показе (<see cref="Show"/>).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -19,9 +18,9 @@ namespace Vortex.Sdk.GallerySystem.View
     /// место, где пакет держит запрет показа закрытой карточки: своя плитка проекта может его обойти.
     /// </para>
     /// <para>
-    /// Перепривязка идёт при включении и при каждой смене данных элемента пула; состояния применяются без анимации, живая
-    /// смена выделения — с анимацией. Неполные данные (плитка вне галереи, свежий элемент пула) — плитка пуста и ничего не
-    /// делает. Признак «закрыта» за жизнь сетки не меняется.
+    /// Перепривязка идёт при включении и при каждой смене данных элемента пула; состояние «закрыта» применяется без
+    /// анимации. Неполные данные (плитка вне галереи, свежий элемент пула) — плитка пуста и ничего не делает. Признак
+    /// «закрыта» за жизнь сетки не меняется.
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
@@ -37,22 +36,10 @@ namespace Vortex.Sdk.GallerySystem.View
         [SerializeField, Tooltip("Анимация состояния «закрыта»: вперёд — закрыта. Необязательная.")]
         private TweenerHub closedTweener;
 
-        [SerializeField, Tooltip("Анимация состояния «выделена»: вперёд — выделена. Необязательная.")]
-        private TweenerHub selectedTweener;
-
         private IDataStorage _source;
         private IGalleryCard _card;
         private BoolData _closed;
-        private StringData _selected;
         private GalleryTileCallbacks _callbacks;
-
-        /// <summary>«Выделить»: просит галерею выделить карточку этой плитки. Без данных — ничего не делает.</summary>
-        public void Select()
-        {
-            if (_callbacks == null)
-                return;
-            _callbacks.OnSelected();
-        }
 
         /// <summary>
         /// «Показать»: показывает карточку и сообщает галерее о показе. Закрытая карточка или плитка без данных — ничего не
@@ -88,20 +75,19 @@ namespace Vortex.Sdk.GallerySystem.View
         {
             if (_source != null)
                 _source.OnUpdateLink -= Relink;
-            Unsubscribe();
+            Clear();
         }
 
         private void Relink()
         {
-            Unsubscribe();
+            Clear();
 
             var sprite = _source.GetData<Sprite>();
             var card = _source.GetData<IGalleryCard>();
             var closed = _source.GetData<BoolData>();
-            var selected = _source.GetData<StringData>();
             var callbacks = _source.GetData<GalleryTileCallbacks>();
 
-            var complete = card != null && closed != null && selected != null && callbacks != null;
+            var complete = card != null && closed != null && callbacks != null;
             if (preview != null)
             {
                 Sprite shown = complete ? sprite : null;
@@ -113,44 +99,25 @@ namespace Vortex.Sdk.GallerySystem.View
 
             _card = card;
             _closed = closed;
-            _selected = selected;
             _callbacks = callbacks;
 
-            ApplyClosed(true);
-            ApplySelected(true);
-            _selected.OnUpdateData += OnSelectedChanged;
+            ApplyClosed();
         }
 
-        private void Unsubscribe()
+        private void Clear()
         {
-            if (_selected != null)
-                _selected.OnUpdateData -= OnSelectedChanged;
-
             _card = null;
             _closed = null;
-            _selected = null;
             _callbacks = null;
         }
 
-        private void OnSelectedChanged() => ApplySelected(false);
-
-        private void ApplyClosed(bool skip)
+        private void ApplyClosed()
         {
             if (closedTweener == null || _closed == null)
                 return;
 
-            if (_closed.Value) closedTweener.Forward(skip);
-            else closedTweener.Back(skip);
-        }
-
-        private void ApplySelected(bool skip)
-        {
-            if (selectedTweener == null || _selected == null || _card == null)
-                return;
-
-            var cardName = _card.Name;
-            if (!string.IsNullOrEmpty(cardName) && _selected.Value == cardName) selectedTweener.Forward(skip);
-            else selectedTweener.Back(skip);
+            if (_closed.Value) closedTweener.Forward(true);
+            else closedTweener.Back(true);
         }
     }
 }

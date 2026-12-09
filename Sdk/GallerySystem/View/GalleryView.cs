@@ -16,15 +16,12 @@ namespace Vortex.Sdk.GallerySystem.View
     /// Галерея одной сцены. По своим настройкам при каждом включении, дождавшись готовности меток, собирает из карточек
     /// базы (<see cref="IGalleryCard"/>) сетку плиток: отбирает виды и исключённые карточки, определяет открытость по
     /// меткам или настройке сборки «вся галерея открыта», прячет закрытые или помечает их, упорядочивает, подменяет превью
-    /// по настройке, показывает заглушку «пусто». Ведёт выделенную карточку и общую для всех галерей «последнюю
-    /// просмотренную», выделяет карточку по внешнему вызову (<see cref="SelectCard"/>) и сообщает вёрстке о показанной
-    /// карточке (<c>onCardShown</c>).
+    /// по настройке, показывает заглушку «пусто». Сообщает вёрстке о показанной карточке (<c>onCardShown</c>).
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Карточку везде определяет её имя (<see cref="IGalleryCard.Name"/>): по нему стоят метки, исключения, подмены
-    /// превью, выделение и «последняя просмотренная». Имена карточек уникальны — это проверяет DataTests
-    /// («Gallery»).
+    /// Карточку везде определяет её имя (<see cref="IGalleryCard.Name"/>): по нему стоят метки, исключения и подмены
+    /// превью. Имена карточек уникальны — это проверяет DataTests («Gallery»).
     /// </para>
     /// <para>
     /// Галерея только читает метки и не пишет их. Пока она включена, сетка не пересобирается: метка, поставленная в это
@@ -38,15 +35,11 @@ namespace Vortex.Sdk.GallerySystem.View
     /// не ждёт: включённая до загрузки базы, она покажет «пусто» до следующего включения.
     /// </para>
     /// <para>
-    /// Выделение переживает выключение галереи. «Последняя просмотренная» — одна на все галереи до перезапуска игры, в
-    /// сохранения не идёт; другая уже открытая галерея увидит её только при своём следующем включении.
-    /// </para>
-    /// <para>
     /// Показ закрытой карточки блокирует плитка пакета (<see cref="GalleryTile"/>); своя плитка проекта может эту
     /// блокировку обойти. Пул должен включаться и выключаться вместе с галереей (лучше — на одном объекте): элемент пула
     /// при выключении сам выходит из пула. В элементе пула лежит по одному объекту каждого типа: превью, признак
-    /// «закрыта», реактив выделения, карточка, уведомления плитки. Уведомления действительны, пока плитка привязана к
-    /// элементу пула: после пересборки сетки и после выключения галереи прежние уведомления вызывать нельзя.
+    /// «закрыта», карточка, уведомление плитки. Уведомление действительно, пока плитка привязана к элементу пула: после
+    /// пересборки сетки и после выключения галереи прежнее уведомление вызывать нельзя.
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
@@ -75,11 +68,6 @@ namespace Vortex.Sdk.GallerySystem.View
         [SerializeReference, Tooltip("Порядок сетки. Пусто — без сортировки, порядок базы (не гарантирован).")]
         private IGalleryCardComparer sorter;
 
-        [SerializeField,
-         Tooltip("Сбрасывать выделение, если последней просмотренной карточки нет в сетке. Выключено — выделение " +
-                 "сохраняет прежнее значение.")]
-        private bool resetSelectionIfLastViewedAbsent = true;
-
         [SerializeField, Tooltip("Своё превью для конкретной карточки в этой галерее.")]
         private List<CardPreviewOverride> previewOverrides = new();
 
@@ -100,62 +88,11 @@ namespace Vortex.Sdk.GallerySystem.View
                  "слушатели должны быть идемпотентны. По умолчанию ничего не делает.")]
         private UnityEvent<string> onCardShown = new();
 
-        /// <summary>Владелец реактивов выделения и признака «закрыта»: писать их может только код этого класса.</summary>
+        /// <summary>Владелец признаков «закрыта»: писать их может только код этого класса.</summary>
         private static readonly object OwnerKey = new();
-
-        /// <summary>Последняя просмотренная карточка (имя) — одна на все галереи до перезапуска игры.</summary>
-        private static string _lastViewed;
-
-        /// <summary>
-        /// Выделенная карточка этой галереи (имя). Создаётся один раз за жизнь компонента и переживает выключение.
-        /// </summary>
-        private readonly StringData _selected = new(null, OwnerKey);
-
-        /// <summary>Имена карточек текущей сетки.</summary>
-        private readonly HashSet<string> _gridNames = new();
 
         private bool _started;
         private bool _built;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetLastViewed() => _lastViewed = null;
-
-        /// <summary>
-        /// «Открыть на карточке»: выделяет карточку, если она в текущей сетке, и запоминает её как последнюю
-        /// просмотренную. Закрытую карточку выделить можно. Пустое имя, карточка не из сетки или галерея ещё не собрана —
-        /// предупреждение, состояние не меняется. Галерею не прокручивает.
-        /// </summary>
-        /// <remarks>
-        /// Если галерея включена, но ещё не собрана (вызов сразу после включения, до <c>Start</c>), сборка выполняется
-        /// здесь же. Не вызывать из <c>Awake</c> / <c>OnEnable</c> объектов той же активации: пул может ещё не пройти
-        /// свой <c>Awake</c>.
-        /// </remarks>
-        /// <param name="cardName">Имя записи карточки.</param>
-        public void SelectCard(string cardName)
-        {
-            if (string.IsNullOrEmpty(cardName))
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': SelectCard — пустое имя карточки.", this);
-                return;
-            }
-
-            if (!_built && isActiveAndEnabled)
-                TryBuild();
-
-            if (!_built)
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': SelectCard('{cardName}') — галерея ещё не собрана.", this);
-                return;
-            }
-
-            if (!_gridNames.Contains(cardName))
-            {
-                Debug.LogWarning($"[GalleryView] '{name}': SelectCard('{cardName}') — карточки нет в сетке.", this);
-                return;
-            }
-
-            ApplySelection(cardName);
-        }
 
         private void Start()
         {
@@ -175,7 +112,6 @@ namespace Vortex.Sdk.GallerySystem.View
             RecordMarksBus.OnReady -= OnMarksReady;
             if (pool != null)
                 pool.Clear();
-            _gridNames.Clear();
             _built = false;
         }
 
@@ -203,8 +139,7 @@ namespace Vortex.Sdk.GallerySystem.View
         /// <summary>
         /// Готовность меток. Сборка идёт внутри одноразовой рассылки шины, поэтому её исключение пишется в лог и не уходит
         /// в рассылку — иначе другие подписчики не получат готовность. Сетка после сбоя пуста или неполна до следующего
-        /// включения; после сбоя сортировщика сборку повторит и вызов <see cref="SelectCard"/> (тогда исключение уйдёт
-        /// вызывающему).
+        /// включения.
         /// </summary>
         private void OnMarksReady()
         {
@@ -224,8 +159,8 @@ namespace Vortex.Sdk.GallerySystem.View
 
         /// <summary>
         /// Сборка сетки. Сначала список считается целиком без записи в поля (сбой здесь, в том числе сортировщика, не
-        /// меняет состояние), затем записываются признак сборки и состав сетки, восстанавливается выделение, ставится
-        /// заглушка и наполняется пул. Порядок шагов не менять: на нём держатся повторный вход и описание сбоев.
+        /// меняет состояние), затем записывается признак сборки, ставится заглушка и наполняется пул. Порядок шагов не
+        /// менять: на нём держатся повторный вход и описание сбоев.
         /// </summary>
         private void Build()
         {
@@ -234,11 +169,6 @@ namespace Vortex.Sdk.GallerySystem.View
                 cards.Sort((a, b) => sorter.Compare(a.card, b.card));
 
             _built = true;
-            _gridNames.Clear();
-            foreach (var (card, _) in cards)
-                _gridNames.Add(card.Name);
-
-            RestoreSelection();
             ApplyEmptyStub(cards.Count == 0);
             FillPool(cards);
         }
@@ -276,18 +206,6 @@ namespace Vortex.Sdk.GallerySystem.View
             return cards;
         }
 
-        /// <summary>
-        /// Выделение по «последней просмотренной»: она в сетке — выделить её; иначе при включённом сбросе — снять
-        /// выделение, при выключенном — оставить прежнее. «Последнюю просмотренную» не пишет.
-        /// </summary>
-        private void RestoreSelection()
-        {
-            if (_lastViewed != null && _gridNames.Contains(_lastViewed))
-                _selected.Set(_lastViewed, OwnerKey);
-            else if (resetSelectionIfLastViewedAbsent)
-                _selected.Set(null, OwnerKey);
-        }
-
         /// <summary>Заглушка «пусто» без анимации: сборка — момент открытия галереи.</summary>
         private void ApplyEmptyStub(bool empty)
         {
@@ -298,7 +216,7 @@ namespace Vortex.Sdk.GallerySystem.View
             else emptyStub.Back(true);
         }
 
-        /// <summary>Пул заново: по элементу на карточку — превью (с подменой), «закрыта», выделение, карточка, уведомления.</summary>
+        /// <summary>Пул заново: по элементу на карточку — превью (с подменой), «закрыта», карточка, уведомление.</summary>
         private void FillPool(List<(IGalleryCard card, bool open)> cards)
         {
             var previews = CollectPreviewOverrides();
@@ -308,8 +226,8 @@ namespace Vortex.Sdk.GallerySystem.View
             {
                 var cardName = card.Name;
                 var preview = previews.TryGetValue(cardName, out var overridden) ? overridden : card.Icon;
-                var callbacks = new GalleryTileCallbacks(() => ApplySelection(cardName), () => OnTileShown(cardName));
-                pool.AddItem(new object[] { preview, new BoolData(!open, OwnerKey), _selected, card, callbacks });
+                var callbacks = new GalleryTileCallbacks(() => OnTileShown(cardName));
+                pool.AddItem(new object[] { preview, new BoolData(!open, OwnerKey), card, callbacks });
             }
         }
 
@@ -353,13 +271,6 @@ namespace Vortex.Sdk.GallerySystem.View
             }
 
             return result;
-        }
-
-        /// <summary>Выделить карточку: сначала «последняя просмотренная», затем реактив выделения.</summary>
-        private void ApplySelection(string cardName)
-        {
-            _lastViewed = cardName;
-            _selected.Set(cardName, OwnerKey);
         }
 
         private void OnTileShown(string cardName) => onCardShown.Invoke(cardName);

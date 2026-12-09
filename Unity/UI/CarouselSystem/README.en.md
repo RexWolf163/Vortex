@@ -14,6 +14,8 @@ Capabilities:
 - swipe via UGUI drag events — works with mouse, touch and `VirtualCursorInputModule`
 - public reactive `CurrentKey` — the target's key
 - start key; re-enabling snaps instantly to the remembered target
+- external setting of the scroll point (`SetScroll`) and reading it (`Scroll`, `StripLength`)
+- `CarouselDriftHandler` — slow scrolling at a constant speed and following a master carousel with a factor
 - editor buttons "Build" / "Clear" for a visual check of art seams
 
 Out of scope:
@@ -47,8 +49,9 @@ CarouselSystem/
 ├── CarouselModel.cs                 # carousel model: instances, strip length, target, scroll point, CurrentKey (internal)
 ├── CarouselController.cs            # single writer of the models: owner key, factory, setters, SetTarget (internal static)
 ├── CarouselController.Layout.cs     # layout and signals: Wrap, ApplyLayout, ApplySignals
-├── UICarousel.cs                    # component: build, commands, tween, swipe, lifecycle
-└── UICarousel.Editor.cs             # editor: "Build" / "Clear", warning, start key dropdown
+├── UICarousel.cs                    # component: build, commands, tween, swipe, external scroll point, lifecycle
+├── UICarousel.Editor.cs             # editor: "Build" / "Clear", warning, start key dropdown
+└── CarouselDriftHandler.cs          # handler: constant-speed drift + following a master
 ```
 
 Models are passive: `public get; internal set;` properties, no logic. Only `CarouselController` writes to them — through setters and a private static owner key that locks every reactive value. There is no bus, config or preset: this is a scene component, and there can be several carousels.
@@ -122,6 +125,39 @@ carousel.CurrentKey.OnUpdate += key => tabs.Select(key);   // target key, change
 
 `Next`/`Prev` fit button UnityEvents or an `InputActionHandler`. External UI can bind to `CurrentKey` without code — via `DataCapturer`.
 
+### External scroll point
+
+```csharp
+if (carousel.IsBuilt)
+    carousel.SetScroll(carousel.Scroll + shift);   // instantly, no animation
+```
+
+- `Scroll` — the strip coordinate at the carousel center. In cyclic mode it lies in `[0, StripLength)` and jumps when crossing the seam: compute per-frame increments along the shortest arc of the period.
+- `SetScroll` interrupts a running scroll and swipe; the target, focus and `CurrentKey` move to the instance nearest to the center. Without a cycle the point is clamped to the edges.
+- After `SetScroll`, re-enabling returns the carousel to the same point, not to the target. A command (`ScrollTo`, `Next`, `Prev`) or a swipe clears this mode.
+- External setting has no snapping to the target (a point closer than 0.01 to the target is not pulled onto it): the target follows the point.
+
+### `CarouselDriftHandler` — drift and following a master
+
+A slave carousel scrolls slowly at a constant speed — for example, an endless strip of artwork. If a master is set, the slave repeats its shifts with a factor and keeps the accumulated difference: the master moved — the slave moved by the same amount (× factor), and the drift continues from the new point.
+
+| Field | Description |
+|---|---|
+| `slave` | The carousel being moved (`AutoLink`) |
+| `master` | The master carousel. Empty — drift only |
+| `speed` | Drift speed, strip units per second, 20 by default. Positive — the strip moves towards its start: left horizontally, up vertically; negative — the other way |
+| `masterFactor` | Following factor: slave shift = master shift × factor, in strip units. 1 by default; 0 — do not follow, negative — move opposite |
+| `unscaledTime` | Real time: the drift continues during pause (`Time.timeScale = 0`). Off by default — game time |
+
+Slave layout: a `UICarousel` with `cyclic` on and `swipe` off, with `CarouselDriftHandler` on the same object.
+
+Every frame (`LateUpdate`, after the master's tween and swipe of that frame) the slave gets `SetScroll(Scroll + speed × dt + master shift × masterFactor)`:
+
+- the master shift is the increment of its `Scroll` since the previous frame; for a cyclic master — along the shortest arc of the period, so its jump across the seam does not jerk the slave. The master may also be non-cyclic;
+- the first frame after the handler is enabled or the master appears gives no master shift: master movements are not accumulated while the handler is disabled;
+- a zero shift per frame (pause on game time, master at rest, speed 0) leaves the slave untouched;
+- the slave's focus and `CurrentKey` are the instance nearest to the center (see "External scroll point"): item signals work as usual.
+
 ### Editor
 
 - **Build** — builds instances the same way as at runtime (with clones, start item centred), keeping the prefab link. Signals and storages are not touched. One Undo operation.
@@ -159,7 +195,15 @@ public StringData CurrentKey { get; }                 // target key
 public void ScrollTo(string key, bool skip = false);  // unknown key — LogError, no movement
 public void Next();                                    // non-cyclic edge — nothing
 public void Prev();
+public void SetScroll(float value);                    // set the scroll point directly; target — nearest to center; before build — LogError
+
+public bool IsBuilt { get; }                           // Awake has run
+public bool IsCyclic { get; }                          // cyclic mode as snapshotted at build
+public float Scroll { get; }                           // strip coordinate at the center; in a cycle — [0, StripLength)
+public float StripLength { get; }                      // strip length (period in a cycle); empty — 0
 ```
+
+`CarouselDriftHandler` has no public API — inspector fields only.
 
 ---
 
@@ -169,6 +213,8 @@ public void Prev();
 - Scrolling runs on scaled time (`AsyncTween`): it stops at `Time.timeScale = 0`. `TweenLogic` tweens inside items run on real time.
 - The clone count has no upper limit: a negative `spacing` close to the item size produces a very large number of instances at startup.
 - In a cycle of two items, if the carousel is smaller than an item, `Next` may visually move backwards (both paths are equal).
+- A slave under `CarouselDriftHandler` re-applies the layout and signals of all instances on every frame of motion — like a carousel during a scroll.
+- Commands to a slave under `CarouselDriftHandler` are overridden on the next frame: the handler sets the scroll point itself.
 
 ---
 
@@ -189,3 +235,11 @@ public void Prev();
 | Disabled mid-scroll | scroll cancelled; on enable — instantly at the target |
 | Swipe off or not the left button | dragging goes to the nearest parent drag handler, clicks inside items are not suppressed |
 | Command from a signal handler (`Focus`, `CurrentKey`, `Distance`, `Offset`) | runs immediately; the outer command does not move |
+| `SetScroll` before build | LogError, no movement |
+| `SetScroll` during a scroll or swipe | they are interrupted, the point is set at once |
+| Re-enabling after `SetScroll` | at the same point, no jump to the target |
+| `CarouselDriftHandler`: slave not built or not set | the handler waits and does nothing |
+| `CarouselDriftHandler`: slave is not cyclic | LogError once; the drift stops at the strip edge |
+| `CarouselDriftHandler`: master is the slave itself | LogError, the handler disables itself |
+| `CarouselDriftHandler`: master disabled or not built | drift only; once the master appears, following starts from its current point |
+| `CarouselDriftHandler`: a cyclic master jumped more than half a period in one frame | the increment is taken along the shortest arc — the slave moves the opposite way |

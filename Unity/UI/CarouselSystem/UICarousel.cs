@@ -90,8 +90,29 @@ namespace Vortex.Unity.UI.CarouselSystem
         private float _dragStartLocal;
         private float _dragStartScroll;
 
+        /// <summary>
+        /// Точку прокрутки ставит внешний источник (<see cref="SetScroll"/>): цель — ближайший к центру экземпляр,
+        /// повторное включение возвращает на точку, а не на цель. Снимается командой и свайпом.
+        /// </summary>
+        private bool _free;
+
         /// <summary>Ключ цели прокрутки (<c>""</c>, если элементов нет). Меняется сразу на цели команды.</summary>
         public StringData CurrentKey => _model.CurrentKey;
+
+        /// <summary>Карусель построена (<c>Awake</c> прошёл): точку прокрутки можно читать и ставить.</summary>
+        public bool IsBuilt => _built;
+
+        /// <summary>Зацикленный режим — как снят при построении.</summary>
+        public bool IsCyclic => _cyclic;
+
+        /// <summary>
+        /// Текущая точка прокрутки: координата полосы (от её начала, в локальных единицах), стоящая в центре карусели.
+        /// В зацикленном режиме — в пределах <c>[0, StripLength)</c>: при переходе через шов прыгает.
+        /// </summary>
+        public float Scroll => _model.Scroll;
+
+        /// <summary>Длина полосы; в зацикленном режиме — её период. Пустая полоса — 0.</summary>
+        public float StripLength => _model.StripLength;
 
         #region Commands
 
@@ -116,6 +137,34 @@ namespace Vortex.Unity.UI.CarouselSystem
 
         /// <summary>Прокрутить к предыдущему экземпляру. Без зацикливания на краю — ничего.</summary>
         public void Prev() => Step(-1);
+
+        /// <summary>
+        /// Поставить точку прокрутки напрямую, без анимации — для внешнего источника движения (например,
+        /// <see cref="CarouselDriftHandler"/>). Идущая прокрутка и свайп прерываются; цель и фокус переходят к экземпляру,
+        /// ближайшему к центру. Без зацикливания точка упирается в края. До построения — ошибка в лог.
+        /// </summary>
+        /// <param name="value">Координата полосы в центре карусели; в зацикленном режиме заводится в период.</param>
+        public void SetScroll(float value)
+        {
+            if (!_built)
+            {
+                LogError("SetScroll before the carousel is built — ignored");
+                return;
+            }
+
+            var op = ++_op;
+            _tween.Kill();
+            _dragging = false;
+            _free = true;
+
+            ApplyScroll(value, false);
+            if (op != _op)
+                return;
+
+            var nearest = FindNearestToCenter();
+            if (!ReferenceEquals(nearest, _model.Target))
+                _model.SetTarget(nearest);
+        }
 
         #endregion
 
@@ -160,7 +209,12 @@ namespace Vortex.Unity.UI.CarouselSystem
 
         private void OnEnable()
         {
-            if (_built && _model.Target != null)
+            if (!_built)
+                return;
+
+            if (_free)
+                ApplyScroll(_model.Scroll, false);
+            else if (_model.Target != null)
                 ApplyScroll(TargetScroll(_model.Target));
         }
 
@@ -203,6 +257,7 @@ namespace Vortex.Unity.UI.CarouselSystem
             ++_op;
             _tween.Kill();
             _dragging = true;
+            _free = false;
             _dragPointerId = eventData.pointerId;
             _dragStartLocal = local;
             _dragStartScroll = _model.Scroll;
@@ -268,6 +323,7 @@ namespace Vortex.Unity.UI.CarouselSystem
         {
             var op = ++_op;
             _dragging = false;
+            _free = false;
 
             _model.SetTarget(item);
             if (op != _op)
@@ -305,9 +361,10 @@ namespace Vortex.Unity.UI.CarouselSystem
         /// </summary>
         /// <remarks>
         /// Точка ближе <see cref="SnapEpsilon"/> к цели ставится ровно на цель: последний кадр твина и округления
-        /// цикла дают остаток порядка 1e-7, а сигнал удалённости в покое должен быть ровно 0.
+        /// цикла дают остаток порядка 1e-7, а сигнал удалённости в покое должен быть ровно 0. Внешняя постановка
+        /// (<see cref="SetScroll"/>) идёт без привязки: цель у неё следует за точкой, а не наоборот.
         /// </remarks>
-        private void ApplyScroll(float value)
+        private void ApplyScroll(float value, bool snap = true)
         {
             var length = _model.StripLength;
             if (_cyclic)
@@ -319,7 +376,7 @@ namespace Vortex.Unity.UI.CarouselSystem
                 value = Mathf.Clamp(value, _items[0].Position, _items[_items.Count - 1].Position);
 
             var target = _model.Target;
-            if (target != null &&
+            if (snap && target != null &&
                 Mathf.Abs(CarouselController.Wrap(target.Position - value, _cyclic ? length : 0f)) <= SnapEpsilon)
                 value = target.Position;
 
