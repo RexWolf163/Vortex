@@ -33,9 +33,11 @@
 - Тест DataTests «Gallery» с точкой расширения `IGalleryDataCheck`: пакеты и инструменты проекта, которые ведут карточки
   (например, фабрика катсцен), выводят в него свои проверки.
 - Хэндлер `GalleryCardMarkHandler`: при включении объекта ставит метку на имя карточки из хранилища данных.
+- Хранилище `GalleryCardNameStorage`: отдаёт карточку базы по имени, заданному в инспекторе, — источник карточки там, где
+  она известна заранее (например, контент катсцены).
 - Сборка сетки при каждом включении галереи: виды карточек, исключённые карточки, открытость по меткам, режим закрытых,
   порядок, подмена превью, заглушка «пусто».
-- Режим сборки «вся галерея открыта» (`GalleryBuildSettings`) для модераторских и премиум сборок — подмена при чтении,
+- Режим сборки «вся галерея открыта» (`GallerySettings`) для модераторских и премиум сборок — подмена при чтении,
   сохранения не меняются.
 - Выделение и общая для всех галерей «последняя просмотренная» карточка; внешний вызов «открыть на карточке»
   (`SelectCard`) для механик поиска.
@@ -68,7 +70,7 @@
 | `Vortex.Unity.UI.PoolSystem`, `TweenerSystem`, `UIComponents` | View | Пул плиток, анимации, превью |
 | `Vortex.Unity.DatabaseSystem.Presets` (`IRecordPreset`, `RecordPreset<T>`) | View (только редактор) | Пресеты карточек проекта: список имён карточек в инспекторе и для проверки имён |
 | `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Инспектор |
-| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Автосоздание `GalleryBuildSettings` |
+| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Автосоздание `GallerySettings` |
 | Sirenix Odin Inspector | View | Выбор сортировщика (`[SerializeReference]`), отрисовка атрибутов |
 | `Vortex.Unity.DataTestsSystem` (`ru.vortex.unity.datatests`: `IDataCheck`, `DataTestsMenu`, модели отчёта) | Editor | Тест «Gallery» и контракт его дополнительных проверок |
 
@@ -127,6 +129,30 @@
 
 Хранилище не задано или не `IDataStorage`, метка не выбрана, в хранилище нет карточки — ошибка в лог, метка не ставится.
 
+Откуда хранилище берёт карточку, решает объект, на котором стоит хэндлер:
+
+- карточка выбирается по ходу игры (персонаж показывает ту, что выбрала команда сценария), — хранилище этого объекта
+  отдаёт текущую карточку;
+- карточка известна заранее (контент катсцены) — `GalleryCardNameStorage` с именем карточки.
+
+`AutoLink` подставляет в инспекторе первое хранилище на объекте и только пока поле пустое. Если хранилищ на объекте
+несколько (на корне контента катсцены стоит ещё `StateGraphView`, он отдаёт только граф), хранилище карточки указывается
+в поле `storage` вручную; уже стоящую ссылку `AutoLink` не меняет.
+
+### `GalleryCardNameStorage` — карточка по имени
+
+Хранилище данных (`IDataStorage`) с одним полем. `GetData<IGalleryCard>()` находит в базе карточку с этим именем —
+посимвольным сравнением, при каждом запросе.
+
+| Поле | Описание |
+|---|---|
+| `cardName` | Имя записи карточки. Выбирается из выпадающего списка имён карточек проекта. |
+
+- Имя пустое или карточки с ним в базе нет — `null`: хэндлер метки пишет ошибку «в хранилище нет карточки галереи».
+- Имя по ходу игры не меняется, поэтому `OnUpdateLink` не рассылается.
+- На контенте катсцен имя пишет и сверяет фабрика ассетов (`Plugins/AssetFactory`, подраздел «Cutscene»): оно равно ключу
+  катсцены — имени записи её карточки.
+
 ### Тест DataTests «Gallery»
 
 `Tools → Vortex → Tests → Gallery` (и «Run All»). Свои проверки теста — имена карточек: проверяются все ассеты-пресеты, чья
@@ -163,9 +189,9 @@ public sealed class MyGalleryCheck : IGalleryDataCheck
 - Только чтение. Отмена — `OperationCanceledException` по ответу `progress.Report`; исключение прерывает весь тест.
 - Кнопки «Исправить» у дополнительных категорий нет.
 
-### `GalleryBuildSettings` — настройка сборки
+### `GallerySettings` — настройка сборки
 
-ScriptableObject в `Assets/Resources/Settings/GalleryBuildSettings.asset`. Реализует `ICoreAsset`: создаётся автоматически при
+ScriptableObject в `Assets/Resources/Settings/GallerySettings.asset`. Реализует `ICoreAsset`: создаётся автоматически при
 перезагрузке домена, если автосоздание включено в настройках CoreAssets, иначе — `Tools → Vortex → Debug → Check Core Assets`.
 Ручное создание — `Create → Vortex → Settings → Gallery`.
 
@@ -241,7 +267,7 @@ public sealed class MyCardSort : IGalleryCardComparer
     Comparers/               — GalleryCardSortByName, GalleryCardSortByTranslatedName
 
 [View — ru.vortex.sdk.gallery.view]
-    GalleryBuildSettings (SO, Resources/Settings) — «вся галерея открыта»
+    GallerySettings (SO, Resources/Settings)     — «вся галерея открыта»
     GalleryCardPresets (только редактор)         — пресеты карточек проекта: имена для списков инспектора и проверки
 
     GalleryView (MonoBehaviour)
@@ -251,7 +277,7 @@ public sealed class MyCardSort : IGalleryCardComparer
         │       └─→ метки не готовы → ждать RecordMarksBus.OnReady (исключение сборки — в лог, рассылку не рвёт)
         │
         ├── Build
-        │       ├─→ GalleryBuildSettings: вся галерея открыта?
+        │       ├─→ GallerySettings: вся галерея открыта?
         │       ├─→ GetMarked по каждой метке → набор помеченных имён
         │       ├─→ Database.GetRecords(typeof(IGalleryCard)) → виды, исключённые, открытость (по имени), режим закрытых
         │       ├─→ sorter → одна сортировка
@@ -271,6 +297,9 @@ public sealed class MyCardSort : IGalleryCardComparer
 
     GalleryCardMarkHandler (MonoBehaviour)
         └── OnEnable → storage.GetData<IGalleryCard>() → RecordMarksBus.Mark(mark, card.Name)
+
+    GalleryCardNameStorage (MonoBehaviour, IDataStorage)
+        └── GetData<IGalleryCard>() → Database.GetRecords(typeof(IGalleryCard)): карточка с именем cardName либо null
 
 [Editor — ru.vortex.sdk.gallery.editor]
     GalleryCheck             — DataTests «Gallery»: имена карточек не пустые и уникальны + дополнительные проверки
@@ -379,7 +408,7 @@ public void SelectCard(string cardName);   // GalleryView — «открыть �
 | Метка поставлена или сменился язык, пока галерея открыта | Сетка не пересобирается — изменение видно при следующем включении. |
 | Сортировщик бросил исключение | Ошибка уходит в лог (при сборке по готовности меток) или вызывающему; сетка пуста до следующего включения или вызова `SelectCard`. |
 | `pool` не задан | `LogError`, сборка не идёт. |
-| Нет `GalleryBuildSettings` | Предупреждение при каждой сборке, работа по меткам. |
+| Нет `GallerySettings` | Предупреждение при каждой сборке сетки, работа по меткам. |
 | Пустой список меток | Все карточки закрыты (если галерея не открыта настройкой сборки). |
 | Карточка — не одиночная запись | `Database.GetRecords` её не вернёт — в галерее её нет. |
 | Клик по закрытой плитке | Плитка пакета не показывает карточку и не уведомляет галерею. |
@@ -394,4 +423,6 @@ public void SelectCard(string cardName);   // GalleryView — «открыть �
 | Запись карточки переименована | Метки на прежнем имени теряются; `excludedCards` и `previewOverrides` с прежним именем перестают действовать. |
 | `GalleryCardMarkHandler` включён, а карточки в хранилище ещё нет (порядок `OnEnable` компонентов не определён) или хранилище отдаёт её только по точному типу | Ошибка в лог, метка не ставится. |
 | `GalleryCardMarkHandler` включён до готовности системы меток | Система меток предупреждает, метка не ставится. |
+| `storage` хэндлера указывает на хранилище, которое карточку не держит (например, `StateGraphView` контента катсцены) | Ошибка «в хранилище нет карточки галереи» при каждом включении, метка не ставится. |
+| В `GalleryCardNameStorage` пустое имя, имя устарело после переименования записи или карточки нет в базе | Хранилище отдаёт `null` — ошибка хэндлера метки, метка не ставится. |
 | Две дополнительные проверки объявили категорию с одним Id | Исключение при сборке отчёта теста «Gallery». |

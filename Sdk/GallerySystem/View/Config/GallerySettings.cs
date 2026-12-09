@@ -11,7 +11,7 @@ namespace Vortex.Sdk.GallerySystem.View.Config
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Единственный экземпляр лежит в <c>Assets/Resources/Settings/GalleryBuildSettings.asset</c>. Его создаёт
+    /// Единственный экземпляр лежит в <c>Assets/Resources/Settings/GallerySettings.asset</c>. Его создаёт
     /// CoreAssets (<see cref="ICoreAsset"/>): автоматически при каждой перезагрузке домена, если автосоздание включено в
     /// настройках CoreAssets, иначе вручную — <c>Tools → Vortex → Debug → Check Core Assets</c>.
     /// </para>

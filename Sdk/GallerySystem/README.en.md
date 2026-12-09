@@ -34,9 +34,11 @@ Features:
 - The DataTests test "Gallery" with the `IGalleryDataCheck` extension point: packages and project tools that manage cards
   (for example, the cutscene factory) report their checks in it.
 - The `GalleryCardMarkHandler`: when its object is enabled, puts a mark on the name of the card from a data storage.
+- The `GalleryCardNameStorage` storage: returns the database card by a name set in the inspector — the card source where
+  the card is known in advance (for example, cutscene content).
 - The grid is rebuilt every time the gallery is enabled: card kinds, excluded cards, unlocking by marks, locked-card mode,
   order, preview overrides, "empty" placeholder.
-- An "entire gallery unlocked" build mode (`GalleryBuildSettings`) for moderator and premium builds — a read-time override,
+- An "entire gallery unlocked" build mode (`GallerySettings`) for moderator and premium builds — a read-time override,
   saves are not touched.
 - Selection and a "last viewed" card shared by all galleries; an external "open at card" call (`SelectCard`) for search
   mechanics.
@@ -69,7 +71,7 @@ Out of scope:
 | `Vortex.Unity.UI.PoolSystem`, `TweenerSystem`, `UIComponents` | View | Tile pool, animations, preview |
 | `Vortex.Unity.DatabaseSystem.Presets` (`IRecordPreset`, `RecordPreset<T>`) | View (editor only) | The project's card presets: card name list in the inspector and for the name check |
 | `Vortex.Unity.EditorTools.Attributes` (`ValueSelector`, `AutoLink`, `ClassFilter`, `ToggleButton`) | View | Inspector |
-| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Auto-creation of `GalleryBuildSettings` |
+| `Vortex.Unity.CoreAssetsSystem` (`ICoreAsset`) | View | Auto-creation of `GallerySettings` |
 | Sirenix Odin Inspector | View | Sorter picker (`[SerializeReference]`), attribute drawing |
 | `Vortex.Unity.DataTestsSystem` (`ru.vortex.unity.datatests`: `IDataCheck`, `DataTestsMenu`, report models) | Editor | The "Gallery" test and the contract of its extra checks |
 
@@ -128,6 +130,30 @@ enabled.
 
 Storage not set or not an `IDataStorage`, no mark selected, no card in the storage — an error in the log, no mark is set.
 
+Where the storage gets the card from is up to the object the handler sits on:
+
+- the card is chosen during play (a character shows the one a script command picked) — that object's storage returns the
+  current card;
+- the card is known in advance (cutscene content) — a `GalleryCardNameStorage` with the card name.
+
+`AutoLink` fills in the first storage on the object in the inspector, and only while the field is empty. If the object has
+several storages (cutscene content root also has a `StateGraphView`, which returns only the graph), set the card storage
+in the `storage` field by hand; `AutoLink` does not replace a reference that is already set.
+
+### `GalleryCardNameStorage` — a card by name
+
+A data storage (`IDataStorage`) with a single field. `GetData<IGalleryCard>()` finds the database card with that name —
+by ordinal comparison, on every request.
+
+| Field | Description |
+|---|---|
+| `cardName` | The card's record name. Picked from a dropdown of the project's card names. |
+
+- An empty name, or no card with it in the database — `null`: the mark handler logs "no gallery card in the storage".
+- The name does not change during play, so `OnUpdateLink` is never raised.
+- On cutscene content the asset factory (`Plugins/AssetFactory`, the "Cutscene" subsection) writes and checks the name: it
+  equals the cutscene key — the record name of its card.
+
 ### DataTests test "Gallery"
 
 `Tools → Vortex → Tests → Gallery` (and "Run All"). The test's own checks are card names: it checks all preset assets whose
@@ -165,9 +191,9 @@ public sealed class MyGalleryCheck : IGalleryDataCheck
 - Read only. Cancellation — `OperationCanceledException` on the `progress.Report` answer; an exception aborts the whole test.
 - Extra categories have no "Fix" button.
 
-### `GalleryBuildSettings` — build settings
+### `GallerySettings` — build settings
 
-A ScriptableObject at `Assets/Resources/Settings/GalleryBuildSettings.asset`. Implements `ICoreAsset`: created automatically on
+A ScriptableObject at `Assets/Resources/Settings/GallerySettings.asset`. Implements `ICoreAsset`: created automatically on
 domain reload if auto-creation is enabled in CoreAssets settings, otherwise via `Tools → Vortex → Debug → Check Core Assets`.
 Manual creation — `Create → Vortex → Settings → Gallery`.
 
@@ -243,7 +269,7 @@ public sealed class MyCardSort : IGalleryCardComparer
     Comparers/               — GalleryCardSortByName, GalleryCardSortByTranslatedName
 
 [View — ru.vortex.sdk.gallery.view]
-    GalleryBuildSettings (SO, Resources/Settings) — "entire gallery unlocked"
+    GallerySettings (SO, Resources/Settings)      — "entire gallery unlocked"
     GalleryCardPresets (editor only)             — the project's card presets: names for inspector lists and the check
 
     GalleryView (MonoBehaviour)
@@ -253,7 +279,7 @@ public sealed class MyCardSort : IGalleryCardComparer
         │       └─→ marks not ready → wait for RecordMarksBus.OnReady (a build exception is logged and does not break the broadcast)
         │
         ├── Build
-        │       ├─→ GalleryBuildSettings: entire gallery unlocked?
+        │       ├─→ GallerySettings: entire gallery unlocked?
         │       ├─→ GetMarked for each mark → set of marked names
         │       ├─→ Database.GetRecords(typeof(IGalleryCard)) → kinds, excluded, unlocked (by name), locked-card mode
         │       ├─→ sorter → a single sort
@@ -273,6 +299,9 @@ public sealed class MyCardSort : IGalleryCardComparer
 
     GalleryCardMarkHandler (MonoBehaviour)
         └── OnEnable → storage.GetData<IGalleryCard>() → RecordMarksBus.Mark(mark, card.Name)
+
+    GalleryCardNameStorage (MonoBehaviour, IDataStorage)
+        └── GetData<IGalleryCard>() → Database.GetRecords(typeof(IGalleryCard)): the card named cardName, or null
 
 [Editor — ru.vortex.sdk.gallery.editor]
     GalleryCheck             — DataTests "Gallery": card names are non-empty and unique + extra checks
@@ -382,7 +411,7 @@ your own tile must check the "locked" flag itself. Notifications are valid while
 | A mark is set or the language changes while the gallery is open | The grid is not rebuilt — the change shows on the next enable. |
 | The sorter throws | The error is logged (when building on mark readiness) or goes to the caller; the grid is empty until the next enable or `SelectCard` call. |
 | `pool` not set | `LogError`, no build. |
-| No `GalleryBuildSettings` | A warning on every build, mark-based behaviour. |
+| No `GallerySettings` | A warning on every grid build, mark-based behaviour. |
 | Empty mark list | All cards are locked (unless build settings unlock the gallery). |
 | The card is not a singleton record | `Database.GetRecords` does not return it — it is not in the gallery. |
 | Click on a locked tile | The package tile does not show the card and does not notify the gallery. |
@@ -397,4 +426,6 @@ your own tile must check the "locked" flag itself. Notifications are valid while
 | A card record is renamed | Marks on the old name are lost; `excludedCards` and `previewOverrides` entries with the old name stop working. |
 | `GalleryCardMarkHandler` is enabled while the storage has no card yet (component `OnEnable` order is undefined), or the storage returns it only by its exact type | An error in the log, no mark is set. |
 | `GalleryCardMarkHandler` is enabled before the mark system is ready | The mark system warns, no mark is set. |
+| The handler's `storage` points to a storage that holds no card (for example, the `StateGraphView` of cutscene content) | The "no gallery card in the storage" error on every enable, no mark is set. |
+| `GalleryCardNameStorage` has an empty name, a name outdated by a record rename, or the card is not in the database | The storage returns `null` — a mark handler error, no mark is set. |
 | Two extra checks declare a category with the same Id | An exception when the "Gallery" test report is built. |

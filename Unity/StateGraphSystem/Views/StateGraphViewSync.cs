@@ -20,16 +20,16 @@ namespace Vortex.Unity.StateGraphSystem.Views
         /// <summary>GUID записи графа (для подсветки в визуализаторе)</summary>
         internal string EditorGraphGuid => graph;
 
-        [ShowInInspector, ReadOnly, ShowIf("@GetMissingStates().Length > 0"), PropertyOrder(20), HideInPlayMode]
+        [ShowInInspector, ReadOnly, ShowIf("@GetMissingStates().Count > 0"), PropertyOrder(20), HideInPlayMode]
         [ListDrawerSettings(IsReadOnly = true), LabelText("Missing states")]
-        private string[] MissingStates => GetMissingStates();
+        private List<string> MissingStates => GetMissingStates();
 
-        [ShowInInspector, ReadOnly, ShowIf("@GetExtraStates().Length > 0"), PropertyOrder(21), HideInPlayMode]
+        [ShowInInspector, ReadOnly, ShowIf("@GetExtraStates().Count > 0"), PropertyOrder(21), HideInPlayMode]
         [ListDrawerSettings(IsReadOnly = true), LabelText("Extra states")]
-        private string[] ExtraStates => GetExtraStates();
+        private List<string> ExtraStates => GetExtraStates();
 
         [Button("Sync switcher states"), PropertyOrder(22), HideInPlayMode]
-        [ShowIf("@GetMissingStates().Length > 0 || GetExtraStates().Length > 0")]
+        [ShowIf("@GetMissingStates().Count > 0 || GetExtraStates().Count > 0")]
         private void Sync()
         {
             var names = GetNodeNames();
@@ -48,20 +48,22 @@ namespace Vortex.Unity.StateGraphSystem.Views
             PrefabUtility.RecordPrefabInstancePropertyModifications(switcher);
         }
 
-        private string[] GetMissingStates()
+        // Списки, а не массивы: ToArray() на пустой выборке отдаёт общий Array.Empty,
+        // и Odin рисует второй список как «Reference to MissingStates». ToList() всегда создаёт новый экземпляр
+        private List<string> GetMissingStates()
         {
             var names = GetNodeNames();
             if (names == null || switcher == null)
-                return new string[0];
-            return names.Where(name => switcher.GetState(name) < 0).ToArray();
+                return new List<string>();
+            return names.Where(name => switcher.GetState(name) < 0).ToList();
         }
 
-        private string[] GetExtraStates()
+        private List<string> GetExtraStates()
         {
             var names = GetNodeNames();
             if (names == null || switcher == null)
-                return new string[0];
-            return switcher.States.Select(state => state.Name).Where(name => !names.Contains(name)).ToArray();
+                return new List<string>();
+            return switcher.States.Select(state => state.Name).Where(name => !names.Contains(name)).ToList();
         }
 
         /// <summary>Имена узлов графа в порядке узлов (без пустых и повторов); null — пресет не найден</summary>
