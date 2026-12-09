@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Naninovel;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -16,7 +14,7 @@ using Vortex.Unity.DataTestsSystem.Models;
 using Vortex.Unity.DataTestsSystem.Views;
 using Vortex.Unity.DataTestsSystem.Yaml;
 
-namespace Vortex.NaniExtensions.DataTestsLocalization
+namespace Vortex.Unity.DataTestsSystem.Checks.Localization
 {
     /// <summary>
     /// Шрифты локалей: каждый TMP-шрифт, на который ссылаются префабы и сцены, вместе с цепочкой fallback'ов
@@ -28,12 +26,13 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
     /// проверяются все пары; осознанно неподходящие (отладочная консоль и т. п.) закрываются подтверждёнными
     /// отклонениями. Наличие глифа считается как в билде: статический шрифт — только запечённые символы;
     /// динамический — запечённые (если атлас не очищается при сборке) или глиф в исходном файле шрифта
-    /// (<c>m_SourceFontFile</c>). Тексты — значения документов локалей; исходная локаль — исходные документы
-    /// Managed Text и реплики сценариев. Пробельные, управляющие и форматные символы не проверяются.
+    /// (<c>m_SourceFontFile</c>). Тексты — сохранённые в <c>LocalizationPreset</c> любого драйвера (устаревший
+    /// ассет даёт устаревшую картину) и тексты дополнительных источников <see cref="ILocaleTextSource"/>.
+    /// Пробельные, управляющие и форматные символы не проверяются.
     /// </remarks>
     public sealed class LocaleFontsCheck : IDataCheck
     {
-        public const string CheckId = "nani-locale-fonts";
+        public const string CheckId = "locale-fonts";
 
         private const string CategoryOk = "ok";
         private const string CategoryMissing = "missing-glyphs";
@@ -51,20 +50,13 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
 
         public string Title => "Locale Fonts";
 
-        /// <summary>Символ локали и первое место, где он встретился.</summary>
-        private sealed class LocaleText
-        {
-            public readonly Dictionary<int, (string path, string key)> Characters = new();
-        }
-
         public CheckReport Run(DataTestsSettings settings, ICheckProgress progress)
         {
             var fonts = CollectUsedFonts(settings, progress, out var scanned, out var skipped);
-            var paths = NaniLocalizationPaths.Resolve();
-            var locales = CollectLocaleTexts(paths, settings);
+            var locales = CollectLocaleTexts(settings);
             var universe = new HashSet<int>();
-            foreach (var text in locales.Values)
-                universe.UnionWith(text.Characters.Keys);
+            foreach (var characters in locales.Values)
+                universe.UnionWith(characters.Keys);
             var coverage = new FontCoverage(universe);
             var findings = new List<CheckFinding>();
 
@@ -78,15 +70,14 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
                     continue;
 
                 var fontLabel = $"{font.name} ({usage.Count} комп.)";
-                foreach (var (locale, text) in locales.OrderBy(l => l.Key, StringComparer.Ordinal))
+                foreach (var (locale, characters) in locales.OrderBy(l => l.Key, StringComparer.Ordinal))
                 {
-                    var missing = text.Characters.Keys.Where(c => !coverage.Supports(font, c))
-                        .OrderBy(c => c).ToList();
+                    var missing = characters.Keys.Where(c => !coverage.Supports(font, c)).OrderBy(c => c).ToList();
                     var location = new FindingLocation(fontPath, 0, locale, fontLabel, locale);
                     findings.Add(missing.Count == 0
                         ? new CheckFinding(location, null, null, CategoryOk)
-                        : new CheckFinding(location, Sample(missing), text.Characters[missing[0]].path,
-                            CategoryMissing, Describe(missing, text, usage)));
+                        : new CheckFinding(location, Sample(missing), characters[missing[0]].path,
+                            CategoryMissing, Describe(missing, characters, usage)));
                 }
             }
 
@@ -143,110 +134,25 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
 
         #region Locale texts
 
-        private static Dictionary<string, LocaleText> CollectLocaleTexts(NaniLocalizationPaths paths,
+        /// <summary>
+        /// Символы каждой локали: тексты пресетов локализации (локаль — язык записи) и дополнительных источников.
+        /// </summary>
+        private static Dictionary<string, Dictionary<int, (string path, string key)>> CollectLocaleTexts(
             DataTestsSettings settings)
         {
-            var result = new Dictionary<string, LocaleText>(StringComparer.Ordinal);
+            var sink = new LocaleTextSink();
+            foreach (var preset in LocalizationPresetAssets.Collect(settings))
+            foreach (var (key, language, text) in LocalizationPresetAssets.Texts(preset))
+                sink.Add(language, text, preset.Path, key);
 
-            // Исходная локаль: исходные документы Managed Text и реплики сценариев.
-            var source = new LocaleText();
-            result[paths.SourceLocale] = source;
-            foreach (var file in Directory.EnumerateFiles(paths.TextRoot, "*.txt", SearchOption.AllDirectories))
+            foreach (var type in TypeCache.GetTypesDerivedFrom<ILocaleTextSource>())
             {
-                var assetPath = file.Replace('\\', '/');
-                if (ProjectFiles.IsExcluded(assetPath, settings))
+                if (type.IsAbstract || type.IsInterface || type.ContainsGenericParameters)
                     continue;
-                var documentPath = assetPath.Substring(paths.TextRoot.Length + 1);
-                documentPath = documentPath.Substring(0, documentPath.Length - ".txt".Length);
-                var doc = LocalizationDocument.Load(assetPath, paths.ManagedText.IsMultilineDocument(documentPath));
-                if (doc.Parsed != null)
-                    foreach (var record in doc.Parsed.Records)
-                        AddText(source, record.Value, assetPath, record.Key);
+                ((ILocaleTextSource)Activator.CreateInstance(type)).Collect(settings, sink);
             }
 
-            var prefix = Configuration.GetOrDefault<ScriptsConfiguration>().Loader.PathPrefix;
-            var localizer = new ScriptLocalizer(new ScriptLocalizer.Options
-            {
-                Annotate = false,
-                Separator = paths.Separator
-            });
-            foreach (var record in EditorResources.LoadOrDefault().GetAllRecords(prefix))
-            {
-                var assetPath = AssetDatabase.GUIDToAssetPath(record.Value);
-                var script = string.IsNullOrEmpty(assetPath) ? null : AssetDatabase.LoadAssetAtPath<Script>(assetPath);
-                if (script == null || ProjectFiles.IsExcluded(assetPath, settings))
-                    continue;
-                try
-                {
-                    foreach (var line in localizer.Localize(script).Records)
-                        AddText(source, line.Comment, assetPath, line.Key);
-                }
-                catch (Exception)
-                {
-                    // Сценарий, для которого Naninovel не строит документ, — забота проверки Localization.
-                }
-            }
-
-            // Локали: значения всех документов папки локали.
-            foreach (var dir in Directory.GetDirectories(paths.L10nRoot))
-            {
-                var locale = Path.GetFileName(dir);
-                var root = $"{paths.L10nRoot}/{locale}/{paths.TextPrefix}";
-                if (locale == paths.SourceLocale || !Directory.Exists(root) ||
-                    ProjectFiles.IsExcluded(dir.Replace('\\', '/') + "/", settings))
-                    continue;
-
-                var text = new LocaleText();
-                result[locale] = text;
-                var scriptsRoot = paths.LocaleScriptsRoot(locale) + "/";
-                foreach (var file in Directory.EnumerateFiles(root, "*.txt", SearchOption.AllDirectories))
-                {
-                    var assetPath = file.Replace('\\', '/');
-                    if (ProjectFiles.IsExcluded(assetPath, settings))
-                        continue;
-                    var relative = assetPath.Substring(root.Length + 1);
-                    relative = relative.Substring(0, relative.Length - ".txt".Length);
-                    var multiline = assetPath.StartsWith(scriptsRoot, StringComparison.Ordinal) ||
-                                    paths.ManagedText.IsMultilineDocument(relative);
-                    var doc = LocalizationDocument.Load(assetPath, multiline);
-                    if (doc.Parsed != null)
-                        foreach (var record in doc.Parsed.Records)
-                            AddText(text, record.Value, assetPath, record.Key);
-                }
-            }
-
-            return result;
-        }
-
-        private static void AddText(LocaleText target, string value, string path, string key)
-        {
-            if (string.IsNullOrEmpty(value))
-                return;
-            for (var i = 0; i < value.Length; i++)
-            {
-                int codepoint;
-                if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
-                {
-                    codepoint = char.ConvertToUtf32(value[i], value[i + 1]);
-                    i++;
-                }
-                else
-                    codepoint = value[i];
-
-                if (!IsRendered(codepoint) || target.Characters.ContainsKey(codepoint))
-                    continue;
-                target.Characters[codepoint] = (path, key);
-            }
-        }
-
-        /// <summary>Символ рисуется глифом: не пробельный, не управляющий, не форматный.</summary>
-        private static bool IsRendered(int codepoint)
-        {
-            var category = CharUnicodeInfo.GetUnicodeCategory(codepoint);
-            return category != UnicodeCategory.SpaceSeparator && category != UnicodeCategory.LineSeparator &&
-                   category != UnicodeCategory.ParagraphSeparator && category != UnicodeCategory.Control &&
-                   category != UnicodeCategory.Format && category != UnicodeCategory.Surrogate &&
-                   category != UnicodeCategory.OtherNotAssigned;
+            return sink.Locales;
         }
 
         #endregion
@@ -263,7 +169,8 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
             return sb.ToString();
         }
 
-        private static string Describe(List<int> missing, LocaleText text, List<string> usage)
+        private static string Describe(List<int> missing, Dictionary<int, (string path, string key)> characters,
+            List<string> usage)
         {
             var sb = new StringBuilder();
             sb.Append($"нет {missing.Count} символов: ");
@@ -272,7 +179,7 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
                 sb.Append(" …");
             sb.Append("; примеры: ");
             sb.Append(string.Join("; ", missing.Take(3).Select(c =>
-                $"{char.ConvertFromUtf32(c)} — {Path.GetFileName(text.Characters[c].path)} «{text.Characters[c].key}»")));
+                $"{char.ConvertFromUtf32(c)} — {Path.GetFileName(characters[c].path)} «{characters[c].key}»")));
             sb.Append("; шрифт используют: ");
             sb.Append(string.Join(", ", usage.Distinct().Take(3).Select(Path.GetFileName)));
             if (usage.Distinct().Count() > 3)

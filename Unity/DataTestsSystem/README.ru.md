@@ -13,6 +13,7 @@
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
 | `ru.vortex.unity.datatests.network` | Network Hosts | — |
+| `ru.vortex.unity.datatests.localization` | Localization Keys, Locale Fonts; точка расширения текстов локалей `ILocaleTextSource` | — |
 
 ---
 
@@ -35,7 +36,9 @@
 | Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
 | Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; ошибки окружений всех ассетов настроек связи; http разрешён платформой или http-хосты при её запрете; поля `QueryTarget` с неизвестным или пустым хостом |
 | Self Checks | `Self Checks` | этот, `Checks/SelfCheck` | Замечания самопроверок `ISelfCheck` у компонентов в префабах и открытых сценах и у ScriptableObject |
-| Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel, ключи UI, глифы шрифтов |
+| Localization Keys | `Localization Keys` | этот, `Checks/Localization` | Ключи `[LocalizationKey]` в префабах, сценах и ассетах, которых нет в `LocalizationPreset` (любого драйвера локализации) |
+| Locale Fonts | `Locale Fonts` | этот, `Checks/Localization` | Символы текстов локалей, которых нет в TMP-шрифтах UI и их fallback'ах |
+| Localization | `Localization` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel и ассет Naninovel-драйвера; там же — тексты Naninovel для Locale Fonts |
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.ru.md) | Пресеты озвучки без языка, клипа, ключа локализации или аудиоканала |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.ru.md) | Сироты, неиспользуемые метки, битые переходы сценариев |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.ru.md) | Потеряшки переменных Naninovel, двойники по регистру |
@@ -60,6 +63,8 @@
 | `Vortex.Unity.DatabaseSystem` | Только Database GUIDs: `IRecordPreset`; при `ENABLE_ADDRESSABLES` — `DatabasePresetAddressables` (правило пресета базы и приведение к нему) |
 | `Vortex.Unity.AudioSystem` | Только Sound Samples: тип `SoundSamplePreset` |
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, типы `QueryTarget` и `NetworkSettingsAsset` |
+| `Vortex.Unity.LocalizationSystem` | Только Localization Keys: `LocalizationKeyAttribute` — разметка полей-ключей. Типы пресетов локализации не подключаются |
+| `Unity.TextMeshPro` + TextCore `FontEngine` | Только Locale Fonts: шрифты, fallback'и, глифы исходного файла шрифта |
 
 Каркас от Addressables не зависит: без `ENABLE_ADDRESSABLES` сборка проверок Addressables не компилируется, остальное работает.
 
@@ -278,11 +283,17 @@ DataTestsSystem/
     │   └── GuidPresetsCheck.cs
     ├── Audio/                     ← сборка ru.vortex.unity.datatests.audio
     │   └── SoundSamplesCheck.cs
-    └── Network/                   ← сборка ru.vortex.unity.datatests.network
-        ├── NetworkHostsCheck.cs
-        ├── QueryTargetScanner.cs  ← разбор полей QueryTarget: поля, SerializeReference, переопределения
-        ├── QueryTargetPaths.cs    ← пути полей QueryTarget в типе (рефлексия по правилам сериализации)
-        └── QueryTargetOccurrence.cs
+    ├── Network/                   ← сборка ru.vortex.unity.datatests.network
+    │   ├── NetworkHostsCheck.cs
+    │   ├── QueryTargetScanner.cs  ← разбор полей QueryTarget: поля, SerializeReference, переопределения
+    │   ├── QueryTargetPaths.cs    ← пути полей QueryTarget в типе (рефлексия по правилам сериализации)
+    │   └── QueryTargetOccurrence.cs
+    └── Localization/              ← сборка ru.vortex.unity.datatests.localization
+        ├── LocalizationKeysCheck.cs
+        ├── LocalizationKeyFields.cs ← пути полей [LocalizationKey] в типе, разрешение типов
+        ├── LocaleFontsCheck.cs
+        ├── ILocaleTextSource.cs   ← дополнительный источник текстов локалей + приёмник LocaleTextSink
+        └── LocalizationPresetAssets.cs ← пресеты локализации любого драйвера: поиск и чтение через SerializedObject
 ```
 
 Зависимости однонаправленные: окно и страница настроек → контроллер → проверки → модели. Окно только показывает: запуск, исправление и изменение журнала идут через контроллер. Модели неизменяемы, отчёт проверяет себя в конструкторе (уникальность категорий, ссылки находок на объявленные категории).
@@ -451,6 +462,43 @@ DataTestsSystem/
 
 Владелец — «`Тип @ путь/в/иерархии`» или «`Тип «имя»`», ключ владельца — имя типа; поле — `SelfCheckIssue.Field`, пояснение — сообщение замечания.
 
+### Пресеты локализации (`LocalizationPresetAssets`)
+
+Обе проверки локализации работают с `LocalizationPreset` любого драйвера — файлового (Naninovel, `Vortex.NaniExtensions.LocalizationSystem`) и облачного (Google Sheets, `Vortex.Unity.LocalizationSystem`). Типы пресетов не подключаются: ассеты ищутся по имени класса (`t:LocalizationPreset`) и читаются через `SerializedObject` — у обоих драйверов данные лежат одинаково, `localeData[].key` и `localeData[].texts[].language / text`. Ассет с тем же именем класса без `localeData` пропускается. Найдено несколько пресетов — их данные объединяются.
+
+Читается то, что сохранено в ассете: если ассет не перезагружен после правки источника («Load data» / «(Nani) Load data»), проверки видят старые данные. Совпадение ассета с файлами Naninovel проверяет Localization ([DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md)).
+
+### Localization Keys (`LocalizationKeysCheck`)
+
+Значение каждого поля с `[LocalizationKey]` в `.prefab`, `.unity`, `.asset` должно быть среди ключей пресетов локализации — без учёта регистра, как индекс локализации. Иначе в игре покажется `##!ключ!##`.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Ключ есть |
+| Ключ не найден | ошибка | Ключа нет ни в одном `LocalizationPreset` |
+
+- Пути полей-ключей строятся рефлексией по типу владельца (`LocalizationKeyFields`): публичные и `[SerializeField]` поля, вложенные `[Serializable]`-классы и структуры, массивы и списки строк (`groups[].keys[]`). Тип — из `m_EditorClassIdentifier` или скрипта.
+- Читаются прямые поля компонента или ассета, объекты `[SerializeReference]` (тип — из `references.RefIds[i].type`) и переопределения в экземплярах префабов (тип цели — по исходному префабу).
+- Ключ рядом с `useLocalization: 0` не проверяется — текст выводится как есть; для переопределений сначала смотрится переопределение флага, затем значение в исходном префабе. Пустой ключ не проверяется.
+- Ключи берутся из всех пресетов проекта, в том числе из исключённых папок: пресет — справочник ключей, а не проверяемый файл. Цель находок — первый найденный пресет.
+- Вне модели: ключи без атрибута (`UIComponent.SetText` с `useLocalization`), ключи, собираемые в коде (префикс + id, `string.Format`), переопределения внутри `[SerializeReference]` (`managedReferences[…]`).
+
+### Locale Fonts (`LocaleFontsCheck`)
+
+Находка — пара «TMP-шрифт × локаль». Шрифты — те, на которые ссылаются TMP-компоненты префабов и сцен (`m_fontAsset`). Переключения шрифта по языку нет, поэтому любой текст любой локали может попасть в любой шрифт UI; осознанно неподходящие пары (отладочная консоль и т. п.) закрываются подтверждёнными отклонениями.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | Все символы локали есть |
+| Нет символов | ошибка | Символы текстов локали, которых нет ни в шрифте, ни в его fallback'ах (свои `fallbackFontAssetTable`, затем глобальные из TMP Settings). В пояснении — символы с кодами, примеры записей и где шрифт используется |
+
+- Глиф считается как в билде: статический шрифт — только запечённые символы; динамический — запечённые (если атлас не очищается при сборке, `m_ClearDynamicDataOnBuild`) или глиф в исходном файле шрифта (`sourceFontFile`, через `FontEngine`). Динамический шрифт без исходного файла даёт только то, что сохранится в атласе.
+- Тексты: записи пресетов локализации (локаль — язык записи; пресет в исключённой папке пропускается) и тексты дополнительных источников `ILocaleTextSource`. Тексты одной локали из разных источников объединяются по её имени.
+- Пробельные, управляющие и форматные символы (`ZWSP` и т. п.) не проверяются.
+- Каждый исходный файл шрифта загружается в `FontEngine` один раз за прогон.
+
+**Дополнительные источники текстов.** Тексты, которых нет в пресете (например, реплики сценариев Naninovel), добавляет реализация `ILocaleTextSource` из любой сборки: `Collect(settings, sink)` сдаёт тексты в `LocaleTextSink.Add(locale, text, path, key)`, исключённые папки пропускает сама. Реализации находятся через `TypeCache`, нужен публичный конструктор без параметров. Исключение источника прерывает прогон. Пример — `NaniLocaleTextSource` ([DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md)).
+
 ---
 
 ## Контракт
@@ -459,6 +507,7 @@ DataTestsSystem/
 - Файлы проекта под `Assets/` (кроме исключённых папок и того, что Unity не импортирует: сегменты с `.` в начале или `~` в конце).
 - Конфигурация Addressables (для проверок Addressables).
 - Открытые сцены в текущем состоянии (для Self Checks).
+- Ассеты `LocalizationPreset` любого драйвера и тексты источников `ILocaleTextSource`; TMP-шрифты и их исходные файлы (для проверок локализации).
 
 ### Выход
 - Отчёт в окне и в Project Settings; файл экспорта.
@@ -475,6 +524,7 @@ DataTestsSystem/
 - Проверки синхронные; на больших проектах прогон занимает время (прогресс-бар с отменой).
 - Проверки по YAML не видят ссылок, созданных в коде, адресов строками и ассетов в `Packages/`.
 - Self Checks загружает отобранные префабы и ассеты, поэтому медленнее проверок по YAML. Результат зависит от открытых сцен, если самопроверки берут контекст из них.
+- Проверки локализации читают сохранённый `LocalizationPreset`: устаревший ассет даёт устаревшую картину. Locale Fonts не знает, какой текст в каком шрифте показывается: проверяет все пары.
 
 ---
 
@@ -505,6 +555,11 @@ DataTestsSystem/
 | Self Checks: в проекте нет реализаций `ISelfCheck` | Пустой отчёт; открытые сцены считаются просмотренными |
 | Self Checks: самопроверка бросила исключение или вернула `null` | Находка «Исключение», стек — в консоли; обход продолжается |
 | Self Checks: сцена с несохранёнными правками | Проверяется состояние в памяти; сохранение — задача пользователя |
+| Localization Keys: `LocalizationPreset` не найден | Проверка падает с сообщением |
+| Пресеты обоих драйверов в проекте | Ключи и тексты объединяются: ключ, который есть только в пресете неактивного драйвера, проходит Localization Keys |
+| Цель переопределения — вложенный префаб (`stripped`) | Localization Keys: ключ не проверяется (тип цели не известен) |
+| Locale Fonts: шрифт в fallback'е ссылается сам на себя | Цикл обрывается, символ ищется дальше |
+| Locale Fonts: нет пресетов и источников текстов | Локалей нет — находок по шрифтам нет |
 
 ---
 
@@ -531,3 +586,5 @@ DataTestsSystem/
 | `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Вид замечания |
 | `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Добавить замечания вложенного `ISelfCheck` с префиксом пути |
 | `LocalObjectIds.Get(obj)` | Id объекта в файле для `FindingLocation.LocalFileId`: ассета и объекта открытой сцены |
+| `ILocaleTextSource.Collect(settings, sink)` | Дополнительный источник текстов локалей для Locale Fonts |
+| `LocaleTextSink.Add(locale, text, path, key)` | Сдать текст локали: символы и первое место, где каждый встретился |

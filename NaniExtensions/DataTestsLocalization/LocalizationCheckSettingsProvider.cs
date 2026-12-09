@@ -25,8 +25,12 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
                 keywords = new[] { "vortex", "data", "tests", "localization", "identical", "untranslated" }
             };
 
-        public override void OnActivate(string searchContext, VisualElement rootElement) =>
+        /// <summary>Открытие страницы: варианты выпадашек собираются заново — подхватывают новые языки и ключи.</summary>
+        public override void OnActivate(string searchContext, VisualElement rootElement)
+        {
+            LocalizationCheckSettings.ResetOptions();
             _tree = PropertyTree.Create(LocalizationCheckSettings.instance);
+        }
 
         public override void OnDeactivate()
         {

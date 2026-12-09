@@ -13,6 +13,8 @@ Naninovel script commands for [`CutsceneSystem`](../../Unity/CutsceneSystem/READ
 
 The cutscene bus executes commands at the end of the frame, not at the moment of the call. So script commands whose result the next script line depends on wait for that result.
 
+The package also stores an open cutscene in the save and opens it again once loading has restored the script position (see "Saving a cutscene").
+
 Out of scope:
 
 - Closing a cutscene when the script stops is not done by itself: a cutscene is closed when its graph enters an end node (usually "next" on the last phase) or by `@cutscene_Stop` / `@cutscene_Skip`. The safety net for that case is `CutsceneAutostopHandler` in the scene (see below).
@@ -82,6 +84,41 @@ The handler's contract: **a cutscene plays while the script plays.** There is on
 
 ---
 
+## Saving a cutscene
+
+The cutscene package itself does not write the show state to the save. The script position is restored by [Naninovel position saving](../README.en.md), but the cutscene content lives under the orchestrator, not in Naninovel services, and is not part of the scene snapshot. Without this section, after loading the line would continue without the cutscene, and the following `@cutscene_Next` would go nowhere.
+
+It works by itself: `CutsceneSaveController` subscribes on game start, nothing has to be placed in the scene.
+
+| Type | What it does |
+|---|---|
+| `CutsceneSaveData` | a game model module (`GameModel.IGameData`) in the save body: `Key` — the cutscene key in the orchestrator index, `Node` — the name of the current graph node. An empty `Key` — there was no cutscene |
+| `CutsceneSaveController` | internal: captures the cutscene on a save request and opens it on scene restore |
+
+### What is written
+
+- **Which cutscene is open** — by bus events: `OnShowOpening(key)` — open (including still loading), `OnShowFinished` with the same key — closed. A refused open with another key does not reset the running cutscene.
+- **When** — only on a save request (`SaveController.OnSaveRequest`, synchronously at the moment of saving). A cutscene is open — the key and the current node (`CutsceneBus.Control.Node`) are written, otherwise both are empty. The cutscene is still loading — the node is empty.
+- Show events do not change the record. So values loaded from a save survive until the restore, even if a running cutscene is closed during loading (e.g. by `CutsceneAutostopHandler`).
+
+### Restore
+
+On `NaniWrapper.OnSceneRestored` — the script position is restored, the script is already playing:
+
+1. `Key` is empty — nothing.
+2. `CutsceneBus.Open(Key)`; a running cutscene, if any, is closed by the bus.
+3. `Node` is not empty — `CutsceneBus.SetNode(Node)`: a node requested during loading is set by the bus instead of the start node. `Node` is empty — the cutscene runs from the start node.
+
+The following script lines drive the cutscene as usual: `@cutscene_Next` after the restored line moves the graph from the saved node.
+
+- **The open happens after the script starts.** The content loads asynchronously, so for the first frames the restored line is printed without the cutscene — over the Naninovel scene background.
+- **A rollback and a save without a position** do not raise the restore event: the script runs from the chain root, and the cutscene is opened by its own `@cutscene_Play`.
+- **Your own start mechanism** with `PlayHeld(..., restored: true)` gets the cutscene from whatever is in the game model now — the data of the last load or the last save. Keeping them consistent is up to the mechanism.
+- **An auto-transition node.** Normally there is no save on it: the player stands on `@cutscene_Play` or `@cutscene_Next`, not on a labelled line. If a save still lands on such a node, on load it starts over, taking the "next" lock.
+- The graph state other than the current node (e.g. transition conditions) is not saved: the node is entered anew.
+
+---
+
 ## Example
 
 ```
@@ -107,3 +144,9 @@ The second phase.
 | The script stops while a cutscene is running and the scene has `CutsceneAutostopHandler` | the cutscene is interrupted: the stop event arrives one frame later, the close happens on the orchestrator's next pass |
 | The script stops while the cutscene content is loading and the scene has `CutsceneAutostopHandler` | the load is cancelled, the cutscene does not appear |
 | `CutsceneAutostopHandler` is on a content prefab | never fires |
+| Saved during a cutscene, loading restored the position | the cutscene opens after the script starts and is set to the saved node |
+| Saved while the cutscene was loading | on load the cutscene opens from the start node |
+| Loading rolled back to the chain root, or a save without a position | the cutscene is not opened; the script's `@cutscene_Play` opens it |
+| A save written before cutscene saving existed | `Key` is empty — the cutscene is not opened |
+| The saved cutscene key is no longer in the index | an error logged by the cutscene package, the script continues without the cutscene |
+| The saved node is no longer in the graph | an error logged by the graph, the cutscene stays on the start node |

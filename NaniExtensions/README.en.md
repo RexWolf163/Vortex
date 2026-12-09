@@ -8,6 +8,7 @@ Bridge between the Vortex framework and the Naninovel visual novel engine. Conta
 - Nani scene management from Vortex (pause, stop, actor reset)
 - Multi-channel localization (default, dialogue, voice)
 - Saving Naninovel variables and the position inside a script in a Vortex save
+- Save name from the playing script (a logic for `SaveNameGeneratorSystem`)
 - Editor tools: Naninovel variables panel, script link validator
 
 Out of scope: Naninovel scripts, scene content, Spine asset configuration.
@@ -22,6 +23,7 @@ Out of scope: Naninovel scripts, scene content, Spine asset configuration.
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Localization driver with channels |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` (+ `.editor`) | 3 | `NaniPlayerState` quest condition — reacts to Nani player start/stop; quest logics on Naninovel variables: `NaniVariableValueComparation` (compare), `NaniVariableValueWait` (wait for a comparison), `NaniExpressionComparation` (Naninovel expression with a formula check button); quest logics on scripts: `RunNaniScript` (launches a script via `NaniWrapper.PlayScript`, implements `INaniScriptLaunch`), `WaitStopNaniScript` (waits for a script to stop; with `waitSubScripts` — also for scripts it moved to via transitions, see below); the coordinator that restores a quest chain's position on load; a Data Tests check for quests with position saving (`.editor`) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — saves/restores Nani variables via `GameController`; position saving inside a script: the save point handler, the position and scene snapshot, the seam that applies a snapshot; a Data Tests check for scripts (`.editor`) |
+| [SaveNameGeneratorSystem](SaveNameGeneratorSystem/) | `ru.vortex.nani.savenamegenerator` | 3 | `NaniScriptSaveNameLogic` — save name logic from the playing script for the `Vortex/Sdk/SaveNameGeneratorSystem` package (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`) |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Scene-glue handlers (active speaker, dialog bubble, emotions, Z-position, gallery test tools, Naninovel input mute, script player control, the position-save sign) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Naninovel variables panel: values in Play Mode, a link map to `.nani` scripts and Vortex quests, "lost" variables. The `INaniVariableReference` contract for quest objects |
 | [NaniScriptLinks](NaniScriptLinks/) | `ru.vortex.nani.script.links` (+ `.editor`) | 3 | `.nani` script link validator: orphans (nothing launches or jumps into them), unused labels, broken `@goto`/`@gosub`/`@choice` links, exclusions. The `INaniScriptLaunch` contract for quest logics that launch a script |
@@ -360,6 +362,28 @@ All scripts and quest presets are checked, except excluded folders. Logics betwe
 
 - "Fix" works on one category at a time. A key group with a confirmed deviation is skipped as a whole; duplicate ids referenced by `&id` — too. A file is skipped with a reason if the finding's line no longer holds what is expected (the script was edited after the run) or `meta:` on the line is ambiguous.
 - Findings without a stable id are addressed by their ordinal in the script: `SAVE=[n]`, `meta[n]`, `@choice[n]`. Editing the script above shifts the number, and a confirmed deviation may "move" to another finding (the framework marks the old one "possibly stale"). After editing a script — re-check its deviations.
+
+---
+
+## SaveNameGeneratorSystem
+
+**Namespace:** `Vortex.NaniExtensions.SaveNameGeneratorSystem`
+**Assembly:** `ru.vortex.nani.savenamegenerator` (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`)
+
+Extension of the save name generation package (`Vortex/Sdk/SaveNameGeneratorSystem/README.en.md`): a logic for the logic list of its settings asset. The assembly compiles only with both defines — the generator and Naninovel can be turned off independently.
+
+### NaniScriptSaveNameLogic
+
+A `SaveNameLogic` subclass. Field `pattern` (`Nani_{0}` by default), `{0}` is the resource path of the playing script: `Quests/Intro` → `Nani_Quests/Intro`.
+
+| Situation | Answer |
+|-----------|--------|
+| Naninovel is playing (`NaniWrapper.NaniIsPlaying()`: the player is playing, a choice is visible, or the start gate is held) and there is a `ScriptPlayer.PlayedScript` | `string.Format(pattern, PlayedScript.Path)` |
+| Engine not initialized (`Engine.Initialized == false`, menu before the first game) | null — not applicable |
+| Naninovel is not playing | null — not applicable |
+| No current script (after a new game) | null — not applicable |
+| A new script loads through the `PlayScript` gate | The previous script's name: `PlayedScript` changes only on `Play`. By design — a save at the seam gets the previous name |
+| Broken `pattern` | `string.Format` throws — the generator logs an error and asks the next logic |
 
 ---
 

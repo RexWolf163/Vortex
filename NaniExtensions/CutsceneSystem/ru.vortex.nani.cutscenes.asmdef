@@ -6,7 +6,9 @@
         "ru.vortex.unity.cutscene",
         "ru.vortex.nani.core",
         "ru.vortex.system",
-        "ru.vortex.extensions"
+        "ru.vortex.extensions",
+        "ru.vortex.save",
+        "ru.vortex.sdk.game.core"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -22,8 +22,9 @@ Capabilities:
 - List filters by summary metadata: meta block key + regular expression for the value; set in the inspector, from code (`SetFilter`/`ClearFilters`/`Refresh`) or by the `SaveListFilterHandler` handler
 - Slot card (`SaveView`) with focus highlighting, `auto_N` / `manual_N` name template, and localized text
 - Save/Load/Remove buttons as `MonoBehaviour` handlers on `UIComponent`
+- New-save popup (`SaveCompleteView`) — itself an `IDataStorage` with that save's `SaveSlotData`: the same views as for a list slot attach to it
 - Multi-layer screen capture (`CameraCaptureHandler`) with src_over blending via `Hidden/AlphaBlit`
-- Save preview — the `preview` meta block (`SavePreviewController`): captured automatically at the start of every save, JPEG Medium in base64. The old form — preview in the name after `||` — is obsolete and read only for old saves
+- Save preview — the `preview` meta block (`SavePreviewController`): with its toggle in `SaveSettings` on (`Off` by default) captured automatically at the start of every save, JPEG Medium in base64. The old form — preview in the name after `||` — is obsolete and read only for old saves
 - Save kind — the `kind` meta block (`SaveKindController`): `auto` / `manual`, the save point passes it to `SaveKindController.Save`. For old saves the kind is taken from the name prefix
 - Name prefixes and kind values: `auto`, `manual` (`SavingSystemConstants`)
 
@@ -144,7 +145,16 @@ string kind = SaveKindController.GetKind(summary);             // the kind meta 
 string pureName = summary.GetSavePureName();                   // strips the preview from old saves
 ```
 
-The `preview` and `kind` meta blocks are disabled by buttons in `SaveSettings` (Unity SaveSystem, "Save metadata" box). The buttons and keys (`SaveSettings.PreviewMetaKey`, `SaveSettings.KindMetaKey`) are declared by the `SaveSettingsExt/SaveSettings.SaveLoad.cs` partial (asmref into `ru.vortex.unity.settings`, under `#if USING_VORTEX_SAVE_LOAD_WRAPPER`). A disabled preview is not captured by `SavePreviewController`; a disabled kind is discarded by the driver.
+The `preview` and `kind` meta blocks are turned on and off by buttons in `SaveSettings` (Unity SaveSystem, "Save metadata" box); by default `preview` is `Off`, `kind` is `On`. The buttons and keys (`SaveSettings.PreviewMetaKey`, `SaveSettings.KindMetaKey`) are declared by the `SaveSettingsExt/SaveSettings.SaveLoad.cs` partial (asmref into `ru.vortex.unity.settings`, under `#if USING_VORTEX_SAVE_LOAD_WRAPPER`). A disabled preview is not captured by `SavePreviewController`; a disabled kind is discarded by the driver.
+
+### New-save popup
+
+On `SaveController.OnSaveComplete` `SaveCompleteView` plays its `TweenerHub`s (Back→Forward) and takes the last save of the index (the greatest `UnixTimestamp`): the name by template (`componentName`) and the time (`componentTimestamp`) — if the fields are set.
+
+The popup itself is an `IDataStorage`: `GetData<SaveSlotData>()` returns that save's data, a save change raises `OnUpdateLink`. So the same views as for a list slot attach to it — with their `source` field pointing at `SaveCompleteView`: e.g. the generated name (`SaveSlotNameView`), progress (`SaveSlotProgressView`), play time (`SaveSlotPlayTimeView`).
+
+- Before the first save after enabling and after disabling there is no data (`GetData` — `null`): the views show empty.
+- The previous data is released on a save change and on disabling (`SaveSlotData.Dispose`, the preview is destroyed).
 
 ## Architecture
 
@@ -170,7 +180,7 @@ SaveLoad/
 ├── Models/
 │   └── SaveSlotData.cs             ← SaveSummary wrapper + lazy Texture2D, IDisposable
 ├── Views/
-│   ├── SaveCompleteView.cs         ← new-save popup
+│   ├── SaveCompleteView.cs         ← new-save popup + IDataStorage of its data
 │   ├── SaveListView.cs             ← save list on Pool + metadata filters
 │   └── SaveView.cs                 ← single slot card
 └── ru.vortex.sdk.game.uis.saveload.asmdef
@@ -192,7 +202,7 @@ SaveLoad/
 | `SaveListView` | `MonoBehaviour` | Fills `Pool` with slots ordered by descending `UnixTimestamp`, skipping saves that fail the `filters` (meta block + regular expression, AND). Holds `StringData _focused` and pushes the current `SaveSlotData` into a `DataStorage`. Re-fills on `OnSaveComplete`/`OnLoadComplete`/`OnRemove`, keeping the focus. Public `SetFilter(key, pattern)`, `ClearFilters()`, `Refresh()`. Disposable via `TimeController.Call` |
 | `SaveListFilterHandler` | `MonoBehaviour` | On `OnEnable` sets the `{key, pattern}` filters on the linked `SaveListView` (after `ClearFilters` if `clearFilters` is checked) and calls `Refresh()` |
 | `SaveView` | `MonoBehaviour` | Slot card. Subscribes to `_focused.OnUpdateData`, toggles `SwitcherState.On/Off` (there may be no focus). Name — `SaveNameFormatter.GetDisplayName` |
-| `SaveCompleteView` | `MonoBehaviour` | Popup driven by `SaveController.OnSaveComplete`. Plays a `TweenerHub` array (Back→Forward), shows the last save's name (`SaveNameFormatter.GetDisplayName`) and `Date` |
+| `SaveCompleteView` | `MonoBehaviour`, `IDataStorage` | Popup driven by `SaveController.OnSaveComplete`. Plays a `TweenerHub` array (Back→Forward), shows the last save's name (`SaveNameFormatter.GetDisplayName`) and `Date`. A storage of that save's `SaveSlotData` (`GetData`, `OnUpdateLink`) for slot views; releases the previous data on a change and on disabling |
 | `SdkSettings` (partial) | — | Field `saveLoadWrapperSdk` with `[ToggleButton]` and `[DefineSymbol("USING_VORTEX_SAVE_LOAD_WRAPPER")]` |
 
 ## Contract
@@ -207,6 +217,7 @@ SaveLoad/
 - Save: `SaveKindController.Save(kind, name)` → `SaveController.Save(name)`; the summary gets the `preview` and `kind` meta blocks via `SaveController.AddMeta`
 - Load/Remove: `SaveController.Load(guid)` / `SaveController.Remove(guid)`
 - Slot preview: `RawImage.texture = SaveSlotData.Preview`
+- Popup: the last save's `SaveSlotData` via `IDataStorage` (`SaveCompleteView`)
 
 ### Guarantees
 - `SaveListView` filters the index before sorting and orders it by descending `UnixTimestamp`
@@ -228,6 +239,7 @@ SaveLoad/
 - The preview, kind and mode are a snapshot of the request moment, even if the save runs later from the queue
 - Old saves (preview and kind in the name) are read via the `GetPreview` / `GetKind` fallback
 - `RemoveSaveGameHandler` re-initializes on `IDataStorage.OnUpdateLink`
+- `SaveCompleteView` releases the previous save's `SaveSlotData` on a save change and on disabling
 
 ### Limitations
 - The `Hidden/AlphaBlit` shader must be in Always Included Shaders (Project Settings → Graphics)
@@ -262,5 +274,6 @@ SaveLoad/
 | `Capture()` with no active handlers | `LogWarning`, returns `null` |
 | Screen size changes between frames | `CameraCaptureHandler.Render` recreates the `RenderTexture` |
 | `Canvas.ScreenSpaceOverlay` | Captured via a temporary orthographic camera with `cullingMask = 1 << layer`; mode/`worldCamera`/`planeDistance` are restored |
+| `SaveCompleteView` before the first save after enabling, or disabled | `GetData` is `null`, the views on it show empty |
 | Disabling `SaveListView` | `Dispose` is scheduled via `TimeController.Call`, unsubscriptions run outside the `OnDisable` frame; enabling in the same frame drops the deferred `Dispose` and rebuilds the list |
 | Exception while rendering a capture layer | The canvas, cameras and `RenderTexture.active` are restored, temporary resources are released, the exception goes to the caller |

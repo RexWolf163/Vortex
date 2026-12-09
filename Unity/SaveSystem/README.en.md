@@ -251,11 +251,11 @@ UISaveLoadComponent : MonoBehaviour
 | `globalSaveBackups` | `GlobalSaveBackups` | `GlobalSaveController` | `0` — no copies |
 | `globalSaveFolder` | `GlobalSaveFolder` | `GlobalFileDriver` | `Global` |
 | `reactors` | — (read from the preset) | slot drivers | empty |
-| `[SaveMetaBlock]` fields | — (read from the preset) | slot drivers (`AddMeta`) | `On` |
+| `[SaveMetaBlock]` fields | — (read from the preset) | slot drivers (`AddMeta`) | set by the owner package: `On` (mode, kind) or `Off` (preview, progress, play time) |
 
 `reactors` — outdated-save correction blocks (`SaveReactor`, `[SerializeReference]`). The list is not copied into `SettingsModel`: the model extension compiles into the settings assembly, which knows nothing about SaveSystem — a reference would create an assembly cycle. Drivers take the list from the preset itself via `SaveSettings.GetReactors()` (lazy load from `Resources/Settings`; no asset — an empty list). The mechanism is described in the Core SaveSystem README.
 
-Summary meta block toggles — the "Метаданные сейва" (save metadata) box: one On/Off button per known meta block. The buttons are declared not by SaveSystem but by the package that owns the meta block, in its own `SaveSettings` partial (see below). In `AddMeta` the driver asks `SaveSettings.IsMetaEnabled(key)` and does not write a disabled block. A key with no button, or no asset, means the block is enabled, so a new meta block works without a toggle. Disabling affects new saves; already written summaries are not changed. Like `reactors`, values are read from the preset, not from `SettingsModel`. Meta blocks are described in the Core SaveSystem README.
+Summary meta block toggles — the "Метаданные сейва" (save metadata) box: one On/Off button per known meta block. The buttons are declared not by SaveSystem but by the package that owns the meta block, in its own `SaveSettings` partial (see below). In `AddMeta` the driver asks `SaveSettings.IsMetaEnabled(key)` and does not write a disabled block. A key with no button, or no asset, means the block is enabled, so a new meta block works without a toggle; without an asset the blocks whose toggle defaults to `Off` are enabled too. Disabling affects new saves; already written summaries are not changed. Like `reactors`, values are read from the preset, not from `SettingsModel`. Meta blocks are described in the Core SaveSystem README.
 
 #### Meta block toggle
 
@@ -271,12 +271,12 @@ namespace Vortex.Unity.SaveSystem.Presets
         [BoxGroup(MetaGroup, order: MetaGroupOrder)]
         [SerializeField, SaveMetaBlock(PreviewMetaKey)]
         [Tooltip("Preview — a screenshot taken at the start of the save.")]
-        private bool previewMeta = true;
+        private bool previewMeta;   // Off by default: the block is enabled in the asset
     }
 }
 ```
 
-- The field is a `bool`, `true` by default; `MetaGroup` and `MetaGroupOrder` are constants of the main file that put the button into the save metadata box.
+- The field is a `bool`; the owner package picks the default: `true` — the block is written as soon as the package is connected, `false` — not until it is enabled in the asset. Currently `Off` by default — preview (`preview`), progress (`progress`), play time (`playTime`); `On` — game mode (`gameMode`), save kind (`kind`). The default applies until the field is saved in the asset; a saved value does not change when the default in code changes. `MetaGroup` and `MetaGroupOrder` are constants of the main file that put the button into the save metadata box.
 - `[ToggleButton]` is not put on the field: the settings assembly cannot see EditorTools (a cycle via CoreAssetsSystem). The button is added by `SaveSettingsMetaBlockProcessor` (an Odin processor in the editor part of `ru.vortex.unity.save`) to every `[SaveMetaBlock]` field.
 - A package with a define constraint wraps the file in the same `#if`: no package — no button.
 - Fields are collected by reflection once, on the first `IsMetaEnabled`. A duplicate key or `[SaveMetaBlock]` on a non-bool field — `LogError`, the field is skipped.

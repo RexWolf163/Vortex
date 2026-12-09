@@ -1,0 +1,20 @@
+{
+    "name": "ru.vortex.unity.datatests.localization",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.localization",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

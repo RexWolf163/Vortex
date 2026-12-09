@@ -213,6 +213,17 @@ sliderView.Set(0.75f, 1f);   // value, max
 
 `Apply()` — применить настройки. `ReadFromCurrent()` — захватить текущие значения RectTransform.
 
+### RawImageAspectHandler
+
+Выставляет `AspectRatioFitter.aspectRatio` по пропорциям текстуры `RawImage`: ширина / высота показываемой области с учётом `uvRect`. Режим вписывания (`aspectMode`) задаётся на самом фиттере. `[ExecuteAlways]` — работает и в Editor, и в Play.
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `rawImage` | `RawImage` | Источник текстуры (`[AutoLink]`) |
+| `fitter` | `AspectRatioFitter` | Целевой фиттер (`[AutoLink]`) |
+
+Пересчёт — на `OnEnable` и по событиям графики `RawImage`: смена текстуры (`RegisterDirtyMaterialCallback`) и смена `uvRect` (`RegisterDirtyVerticesCallback`); опроса каждый кадр нет — подходит для текстур, назначаемых из кода (превью сейва в слоте и т.п.). Пропорция пишется, только если изменилась. `Refresh()` — пересчитать вручную.
+
 ### EnableDelayForChild
 
 Отложенная активация дочерних объектов.
@@ -339,6 +350,8 @@ Callback `Select()` всегда возвращает оригинальный (
 | `SliderView.Set()` — те же value/max | Обновление пропускается |
 | `EnableDelayForChild` — `OnDisable` до срока | Дети деактивируются, таймер снимается |
 | `AutoRectSetter` в Editor | Обновляется при `OnValidate` |
+| `RawImageAspectHandler`: текстуры нет или её высота (с учётом `uvRect`) нулевая | Пропорция фиттера не меняется |
+| `RawImageAspectHandler`: `rawImage` или `fitter` не заданы | NRE в `OnEnable` (fail-fast) |
 | `DropDownComponent.Prev()` / `Next()` на границе списка, `cyclic` выключен | Шаг не делается, колбэки не вызываются |
 | `DropDownComponent.Prev()` / `Next()` до первого `SetList` или открытия | Сам вызывает `SetList(dataList, null)`; при пустом `dataList` — тихий выход |
 | `DropDownComponent.Prev()` / `Next()` при включённой `sorting` | Шаг по видимому (сортированному) порядку; в колбэки уходит оригинальный индекс |

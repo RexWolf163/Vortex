@@ -13,6 +13,7 @@
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
 | `ru.vortex.unity.datatests.network` | Network Hosts | — |
+| `ru.vortex.unity.datatests.localization` | Localization Keys, Locale Fonts; the `ILocaleTextSource` locale texts extension point | — |
 
 ---
 
@@ -35,7 +36,9 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
 | Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; environment errors of every connection settings asset; http allowed by the platform or http hosts while it is forbidden; `QueryTarget` fields with an unknown or empty host |
 | Self Checks | `Self Checks` | this, `Checks/SelfCheck` | Issues reported by `ISelfCheck` self-checks of components in prefabs and open scenes and of ScriptableObjects |
-| Localization, Localization Keys, Locale Fonts | `Localization`, `Localization Keys`, `Locale Fonts` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents, UI keys, font glyphs |
+| Localization Keys | `Localization Keys` | this, `Checks/Localization` | `[LocalizationKey]` keys in prefabs, scenes and assets that `LocalizationPreset` (of any localization driver) does not have |
+| Locale Fonts | `Locale Fonts` | this, `Checks/Localization` | Locale text characters missing in the UI TMP fonts and their fallbacks |
+| Localization | `Localization` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents and the Naninovel driver asset; also Naninovel texts for Locale Fonts |
 | Voice Presets | `Voice Presets` | [DataTestsAudioLocalization](../../Sdk/DataTestsAudioLocalization/README.en.md) | Voice presets without a language, a clip, a localization key or an audio channel |
 | Nani Script Links | `Nani Script Links` | [NaniScriptLinks](../../NaniExtensions/NaniScriptLinks/README.en.md) | Orphans, unused labels, broken script jumps |
 | Nani Variables | `Nani Variables` | [CustomVariablesDashboard](../../NaniExtensions/CustomVariablesDashboard/README.en.md) | Lost Naninovel variables, case twins |
@@ -60,6 +63,8 @@ Out of scope:
 | `Vortex.Unity.DatabaseSystem` | Database GUIDs only: `IRecordPreset`; with `ENABLE_ADDRESSABLES` — `DatabasePresetAddressables` (the database preset rule and bringing presets to it) |
 | `Vortex.Unity.AudioSystem` | Sound Samples only: `SoundSamplePreset` type |
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` and `NetworkSettingsAsset` types |
+| `Vortex.Unity.LocalizationSystem` | Localization Keys only: `LocalizationKeyAttribute` — key field markup. Localization preset types are not referenced |
+| `Unity.TextMeshPro` + TextCore `FontEngine` | Locale Fonts only: fonts, fallbacks, source font file glyphs |
 
 The framework does not depend on Addressables: without `ENABLE_ADDRESSABLES` the Addressables checks assembly is not compiled, everything else works.
 
@@ -278,11 +283,17 @@ DataTestsSystem/
     │   └── GuidPresetsCheck.cs
     ├── Audio/                     ← assembly ru.vortex.unity.datatests.audio
     │   └── SoundSamplesCheck.cs
-    └── Network/                   ← assembly ru.vortex.unity.datatests.network
-        ├── NetworkHostsCheck.cs
-        ├── QueryTargetScanner.cs  ← QueryTarget parsing: fields, SerializeReference, overrides
-        ├── QueryTargetPaths.cs    ← QueryTarget field paths in a type (reflection by serialization rules)
-        └── QueryTargetOccurrence.cs
+    ├── Network/                   ← assembly ru.vortex.unity.datatests.network
+    │   ├── NetworkHostsCheck.cs
+    │   ├── QueryTargetScanner.cs  ← QueryTarget parsing: fields, SerializeReference, overrides
+    │   ├── QueryTargetPaths.cs    ← QueryTarget field paths in a type (reflection by serialization rules)
+    │   └── QueryTargetOccurrence.cs
+    └── Localization/              ← assembly ru.vortex.unity.datatests.localization
+        ├── LocalizationKeysCheck.cs
+        ├── LocalizationKeyFields.cs ← [LocalizationKey] field paths per type, type resolution
+        ├── LocaleFontsCheck.cs
+        ├── ILocaleTextSource.cs   ← additional locale texts source + the LocaleTextSink receiver
+        └── LocalizationPresetAssets.cs ← localization presets of any driver: lookup and reading via SerializedObject
 ```
 
 Dependencies are one-way: window and settings page → controller → checks → models. The window only displays: runs, fixes and log changes go through the controller. Models are immutable, a report validates itself in the constructor (unique categories, findings refer to declared categories).
@@ -451,6 +462,43 @@ A prefab open in Prefab Mode is checked from its file on disk: its unsaved edits
 
 Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the type name; field — `SelfCheckIssue.Field`, details — the issue message.
 
+### Localization presets (`LocalizationPresetAssets`)
+
+Both localization checks work with a `LocalizationPreset` of any driver — the file one (Naninovel, `Vortex.NaniExtensions.LocalizationSystem`) and the cloud one (Google Sheets, `Vortex.Unity.LocalizationSystem`). Preset types are not referenced: assets are found by class name (`t:LocalizationPreset`) and read via `SerializedObject` — both drivers store data the same way, `localeData[].key` and `localeData[].texts[].language / text`. An asset with the same class name but no `localeData` is skipped. Several presets found — their data is merged.
+
+What is stored in the asset is read: if the asset was not reloaded after the source was edited ("Load data" / "(Nani) Load data"), the checks see old data. Whether the asset matches the Naninovel files is checked by Localization ([DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md)).
+
+### Localization Keys (`LocalizationKeysCheck`)
+
+The value of every `[LocalizationKey]` field in `.prefab`, `.unity`, `.asset` must be among the localization preset keys — case-insensitive, like the localization index. Otherwise the game shows `##!key!##`.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The key exists |
+| Key not found | error | No `LocalizationPreset` has the key |
+
+- Key field paths are built by reflection over the owner type (`LocalizationKeyFields`): public and `[SerializeField]` fields, nested `[Serializable]` classes and structs, string arrays and lists (`groups[].keys[]`). The type comes from `m_EditorClassIdentifier` or the script.
+- Read are direct component or asset fields, `[SerializeReference]` objects (type from `references.RefIds[i].type`) and prefab instance overrides (the target type comes from the source prefab).
+- A key next to `useLocalization: 0` is not checked — the text is shown as is; for overrides the flag override is looked up first, then the value in the source prefab. An empty key is not checked.
+- Keys are taken from all project presets, excluded folders included: a preset is a key reference, not a checked file. The finding target is the first preset found.
+- Out of model: keys without the attribute (`UIComponent.SetText` with `useLocalization`), keys built in code (prefix + id, `string.Format`), overrides inside `[SerializeReference]` (`managedReferences[…]`).
+
+### Locale Fonts (`LocaleFontsCheck`)
+
+A finding is a "TMP font × locale" pair. Fonts are those referenced by TMP components of prefabs and scenes (`m_fontAsset`). There is no per-language font switching, so any text of any locale may end up in any UI font; knowingly unsuitable pairs (the debug console etc.) are closed with confirmed deviations.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | All locale characters are present |
+| Missing characters | error | Locale text characters missing both in the font and its fallbacks (own `fallbackFontAssetTable`, then the global ones from TMP Settings). Details list the characters with codes, sample records and where the font is used |
+
+- A glyph is counted as in a build: a static font — baked characters only; a dynamic one — baked (if the atlas is not cleared on build, `m_ClearDynamicDataOnBuild`) or a glyph in the source font file (`sourceFontFile`, via `FontEngine`). A dynamic font without a source file gives only what stays in the atlas.
+- Texts: localization preset records (the locale is the record language; a preset in an excluded folder is skipped) and texts of additional `ILocaleTextSource` sources. Texts of one locale from different sources are merged by its name.
+- Whitespace, control and format characters (`ZWSP` etc.) are not checked.
+- Each source font file is loaded into `FontEngine` once per run.
+
+**Additional text sources.** Texts the preset does not have (e.g. Naninovel script lines) are added by an `ILocaleTextSource` implementation from any assembly: `Collect(settings, sink)` passes texts to `LocaleTextSink.Add(locale, text, path, key)` and skips excluded folders itself. Implementations are found via `TypeCache`; a public parameterless constructor is required. A source exception aborts the run. Example — `NaniLocaleTextSource` ([DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md)).
+
 ---
 
 ## Contract
@@ -459,6 +507,7 @@ Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the t
 - Project files under `Assets/` (except excluded folders and what Unity does not import: segments starting with `.` or ending with `~`).
 - Addressables configuration (for the Addressables checks).
 - Open scenes in their current state (for Self Checks).
+- `LocalizationPreset` assets of any driver and texts of `ILocaleTextSource` sources; TMP fonts and their source files (for the localization checks).
 
 ### Output
 - The report in the window and in Project Settings; the export file.
@@ -475,6 +524,7 @@ Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the t
 - Checks are synchronous; on large projects a run takes time (progress bar with cancel).
 - YAML-based checks do not see references created in code, string addresses or assets in `Packages/`.
 - Self Checks loads the selected prefabs and assets, so it is slower than YAML checks. The result depends on the open scenes when self-checks take their context from them.
+- The localization checks read the saved `LocalizationPreset`: a stale asset gives a stale picture. Locale Fonts does not know which text is shown in which font: it checks all pairs.
 
 ---
 
@@ -505,6 +555,11 @@ Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the t
 | Self Checks: the project has no `ISelfCheck` implementations | Empty report; open scenes count as scanned |
 | Self Checks: a self-check threw or returned `null` | "Exception" finding, the stack trace is in the console; the sweep continues |
 | Self Checks: a scene with unsaved edits | The in-memory state is checked; saving is up to the user |
+| Localization Keys: `LocalizationPreset` not found | The check fails with a message |
+| Presets of both drivers in the project | Keys and texts are merged: a key present only in the inactive driver's preset passes Localization Keys |
+| The override target is a nested prefab (`stripped`) | Localization Keys: the key is not checked (the target type is unknown) |
+| Locale Fonts: a font refers to itself through fallbacks | The cycle is cut, the character is searched further |
+| Locale Fonts: no presets and no text sources | No locales — no font findings |
 
 ---
 
@@ -531,3 +586,5 @@ Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the t
 | `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Issue kind |
 | `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Add the issues of a nested `ISelfCheck` with a path prefix |
 | `LocalObjectIds.Get(obj)` | Object id in its file for `FindingLocation.LocalFileId`: an asset or an open scene object |
+| `ILocaleTextSource.Collect(settings, sink)` | Additional locale texts source for Locale Fonts |
+| `LocaleTextSink.Add(locale, text, path, key)` | Pass a locale text: characters and the first place each occurred |

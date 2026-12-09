@@ -3,9 +3,8 @@
     "rootNamespace": "",
     "references": [
         "ru.vortex.unity.datatests",
+        "ru.vortex.unity.datatests.localization",
         "ru.vortex.nani.localization",
-        "ru.vortex.unity.localization",
-        "Unity.TextMeshPro",
         "Elringus.Naninovel.Runtime",
         "Elringus.Naninovel.Editor"
     ],

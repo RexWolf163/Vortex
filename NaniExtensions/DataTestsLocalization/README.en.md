@@ -9,13 +9,13 @@
 
 ## Purpose
 
-Localization checks for the [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) package:
+Naninovel localization check for the [DataTestsSystem](../../Unity/DataTestsSystem/README.en.md) package:
 
 | Check | Menu `Tools/Vortex/Tests/…` | What it catches |
 |---|---|---|
 | Localization | `Localization` | Naninovel localization documents and the Vortex asset: keys, translation against the source, structure |
-| Localization Keys | `Localization Keys` | `[LocalizationKey]` keys in prefabs, scenes and assets that `LocalizationPreset` does not have |
-| Locale Fonts | `Locale Fonts` | Translation characters missing in the UI TMP fonts and their fallbacks |
+
+And the Naninovel text source `NaniLocaleTextSource` for the Locale Fonts check. Localization Keys and Locale Fonts themselves do not depend on Naninovel and live in DataTestsSystem (`Checks/Localization`): they read a `LocalizationPreset` of any driver.
 
 What **Localization** checks for every locale:
 - **Keys.** For script lines the key is the phrase itself (its id is a hash of the text), for Managed Text documents (`Gallery.txt` etc.) — the key in the source file. A key missing in the translation — "No translation"; a key or a document without a source in the translation — "without source".
@@ -35,10 +35,9 @@ Out of scope:
 | Dependency | Purpose |
 |---|---|
 | `ru.vortex.unity.datatests` | Checks framework: `IDataCheck`, report models, menu, YAML parsing |
+| `ru.vortex.unity.datatests.localization` | `ILocaleTextSource` and `LocaleTextSink` — the Locale Fonts extension point |
 | Naninovel (`Elringus.Naninovel.Runtime`, `.Editor`) | Configuration, scripts registry, `ManagedTextUtils`, `ManagedTextLocalizer`, `ScriptLocalizer`, `CryptoUtils` |
 | `ru.vortex.nani.localization` | `LocalizationPreset` type (fields are read via `SerializedObject`) |
-| `ru.vortex.unity.localization` | `LocalizationKeyAttribute` — key field markup |
-| `Unity.TextMeshPro` + TextCore `FontEngine` | Fonts, fallbacks, source font file glyphs |
 | Odin Inspector (`Sirenix`) | Settings page |
 
 ---
@@ -64,6 +63,8 @@ A locale Managed Text document is `<root>/<locale>/<Text>/<document>.txt`, a scr
 | Keys | For this key a match is acceptable in all languages |
 
 The lists are empty by default. For excluded ones a match gives neither "Matches source" nor "Cyrillic". A translation that differs from the source is not affected by exclusions.
+
+The list "+" button opens a multi-select dropdown: checking adds a value, unchecking removes it; the list has no duplicates. Options: languages — the localization configuration tags except the source locale, keys — source Managed Text document records grouped by document. List elements are plain text fields: a value outside the options (a script line key — a hash) is edited by hand. The options are collected when the settings page opens.
 
 ---
 
@@ -101,35 +102,13 @@ What breaks display is caught, not a formatting difference:
 
 ---
 
-## Localization Keys
+## Naninovel texts for Locale Fonts
 
-The value of every `[LocalizationKey]` field in `.prefab`, `.unity`, `.asset` must be among the `LocalizationPreset` keys — case-insensitive, like the localization index. Otherwise the game shows `##!key!##`.
+Locale Fonts (DataTestsSystem, `Checks/Localization`) takes texts from `LocalizationPreset`, which has no script lines and Managed Text documents: the Naninovel driver asset is built only from list files. `NaniLocaleTextSource` (`ILocaleTextSource`) adds them:
+- the source locale — Managed Text source documents and script lines;
+- other locales — values of all documents in the locale folder (Managed Text and scripts).
 
-| Category | Severity | Condition |
-|---|---|---|
-| OK | ok | The key exists |
-| Key not found | error | `LocalizationPreset` has no such key |
-
-- Key field paths are built by reflection over the owner type (`LocalizationKeyFields`): public and `[SerializeField]` fields, nested `[Serializable]` classes and structs, string arrays and lists (`groups[].keys[]`). The type comes from `m_EditorClassIdentifier` or the script.
-- Read are direct component or asset fields, `[SerializeReference]` objects (type from `references.RefIds[i].type`) and prefab instance overrides (the target type comes from the source prefab).
-- A key next to `useLocalization: 0` is not checked — the text is shown as is; for overrides the flag override is looked up first, then the value in the source prefab. An empty key is not checked.
-- Out of model: keys without the attribute (`UIComponent.SetText` with `useLocalization`), keys built in code (prefix + id, `string.Format`), overrides inside `[SerializeReference]` (`managedReferences[…]`).
-
----
-
-## Locale Fonts
-
-A finding is a "TMP font × locale" pair. Fonts are those referenced by TMP components of prefabs and scenes (`m_fontAsset`). There is no per-language font switching, so any text of any locale may end up in any UI font; knowingly unsuitable pairs (the debug console etc.) are closed with confirmed deviations.
-
-| Category | Severity | Condition |
-|---|---|---|
-| OK | ok | All locale characters are present |
-| Missing characters | error | Translation characters missing both in the font and its fallbacks (own `fallbackFontAssetTable`, then the global ones from TMP Settings). Details list the characters with codes, sample records and where the font is used |
-
-- A glyph is counted as in a build: a static font — baked characters only; a dynamic one — baked (if the atlas is not cleared on build, `m_ClearDynamicDataOnBuild`) or a glyph in the source font file (`sourceFontFile`, via `FontEngine`). A dynamic font without a source file gives only what stays in the atlas.
-- Texts: values of all documents in the locale folder; the source locale — Managed Text source documents and script lines.
-- Whitespace, control and format characters (`ZWSP` etc.) are not checked.
-- Each source font file is loaded into `FontEngine` once per run.
+The locale is the Naninovel tag, the same one the Naninovel driver preset labels languages with: asset and file texts of one locale are merged. Excluded folders are skipped; a script Naninovel does not build a document for is skipped silently (Localization catches it). Paths not resolved (no roots or several of them) — the exception aborts the Locale Fonts run.
 
 ---
 
@@ -144,10 +123,8 @@ DataTestsLocalization/
 ├── TranslationRules.cs                ← translation and source rules
 ├── VortexAssetPass.cs                 ← "(Nani) Load data" replay and asset comparison
 ├── LocalizationFindings.cs            ← findings accumulator
-├── LocalizationKeysCheck.cs           ← Localization Keys
-├── LocalizationKeyFields.cs           ← [LocalizationKey] field paths per type, type resolution
-├── LocaleFontsCheck.cs                ← Locale Fonts
-├── LocalizationCheckSettings.cs       ← ScriptableSingleton: "verbatim match" exclusions
+├── NaniLocaleTextSource.cs            ← Naninovel texts for Locale Fonts (ILocaleTextSource)
+├── LocalizationCheckSettings.cs       ← ScriptableSingleton: "verbatim match" exclusions, dropdown options
 └── LocalizationCheckSettingsProvider.cs ← Project Settings → Vortex/Data Tests/Localization
 ```
 
@@ -161,21 +138,20 @@ The Vortex asset pass replays `LocalizationPreset.LoadData` with its rules: a co
 
 ### Input
 - Naninovel configuration, scripts registry, Managed Text source documents, locale documents.
-- `LocalizationPreset` assets; prefabs, scenes and assets (YAML); TMP fonts and their source files.
+- Naninovel driver `LocalizationPreset` assets.
 - `ProjectSettings/DataTestsLocalization.asset`; excluded folders from `DataTestsSettings`.
 
 ### Output
-- Check reports. Files are not changed.
+- The Localization check report; Naninovel texts for Locale Fonts. Files are not changed.
 
 ### Guarantees
 - Every record of every locale without violations gives one "OK" finding; every violation is a separate finding of its category.
-- The record line is known for locale document keys and YAML values — double click opens the file at it.
+- The record line is known for locale document keys — double click opens the file at it.
 
 ### Limitations
-- Exactly one `Resources/Naninovel/<prefix>` root of each kind; otherwise the check fails listing what was found.
+- Exactly one `Resources/Naninovel/<prefix>` root of each kind; otherwise the check (and the text source for Locale Fonts) fails listing what was found.
 - Languages with a "foreign" letters table — only `uk` and `bg`.
 - A truncated translation without U+FFFD (cut at a character boundary) is not detected.
-- Locale Fonts does not know which text is shown in which font: it checks all pairs.
 
 ---
 
@@ -188,6 +164,4 @@ The Vortex asset pass replays `LocalizationPreset.LoadData` with its rules: a co
 | A locale document in an excluded folder | Skipped ("skipped" counter) |
 | No locale document for a source | "No translation" for every key, details "no translation document" |
 | `LocalizationPreset` has no languages file or path | "Structure" on the asset |
-| `LocalizationPreset` not found | Localization Keys fails with a message |
-| The override target is a nested prefab (`stripped`) | The key is not checked (the target type is unknown) |
-| A font refers to itself through fallbacks | The cycle is cut, the character is searched further |
+| No `USING_NANINOVELL` | The assembly does not compile: no Localization check and no Naninovel texts for Locale Fonts; Localization Keys and Locale Fonts work from the preset |

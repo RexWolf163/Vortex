@@ -213,6 +213,17 @@ Configurable parameters (each enabled by toggle):
 
 `Apply()` — apply settings. `ReadFromCurrent()` — capture current RectTransform values.
 
+### RawImageAspectHandler
+
+Sets `AspectRatioFitter.aspectRatio` from the proportions of the `RawImage` texture: width / height of the shown area, taking `uvRect` into account. The fit mode (`aspectMode`) is set on the fitter itself. `[ExecuteAlways]` — works both in Editor and in Play.
+
+| Field | Type | Description |
+|------|-----|----------|
+| `rawImage` | `RawImage` | Texture source (`[AutoLink]`) |
+| `fitter` | `AspectRatioFitter` | Target fitter (`[AutoLink]`) |
+
+Recalculation — on `OnEnable` and on `RawImage` graphic events: a texture change (`RegisterDirtyMaterialCallback`) and a `uvRect` change (`RegisterDirtyVerticesCallback`); no per-frame polling — suits textures assigned from code (a save preview in a slot etc.). The ratio is written only when it changed. `Refresh()` — recalculate manually.
+
 ### EnableDelayForChild
 
 Delayed child object activation.
@@ -339,6 +350,8 @@ The list is instantiated into the `Canvas` on first open, deactivated on close, 
 | `SliderView.Set()` — same value/max | Update skipped |
 | `EnableDelayForChild` — `OnDisable` before delay | Children deactivated, timer removed |
 | `AutoRectSetter` in Editor | Updates on `OnValidate` |
+| `RawImageAspectHandler`: no texture, or its height (with `uvRect`) is zero | The fitter ratio is not changed |
+| `RawImageAspectHandler`: `rawImage` or `fitter` not set | NRE in `OnEnable` (fail-fast) |
 | `DropDownComponent.Prev()` / `Next()` at the list edge, `cyclic` off | No step, no callbacks fired |
 | `DropDownComponent.Prev()` / `Next()` before the first `SetList` or open | Runs `SetList(dataList, null)` itself; with an empty `dataList` — silent exit |
 | `DropDownComponent.Prev()` / `Next()` with `sorting` on | Steps in the visible (sorted) order; callbacks receive the original index |

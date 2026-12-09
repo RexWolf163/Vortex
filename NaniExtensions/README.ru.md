@@ -8,6 +8,7 @@
 - Управление Nani-сценами из Vortex (пауза, стоп, сброс акторов)
 - Многоканальная локализация (общий язык, диалоги, озвучка)
 - Сохранение переменных Naninovel и позиции внутри сценария в сейве Vortex
+- Имя сейва по играющему сценарию (логика для `SaveNameGeneratorSystem`)
 - Инструменты редактора: панель переменных Naninovel, валидатор связей сценариев
 
 Вне ответственности: Naninovel-скрипты, контент сцен, настройка Spine-ассетов.
@@ -22,6 +23,7 @@
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Драйвер локализации с каналами |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` (+ `.editor`) | 3 | Условие квеста `NaniPlayerState` — реакция на старт/стоп Nani-плеера; логики квеста по переменным Naninovel: `NaniVariableValueComparation` (сравнение), `NaniVariableValueWait` (ожидание сравнения), `NaniExpressionComparation` (выражение Naninovel с кнопкой проверки формулы); логики квеста по сценариям: `RunNaniScript` (запуск сценария через `NaniWrapper.PlayScript`, реализует `INaniScriptLaunch`), `WaitStopNaniScript` (ожидание остановки сценария; с `waitSubScripts` — и сценариев, куда он ушёл переходами, см. ниже); координатор восстановления позиции квестовой цепочки при загрузке; проверка Data Tests квестов с сохранением позиции (`.editor`) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
 | [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — сохранение/восстановление Nani-переменных через `GameController`; сохранение позиции внутри сценария: хендлер точки сохранения, снимок позиции и сцены, шов применения снимка; проверка Data Tests сценариев (`.editor`) |
+| [SaveNameGeneratorSystem](SaveNameGeneratorSystem/) | `ru.vortex.nani.savenamegenerator` | 3 | `NaniScriptSaveNameLogic` — логика имени сейва по играющему сценарию для пакета `Vortex/Sdk/SaveNameGeneratorSystem` (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`) |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Точечные хэндлеры сцены (активный говорящий, баббл, эмоции, ZPosition, тестовые тулзы галереи, отключение ввода Naninovel, управление плеером сценариев, признак сохранения с позицией) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Панель переменных Naninovel: значения в Play Mode, карта связей со сценариями `.nani` и квестами Vortex, «потеряшки». Контракт `INaniVariableReference` для объектов квеста |
 | [NaniScriptLinks](NaniScriptLinks/) | `ru.vortex.nani.script.links` (+ `.editor`) | 3 | Валидатор связей сценариев `.nani`: сироты (никто не запускает и не переходит), неиспользуемые метки, битые ссылки `@goto`/`@gosub`/`@choice`, исключения. Контракт `INaniScriptLaunch` для логик квеста, запускающих сценарий |
@@ -360,6 +362,28 @@ var resumed = await NaniSavePositionSeam.ApplyAsync(ticket, snapshot, beforePlay
 
 - «Исправить» действует на одну категорию за раз. Группа ключа, где есть подтверждённое отклонение, пропускается целиком; дубли id со ссылками `&id` — тоже. Файл пропускается с причиной, если на строке находки нет ожидаемого (сценарий правили после прогона) или `meta:` на строке неоднозначен.
 - Находки без стабильного id адресуются порядковым номером в сценарии: `SAVE=[n]`, `meta[n]`, `@choice[n]`. Правка сценария выше по тексту сдвигает номер, и подтверждённое отклонение может «переехать» на другую находку (прежнее каркас пометит «возможно, устарело»). После правки сценария — перепроверить отклонения по нему.
+
+---
+
+## SaveNameGeneratorSystem
+
+**Namespace:** `Vortex.NaniExtensions.SaveNameGeneratorSystem`
+**Сборка:** `ru.vortex.nani.savenamegenerator` (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`)
+
+Расширение пакета генерации имени сейва (`Vortex/Sdk/SaveNameGeneratorSystem/README.ru.md`): логика для списка логик его ассета настроек. Сборка собирается только при обоих дефайнах — генератор и Naninovel выключаются независимо.
+
+### NaniScriptSaveNameLogic
+
+Наследник `SaveNameLogic`. Поле `pattern` (по умолчанию `Nani_{0}`), `{0}` — ресурсный путь играющего скрипта: `Quests/Intro` → `Nani_Quests/Intro`.
+
+| Ситуация | Ответ |
+|----------|-------|
+| Naninovel играет (`NaniWrapper.NaniIsPlaying()`: плеер играет, виден выбор или занят шлюз запуска) и есть `ScriptPlayer.PlayedScript` | `string.Format(pattern, PlayedScript.Path)` |
+| Движок не поднят (`Engine.Initialized == false`, меню до первой игры) | null — не применимо |
+| Naninovel не играет | null — не применимо |
+| Нет текущего скрипта (после новой игры) | null — не применимо |
+| Новый скрипт грузится через шлюз `PlayScript` | Имя прошлого сценария: `PlayedScript` меняется только на `Play`. By design — сейв на стыке получает прошлое имя |
+| Битый `pattern` | `string.Format` бросает — генератор пишет ошибку в лог и опрашивает следующую логику |
 
 ---
 

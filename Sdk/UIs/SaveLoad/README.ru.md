@@ -22,8 +22,9 @@ UI-обёртка над `SaveController` (Core SaveSystem): представл�
 - Фильтры списка по метаданным сводки: ключ метаблока + регулярное выражение для значения; задаются в инспекторе, из кода (`SetFilter`/`ClearFilters`/`Refresh`) или хэндлером `SaveListFilterHandler`
 - Слот-карточка (`SaveView`) с подсветкой фокуса, шаблоном имени `auto_N` / `manual_N` и локализованным текстом
 - Кнопки Save/Load/Remove как `MonoBehaviour`-хэндлеры на `UIComponent`
+- Всплывашка о новом сейве (`SaveCompleteView`) — сама хранилище `IDataStorage` с `SaveSlotData` этого сейва: к ней цепляются те же вьюшки, что к слоту списка
 - Многослойный захват экрана (`CameraCaptureHandler`) с src_over блендингом через `Hidden/AlphaBlit`
-- Превью сейва — метаблок `preview` (`SavePreviewController`): снимается сам на начале каждого сохранения, JPEG Medium в base64. Старая форма — превью в имени через `||` — устарела и читается только для старых сейвов
+- Превью сейва — метаблок `preview` (`SavePreviewController`): при включённой кнопке в `SaveSettings` (по умолчанию `Off`) снимается сам на начале каждого сохранения, JPEG Medium в base64. Старая форма — превью в имени через `||` — устарела и читается только для старых сейвов
 - Тип сейва — метаблок `kind` (`SaveKindController`): `auto` / `manual`, точка сохранения передаёт его в `SaveKindController.Save`. Для старых сейвов тип берётся из префикса имени
 - Префиксы имени и значения типа: `auto`, `manual` (`SavingSystemConstants`)
 
@@ -144,7 +145,16 @@ string kind = SaveKindController.GetKind(summary);             // метабло
 string pureName = summary.GetSavePureName();                   // у старых сейвов отрезает превью
 ```
 
-Метаблоки `preview` и `kind` выключаются кнопками в `SaveSettings` (Unity SaveSystem, блок «Метаданные сейва»). Кнопки и ключи (`SaveSettings.PreviewMetaKey`, `SaveSettings.KindMetaKey`) объявляет partial `SaveSettingsExt/SaveSettings.SaveLoad.cs` (asmref в `ru.vortex.unity.settings`, под `#if USING_VORTEX_SAVE_LOAD_WRAPPER`). Выключенное превью `SavePreviewController` не снимает; выключенный тип отбрасывает драйвер.
+Метаблоки `preview` и `kind` включаются и выключаются кнопками в `SaveSettings` (Unity SaveSystem, блок «Метаданные сейва»); по умолчанию `preview` — `Off`, `kind` — `On`. Кнопки и ключи (`SaveSettings.PreviewMetaKey`, `SaveSettings.KindMetaKey`) объявляет partial `SaveSettingsExt/SaveSettings.SaveLoad.cs` (asmref в `ru.vortex.unity.settings`, под `#if USING_VORTEX_SAVE_LOAD_WRAPPER`). Выключенное превью `SavePreviewController` не снимает; выключенный тип отбрасывает драйвер.
+
+### Всплывашка о новом сейве
+
+`SaveCompleteView` на `SaveController.OnSaveComplete` прогоняет свои `TweenerHub` (Back→Forward) и берёт последний сейв индекса (наибольший `UnixTimestamp`): имя по шаблону (`componentName`) и время (`componentTimestamp`) — если поля заданы.
+
+Сама всплывашка — хранилище `IDataStorage`: `GetData<SaveSlotData>()` отдаёт данные этого сейва, смена сейва — `OnUpdateLink`. Поэтому к ней цепляются те же вьюшки, что к слоту списка, — с полем `source` на `SaveCompleteView`: например, имя из генератора (`SaveSlotNameView`), прогресс (`SaveSlotProgressView`), время игры (`SaveSlotPlayTimeView`).
+
+- До первого сохранения после включения и после выключения данных нет (`GetData` — `null`): вьюшки показывают пусто.
+- Прежние данные освобождаются при смене сейва и при выключении (`SaveSlotData.Dispose`, превью уничтожается).
 
 ## Архитектура
 
@@ -170,7 +180,7 @@ SaveLoad/
 ├── Models/
 │   └── SaveSlotData.cs             ← враппер SaveSummary + lazy Texture2D, IDisposable
 ├── Views/
-│   ├── SaveCompleteView.cs         ← всплывашка о новом сейве
+│   ├── SaveCompleteView.cs         ← всплывашка о новом сейве + IDataStorage его данных
 │   ├── SaveListView.cs             ← список сейвов на Pool + фильтры по метаданным
 │   └── SaveView.cs                 ← карточка одного слота
 └── ru.vortex.sdk.game.uis.saveload.asmdef
@@ -192,7 +202,7 @@ SaveLoad/
 | `SaveListView` | `MonoBehaviour` | Заполняет `Pool` слотами в порядке убывания `UnixTimestamp`, пропуская сейвы, не прошедшие фильтры `filters` (метаблок + регулярное выражение, AND). Хранит `StringData _focused` и кладёт текущий `SaveSlotData` в `DataStorage`. Перезаполнение по `OnSaveComplete`/`OnLoadComplete`/`OnRemove` с сохранением фокуса. Публичные `SetFilter(key, pattern)`, `ClearFilters()`, `Refresh()`. Disposable через `TimeController.Call` |
 | `SaveListFilterHandler` | `MonoBehaviour` | На `OnEnable` выставляет фильтры `{key, pattern}` на пролинкованный `SaveListView` (с предварительным `ClearFilters`, если отмечен `clearFilters`) и вызывает `Refresh()` |
 | `SaveView` | `MonoBehaviour` | Карточка слота. Подписан на `_focused.OnUpdateData`, переключает `SwitcherState.On/Off` (фокуса может не быть). Имя — `SaveNameFormatter.GetDisplayName` |
-| `SaveCompleteView` | `MonoBehaviour` | Всплывашка по `SaveController.OnSaveComplete`. Прогоняет массив `TweenerHub` (Back→Forward), выводит имя последнего сейва (`SaveNameFormatter.GetDisplayName`) и `Date` |
+| `SaveCompleteView` | `MonoBehaviour`, `IDataStorage` | Всплывашка по `SaveController.OnSaveComplete`. Прогоняет массив `TweenerHub` (Back→Forward), выводит имя последнего сейва (`SaveNameFormatter.GetDisplayName`) и `Date`. Хранилище `SaveSlotData` этого сейва (`GetData`, `OnUpdateLink`) для вьюшек слота; прежние данные освобождает при смене и выключении |
 | `SdkSettings` (partial) | — | Поле `saveLoadWrapperSdk` с `[ToggleButton]` и `[DefineSymbol("USING_VORTEX_SAVE_LOAD_WRAPPER")]` |
 
 ## Контракт
@@ -207,6 +217,7 @@ SaveLoad/
 - Сохранение: `SaveKindController.Save(kind, name)` → `SaveController.Save(name)`; в сводку — метаблоки `preview` и `kind` через `SaveController.AddMeta`
 - Загрузка/удаление: `SaveController.Load(guid)` / `SaveController.Remove(guid)`
 - Превью слота: `RawImage.texture = SaveSlotData.Preview`
+- Всплывашка: `SaveSlotData` последнего сейва через `IDataStorage` (`SaveCompleteView`)
 
 ### Гарантии
 - `SaveListView` фильтрует индекс до сортировки и сортирует по убыванию `UnixTimestamp`
@@ -228,6 +239,7 @@ SaveLoad/
 - Превью, тип и режим — снимок момента запроса, даже если сохранение исполнится позже из очереди
 - Старые сейвы (превью и тип в имени) читаются через запасной путь `GetPreview` / `GetKind`
 - `RemoveSaveGameHandler` пере-инициализируется на `IDataStorage.OnUpdateLink`
+- `SaveCompleteView` освобождает `SaveSlotData` прежнего сейва при смене сейва и при выключении
 
 ### Ограничения
 - Шейдер `Hidden/AlphaBlit` обязан быть в Always Included Shaders (Project Settings → Graphics)
@@ -262,5 +274,6 @@ SaveLoad/
 | `Capture()` без активных хэндлеров | `LogWarning`, возврат `null` |
 | Изменение размера экрана между кадрами | `CameraCaptureHandler.Render` пересоздаёт `RenderTexture` |
 | `Canvas.ScreenSpaceOverlay` | Захват через временную ортографическую камеру с `cullingMask = 1 << layer`, режим/`worldCamera`/`planeDistance` восстанавливаются |
+| `SaveCompleteView` до первого сохранения после включения или выключена | `GetData` — `null`, вьюшки на ней показывают пусто |
 | Disable `SaveListView` | `Dispose` запланирован через `TimeController.Call`, отписки выполняются вне `OnDisable`-кадра; включение в том же кадре снимает отложенный `Dispose` и пересобирает список |
 | Исключение при рендере слоя захвата | Канвас, камеры и `RenderTexture.active` восстанавливаются, временные ресурсы освобождаются, исключение уходит вызывающему |

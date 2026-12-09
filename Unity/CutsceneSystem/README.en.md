@@ -23,7 +23,7 @@ Out of scope:
 - **What a node is shown and voiced with.** That is the prefab content: `UIStateSwitcher` items, `AudioAdvancedControl` handlers, Spine handlers from `SpineExtensions`.
 - **The graph itself.** Its structure, validation and editor belong to [`StateGraphSystem`](../StateGraphSystem/README.en.md).
 - **Who starts a cutscene.** A script, UI or game logic calls `CutsceneBus` itself; Naninovel commands live in `NaniExtensions/CutsceneSystem`.
-- **Saving.** The show state is not saved.
+- **Saving.** The show state is not saved. Saving a cutscene together with the Naninovel script position — in [NaniExtensions/CutsceneSystem](../../NaniExtensions/CutsceneSystem/README.en.md) ("Saving a cutscene").
 - **Pause.** Freezing visuals and sound is the content handlers' job. The package does not track game pause: sounds registered with `CutsceneContentHandler` are paused by its methods, the signal comes from the content layout (see "Content sounds").
 
 ---

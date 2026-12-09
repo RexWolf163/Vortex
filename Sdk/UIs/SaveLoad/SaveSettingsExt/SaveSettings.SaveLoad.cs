@@ -19,7 +19,7 @@ namespace Vortex.Unity.SaveSystem.Presets
         [BoxGroup(MetaGroup, order: MetaGroupOrder)]
         [SerializeField, SaveMetaBlock(PreviewMetaKey)]
         [Tooltip("Превью — снимок экрана на начале сохранения.")]
-        private bool previewMeta = true;
+        private bool previewMeta;
 
         [BoxGroup(MetaGroup, order: MetaGroupOrder)]
         [SerializeField, SaveMetaBlock(KindMetaKey)]

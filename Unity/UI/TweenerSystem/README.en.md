@@ -43,7 +43,7 @@ TweenerSystem/
 ├── TweenPreset.cs              # ScriptableObject: curve, duration, switch flags
 ├── StateView.cs                # StateView<TEnum> + StateViewBase: a TweenerHub per enum state
 ├── TweenLogics/
-│   ├── ColorLogic.cs           # Color: Image, Text, TMP, SpriteRenderer
+│   ├── ColorLogic.cs           # Color: Image, RawImage, Text, TMP, SpriteRenderer
 │   ├── CanvasOpacityLogic.cs   # CanvasGroup opacity + blocksRaycasts
 │   ├── RectScaleLogic.cs       # RectTransform scale (Both/X/Y)
 │   ├── FillImageLogic.cs       # Image fillAmount
@@ -135,7 +135,7 @@ Limitations: logics must not switch off (via preset off-flags) the tweener's own
 
 | Class | Target | What It Animates |
 |-------|--------|-----------------|
-| `ColorLogic` | Image[], Text[], TMP[], SpriteRenderer[] | Color (Lerp start→end) |
+| `ColorLogic` | Image[], RawImage[], Text[], TMP[], SpriteRenderer[] | Color (Lerp start→end) |
 | `CanvasOpacityLogic` | CanvasGroup[] | `alpha`; `blocksRaycasts` managed asymmetrically (start ≠ end) |
 | `RectScaleLogic` | RectTransform[] | `localScale` (Both / X only / Y only mode) |
 | `FillImageLogic` | Image[] | `fillAmount` |

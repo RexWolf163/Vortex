@@ -1,0 +1,24 @@
+{
+    "name": "ru.vortex.sdk.savenamegenerator",
+    "rootNamespace": "",
+    "references": [
+        "GUID:a00fea34cd87e874eb05688c1583b814",
+        "GUID:e3ec030c80e9423408d9ae1a925ae80d",
+        "GUID:909c85e22a6433743bbdc4735bbe1b04",
+        "GUID:66c3850540390be44aa49f25786b3c3a",
+        "GUID:cae645d8b6fb432897f390b99edf747d",
+        "GUID:f1e680f843d477b4982469a7325c2f44",
+        "GUID:865e31c772c77e64cb48f0792a7a6a0c"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_SAVE_NAME_GENERATOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

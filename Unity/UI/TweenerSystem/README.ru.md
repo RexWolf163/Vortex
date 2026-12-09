@@ -43,7 +43,7 @@ TweenerSystem/
 ├── TweenPreset.cs              # ScriptableObject: curve, duration, switch-флаги
 ├── StateView.cs                # StateView<TEnum> + StateViewBase: TweenerHub на каждое состояние enum
 ├── TweenLogics/
-│   ├── ColorLogic.cs           # Цвет: Image, Text, TMP, SpriteRenderer
+│   ├── ColorLogic.cs           # Цвет: Image, RawImage, Text, TMP, SpriteRenderer
 │   ├── CanvasOpacityLogic.cs   # Прозрачность CanvasGroup + blocksRaycasts
 │   ├── RectScaleLogic.cs       # Масштаб RectTransform (Both/X/Y)
 │   ├── FillImageLogic.cs       # fillAmount Image
@@ -135,7 +135,7 @@ tweenerHub.Forward(true);   // мгновенный переход (skip)
 
 | Класс | Цель | Что анимирует |
 |-------|------|--------------|
-| `ColorLogic` | Image[], Text[], TMP[], SpriteRenderer[] | Цвет (Lerp start→end) |
+| `ColorLogic` | Image[], RawImage[], Text[], TMP[], SpriteRenderer[] | Цвет (Lerp start→end) |
 | `CanvasOpacityLogic` | CanvasGroup[] | `alpha`; `blocksRaycasts` управляется асимметрично (start ≠ end) |
 | `RectScaleLogic` | RectTransform[] | `localScale` (режим Both / X only / Y only) |
 | `FillImageLogic` | Image[] | `fillAmount` |

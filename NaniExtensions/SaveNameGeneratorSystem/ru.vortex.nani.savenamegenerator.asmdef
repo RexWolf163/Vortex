@@ -1,0 +1,21 @@
+{
+    "name": "ru.vortex.nani.savenamegenerator",
+    "rootNamespace": "",
+    "references": [
+        "GUID:7c2628103fad4f4dbea40f4808c544ff",
+        "GUID:5b7bd4fecb085bb41bcf12980f822ca7",
+        "GUID:08ab4e9b32bfd234da6fed8acbd71909"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_SAVE_NAME_GENERATOR",
+        "USING_NANINOVELL"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

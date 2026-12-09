@@ -15,7 +15,7 @@ namespace Vortex.Unity.SaveSystem.Presets
     ///
     /// Partial: переключатели метаблоков сводки объявляют пакеты-владельцы метаблоков в своих файлах
     /// (asmref в <c>ru.vortex.unity.settings</c>) — bool-поле с <see cref="SaveMetaBlockAttribute"/> в группе
-    /// <see cref="MetaGroup"/>, по умолчанию <c>true</c>. Кнопку On/Off добавляет
+    /// <see cref="MetaGroup"/>, значение по умолчанию выбирает пакет-владелец. Кнопку On/Off добавляет
     /// <c>SaveSettingsMetaBlockProcessor</c> (Editor).
     /// </summary>
     public partial class SaveSettings : SettingsPreset

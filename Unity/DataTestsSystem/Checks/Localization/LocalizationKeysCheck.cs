@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using UnityEditor;
-using Vortex.NaniExtensions.LocalizationSystem.Presets;
 using Vortex.Unity.DataTestsSystem.Abstractions;
 using Vortex.Unity.DataTestsSystem.Config;
 using Vortex.Unity.DataTestsSystem.Controllers;
@@ -12,12 +11,13 @@ using Vortex.Unity.DataTestsSystem.Views;
 using Vortex.Unity.DataTestsSystem.Yaml;
 using Vortex.Unity.LocalizationSystem;
 
-namespace Vortex.NaniExtensions.DataTestsLocalization
+namespace Vortex.Unity.DataTestsSystem.Checks.Localization
 {
     /// <summary>
     /// Ключи Vortex-локализации в префабах, сценах и ассетах: значение каждого поля с
     /// <see cref="LocalizationKeyAttribute"/> есть среди ключей <c>LocalizationPreset</c> (без учёта регистра,
-    /// как индекс локализации).
+    /// как индекс локализации). Пресет — любого драйвера (<see cref="LocalizationPresetAssets"/>); ключи всех
+    /// найденных пресетов объединяются.
     /// </summary>
     /// <remarks>
     /// Значения читаются из YAML: прямые поля компонента или ассета (включая вложенные классы и списки), объекты
@@ -27,7 +27,7 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
     /// </remarks>
     public sealed class LocalizationKeysCheck : IDataCheck
     {
-        public const string CheckId = "nani-localization-keys";
+        public const string CheckId = "localization-keys";
 
         private const string CategoryOk = "ok";
         private const string CategoryMissing = "missing-key";
@@ -112,20 +112,19 @@ namespace Vortex.NaniExtensions.DataTestsLocalization
 
         #region Keys
 
+        /// <summary>
+        /// Ключи всех пресетов локализации проекта; путь первого — цель находок. Исключённые папки не учитываются:
+        /// пресет — справочник ключей, а не проверяемый файл.
+        /// </summary>
         private static HashSet<string> LoadKeys(out string presetPath)
         {
             presetPath = null;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var guid in AssetDatabase.FindAssets($"t:{nameof(LocalizationPreset)}"))
+            foreach (var preset in LocalizationPresetAssets.Collect(null))
             {
-                var path = AssetDatabase.GUIDToAssetPath(guid);
-                var preset = AssetDatabase.LoadAssetAtPath<LocalizationPreset>(path);
-                if (preset == null)
-                    continue;
-                presetPath ??= path;
-                var localeData = new SerializedObject(preset).FindProperty("localeData");
-                for (var i = 0; i < localeData.arraySize; i++)
-                    keys.Add(localeData.GetArrayElementAtIndex(i).FindPropertyRelative("key").stringValue);
+                presetPath ??= preset.Path;
+                foreach (var key in LocalizationPresetAssets.Keys(preset))
+                    keys.Add(key);
             }
 
             if (presetPath == null)

@@ -1,0 +1,25 @@
+{
+    "name": "ru.vortex.sdk.playtime",
+    "rootNamespace": "",
+    "references": [
+        "GUID:66c3850540390be44aa49f25786b3c3a",
+        "GUID:a00fea34cd87e874eb05688c1583b814",
+        "GUID:e3ec030c80e9423408d9ae1a925ae80d",
+        "GUID:51467fb2383481041817716e8215bc1d",
+        "GUID:826a37b90dd7f8849a995e26104dd48e",
+        "GUID:cae645d8b6fb432897f390b99edf747d",
+        "GUID:f1e680f843d477b4982469a7325c2f44",
+        "GUID:865e31c772c77e64cb48f0792a7a6a0c",
+        "GUID:ec37981827cc88c419565420343ee58c",
+        "GUID:6115ef0c63bd0604eb3dcd1b03e2e7da"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

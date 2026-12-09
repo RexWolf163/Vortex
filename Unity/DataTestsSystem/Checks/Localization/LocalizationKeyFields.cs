@@ -6,7 +6,7 @@ using UnityEditor;
 using UnityEngine;
 using Vortex.Unity.LocalizationSystem;
 
-namespace Vortex.NaniExtensions.DataTestsLocalization
+namespace Vortex.Unity.DataTestsSystem.Checks.Localization
 {
     /// <summary>
     /// Где в сериализованных данных типа лежат ключи локализации: пути полей с <see cref="LocalizationKeyAttribute"/>
