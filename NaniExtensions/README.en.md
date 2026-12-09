@@ -7,7 +7,7 @@ Bridge between the Vortex framework and the Naninovel visual novel engine. Conta
 - Volume settings translation from Vortex to Naninovel
 - Nani scene management from Vortex (pause, stop, actor reset)
 - Multi-channel localization (default, dialogue, voice)
-- Saving Naninovel variables and the position inside a script in a Vortex save
+- Saving Naninovel variables and the position inside a script in a Vortex save (position — *experimental*)
 - Save name from the playing script (a logic for `SaveNameGeneratorSystem`)
 - Editor tools: Naninovel variables panel, script link validator
 
@@ -22,7 +22,7 @@ Out of scope: Naninovel scripts, scene content, Spine asset configuration.
 | [CutsceneSystem](CutsceneSystem/README.en.md) *(experimental)* | `ru.vortex.nani.cutscenes` | 3 | Script commands for cutscenes: `@cutscene_Play`, `@cutscene_Next`, `@cutscene_Stop`, `@cutscene_Skip` |
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Localization driver with channels |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` (+ `.editor`) | 3 | `NaniPlayerState` quest condition — reacts to Nani player start/stop; quest logics on Naninovel variables: `NaniVariableValueComparation` (compare), `NaniVariableValueWait` (wait for a comparison), `NaniExpressionComparation` (Naninovel expression with a formula check button); quest logics on scripts: `RunNaniScript` (launches a script via `NaniWrapper.PlayScript`, implements `INaniScriptLaunch`), `WaitStopNaniScript` (waits for a script to stop; with `waitSubScripts` — also for scripts it moved to via transitions, see below); the coordinator that restores a quest chain's position on load; a Data Tests check for quests with position saving (`.editor`) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
-| [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — saves/restores Nani variables via `GameController`; position saving inside a script: the save point handler, the position and scene snapshot, the seam that applies a snapshot; a Data Tests check for scripts (`.editor`) |
+| [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — saves/restores Nani variables via `GameController`; position saving inside a script *(experimental)*: the save point handler, the position and scene snapshot, the seam that applies a snapshot; a Data Tests check for scripts (`.editor`) |
 | [SaveNameGeneratorSystem](SaveNameGeneratorSystem/) | `ru.vortex.nani.savenamegenerator` | 3 | `NaniScriptSaveNameLogic` — save name logic from the playing script for the `Vortex/Sdk/SaveNameGeneratorSystem` package (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`) |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Scene-glue handlers (active speaker, dialog bubble, emotions, Z-position, gallery test tools, Naninovel input mute, script player control, the position-save sign) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Naninovel variables panel: values in Play Mode, a link map to `.nani` scripts and Vortex quests, "lost" variables. The `INaniVariableReference` contract for quest objects |
@@ -243,6 +243,8 @@ Edge cases:
 
 ### Restoring a quest chain's position
 
+> ⚠️ **Experimental feature** — part of position saving inside a script (see "SaveSystem → Position saving inside a script").
+
 `NaniSavePositionCoordinator` (internal, subscribes itself) on `QuestController.OnLoadPreparation`:
 
 1. No snapshot, or a snapshot without a source quest — does nothing (your own mechanism applies its snapshot itself).
@@ -268,6 +270,8 @@ Naninovel variables ↔ `NaniStateData` (game model).
 - `ApplyChainStartVariables(variables)` — the chain's start variables from the snapshot into `NaniStateData` and into Naninovel (rollback).
 
 ### Position saving inside a script
+
+> ⚠️ **Experimental feature.** Position saving inside a script has not been battle-tested in production. The snapshot format in the save (`NaniSaveSnapshotData`), the apply seam (`NaniSavePositionSeam`), the save point flag and the layout rules may change without backwards compatibility. This also covers the related parts: the "save position" flag on `RunNaniScript`, restoring a quest chain's position, `NaniSavePointHandler`, the Data Tests checks and cutscene saving ([CutsceneSystem](CutsceneSystem/README.en.md)). `NaniDataSaveController` (Naninovel variables) is not experimental.
 
 A save in the middle of a scene started with "save position" remembers the place in the script chain. A load returns there — to the same line or choice, with the scene, the picked choices of open nested blocks, the `@gosub` stack and the variables restored. Without the flag everything is as before: the scene from the beginning.
 

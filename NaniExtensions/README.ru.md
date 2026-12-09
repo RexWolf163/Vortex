@@ -7,7 +7,7 @@
 - Трансляция настроек громкости Vortex в Naninovel
 - Управление Nani-сценами из Vortex (пауза, стоп, сброс акторов)
 - Многоканальная локализация (общий язык, диалоги, озвучка)
-- Сохранение переменных Naninovel и позиции внутри сценария в сейве Vortex
+- Сохранение переменных Naninovel и позиции внутри сценария в сейве Vortex (позиция — *экспериментально*)
 - Имя сейва по играющему сценарию (логика для `SaveNameGeneratorSystem`)
 - Инструменты редактора: панель переменных Naninovel, валидатор связей сценариев
 
@@ -22,7 +22,7 @@
 | [CutsceneSystem](CutsceneSystem/README.ru.md) *(экспериментальный)* | `ru.vortex.nani.cutscenes` | 3 | Команды сценария для катсцен: `@cutscene_Play`, `@cutscene_Next`, `@cutscene_Stop`, `@cutscene_Skip` |
 | [LocalizationSystem](LocalizationSystem/) | `ru.vortex.nani.localization` | 2 | Драйвер локализации с каналами |
 | [QuestSystem](QuestSystem/) | `ru.vortex.nani.quests` (+ `.editor`) | 3 | Условие квеста `NaniPlayerState` — реакция на старт/стоп Nani-плеера; логики квеста по переменным Naninovel: `NaniVariableValueComparation` (сравнение), `NaniVariableValueWait` (ожидание сравнения), `NaniExpressionComparation` (выражение Naninovel с кнопкой проверки формулы); логики квеста по сценариям: `RunNaniScript` (запуск сценария через `NaniWrapper.PlayScript`, реализует `INaniScriptLaunch`), `WaitStopNaniScript` (ожидание остановки сценария; с `waitSubScripts` — и сценариев, куда он ушёл переходами, см. ниже); координатор восстановления позиции квестовой цепочки при загрузке; проверка Data Tests квестов с сохранением позиции (`.editor`) (`defineConstraints`: `USING_VORTEX_QUESTS`, `USING_NANINOVELL`) |
-| [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — сохранение/восстановление Nani-переменных через `GameController`; сохранение позиции внутри сценария: хендлер точки сохранения, снимок позиции и сцены, шов применения снимка; проверка Data Tests сценариев (`.editor`) |
+| [SaveSystem](SaveSystem/) | `ru.vortex.nani.saves` (+ `.editor`) | 3 | `NaniDataSaveController` — сохранение/восстановление Nani-переменных через `GameController`; сохранение позиции внутри сценария *(экспериментальное)*: хендлер точки сохранения, снимок позиции и сцены, шов применения снимка; проверка Data Tests сценариев (`.editor`) |
 | [SaveNameGeneratorSystem](SaveNameGeneratorSystem/) | `ru.vortex.nani.savenamegenerator` | 3 | `NaniScriptSaveNameLogic` — логика имени сейва по играющему сценарию для пакета `Vortex/Sdk/SaveNameGeneratorSystem` (`defineConstraints`: `USING_VORTEX_SAVE_NAME_GENERATOR`, `USING_NANINOVELL`) |
 | [Misc](Misc/) | `ru.vortex.nani.misc` | 3 | Точечные хэндлеры сцены (активный говорящий, баббл, эмоции, ZPosition, тестовые тулзы галереи, отключение ввода Naninovel, управление плеером сценариев, признак сохранения с позицией) |
 | [CustomVariablesDashboard](CustomVariablesDashboard/) | `ru.vortex.nani.variables.dashboard` (+ `.editor`) | 3 | Панель переменных Naninovel: значения в Play Mode, карта связей со сценариями `.nani` и квестами Vortex, «потеряшки». Контракт `INaniVariableReference` для объектов квеста |
@@ -243,6 +243,8 @@ public static event Action<string> OnVoiceStop;    // authorId говоряще�
 
 ### Восстановление позиции квестовой цепочки
 
+> ⚠️ **Экспериментальная функция** — часть сохранения позиции в сценарии (см. «SaveSystem → Сохранение позиции в сценарии»).
+
 `NaniSavePositionCoordinator` (внутренний, подписывается сам) на `QuestController.OnLoadPreparation`:
 
 1. Снимка нет или он без квеста-источника — ничего не делает (снимок своего механизма применяет сам механизм).
@@ -268,6 +270,8 @@ public static event Action<string> OnVoiceStop;    // authorId говоряще�
 - `ApplyChainStartVariables(variables)` — переменные старта цепочки из снимка в `NaniStateData` и в Naninovel (откат).
 
 ### Сохранение позиции в сценарии
+
+> ⚠️ **Экспериментальная функция.** Сохранение позиции в сценарии не прошло обкатку в продуктовой эксплуатации. Формат снимка в сейве (`NaniSaveSnapshotData`), шов применения (`NaniSavePositionSeam`), признак точки сохранения и правила вёрстки могут измениться без обратной совместимости. Это относится и к связанным частям: флагу «сохранять позицию» у `RunNaniScript`, восстановлению позиции квестовой цепочки, `NaniSavePointHandler`, проверкам Data Tests и сохранению катсцены ([CutsceneSystem](CutsceneSystem/README.ru.md)). `NaniDataSaveController` (переменные Naninovel) — не экспериментальный.
 
 Сейв посреди сцены, запущенной с «сохранять позицию», запоминает место в цепочке сценариев. Загрузка возвращает в него — на ту же реплику или выбор, с восстановленной сценой, выбранными вариантами открытых вложенных блоков, стеком `@gosub` и переменными. Без флага всё по-старому: сцена с начала.
 
