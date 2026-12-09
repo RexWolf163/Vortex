@@ -20,7 +20,7 @@ namespace Vortex.Unity.FileSystem.Bus
             root = root[.. ^1];
             root[0] += Path.DirectorySeparatorChar;
             root[^1] = "_OutputFiles";
-            _path = Path.Combine(root);
+            _path = Path.Combine(Path.Combine(root), Application.productName);
 #else
             _path = Application.persistentDataPath;
             //_path = AndroidPathResolver.GetAndroidPath();

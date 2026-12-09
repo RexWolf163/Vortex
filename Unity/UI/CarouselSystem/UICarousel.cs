@@ -61,6 +61,18 @@ namespace Vortex.Unity.UI.CarouselSystem
         [SerializeField, Tooltip("Свайп мышью / виртуальным курсором. Выключен — перетаскивание уходит родителю.")]
         private bool swipe = true;
 
+        [SerializeField, Tooltip("Множитель свайпа: сдвиг ленты = сдвиг указателя × множитель. 1 — лента идёт за указателем.")]
+        private float swipeMultiplier = 1f;
+
+        [SerializeField, Min(0f),
+         Tooltip("Инерция броска, секунды: после отпускания лента «докатывается» на скорость отпускания × инерция и " +
+                 "встаёт на ближайший к этой точке элемент. 0 — без инерции: на ближайший к центру.")]
+        private float inertia;
+
+        [SerializeField, Min(0),
+         Tooltip("Наибольшее число элементов, на которое бросок может увести ленту от элемента в центре. 0 — без ограничения.")]
+        private int maxThrowItems;
+
         [SerializeField, ValueDropdown("GetStartKeys"), Tooltip("Стартовый элемент. Пусто — первый.")]
         private string startKey = string.Empty;
 
@@ -89,6 +101,21 @@ namespace Vortex.Unity.UI.CarouselSystem
         private int _dragPointerId;
         private float _dragStartLocal;
         private float _dragStartScroll;
+
+        /// <summary>Точка прокрутки последнего шага свайпа — без заведения в период (непрерывная)</summary>
+        private float _dragLastScroll;
+
+        /// <summary>Время последнего шага свайпа, реальное</summary>
+        private float _dragLastTime;
+
+        /// <summary>Сглаженная скорость свайпа, единиц полосы в секунду реального времени</summary>
+        private float _dragVelocity;
+
+        /// <summary>Постоянная сглаживания скорости свайпа, секунды</summary>
+        private const float VelocitySmoothing = 0.05f;
+
+        /// <summary>Указатель стоял дольше этого перед отпусканием — броска нет, секунды</summary>
+        private const float ThrowIdleLimit = 0.1f;
 
         /// <summary>
         /// Точку прокрутки ставит внешний источник (<see cref="SetScroll"/>): цель — ближайший к центру экземпляр,
@@ -261,6 +288,9 @@ namespace Vortex.Unity.UI.CarouselSystem
             _dragPointerId = eventData.pointerId;
             _dragStartLocal = local;
             _dragStartScroll = _model.Scroll;
+            _dragLastScroll = _dragStartScroll;
+            _dragLastTime = Time.unscaledTime;
+            _dragVelocity = 0f;
         }
 
         public void OnDrag(PointerEventData eventData)
@@ -270,8 +300,10 @@ namespace Vortex.Unity.UI.CarouselSystem
             if (!TryGetLocal(eventData, out var local))
                 return;
 
-            var shift = local - _dragStartLocal;
-            ApplyScroll(_axis == CarouselAxis.Horizontal ? _dragStartScroll - shift : _dragStartScroll + shift);
+            var shift = (local - _dragStartLocal) * swipeMultiplier;
+            var value = _axis == CarouselAxis.Horizontal ? _dragStartScroll - shift : _dragStartScroll + shift;
+            TrackVelocity(value);
+            ApplyScroll(value);
         }
 
         public void OnEndDrag(PointerEventData eventData)
@@ -280,7 +312,125 @@ namespace Vortex.Unity.UI.CarouselSystem
                 return;
 
             _dragging = false;
-            MoveTo(FindNearestToCenter(), false);
+            var velocity = Time.unscaledTime - _dragLastTime > ThrowIdleLimit ? 0f : _dragVelocity;
+            if (inertia <= 0f || Mathf.Approximately(velocity, 0f))
+            {
+                MoveTo(FindNearestToCenter(), false);
+                return;
+            }
+
+            Throw(velocity);
+        }
+
+        /// <summary>
+        /// Скорость свайпа по непрерывной точке прокрутки, сглаженная экспоненциально (по реальному времени): рывок
+        /// одного кадра не решает бросок
+        /// </summary>
+        private void TrackVelocity(float value)
+        {
+            var now = Time.unscaledTime;
+            var dt = now - _dragLastTime;
+            if (dt <= 0f)
+            {
+                _dragLastScroll = value;
+                return;
+            }
+
+            var instant = (value - _dragLastScroll) / dt;
+            _dragVelocity = Mathf.Lerp(_dragVelocity, instant, 1f - Mathf.Exp(-dt / VelocitySmoothing));
+            _dragLastScroll = value;
+            _dragLastTime = now;
+        }
+
+        /// <summary>
+        /// Бросок: лента «докатывается» на <c>скорость × inertia</c> (не дальше <see cref="maxThrowItems"/> элементов от
+        /// элемента в центре) и встаёт на ближайший к этой точке экземпляр. Доводка — одной анимацией в сторону броска;
+        /// длительность подобрана так, чтобы начальная скорость доводки (<see cref="EaseType.OutCubic"/>) совпала со
+        /// скоростью отпускания, но не короче <c>duration</c>
+        /// </summary>
+        private void Throw(float velocity)
+        {
+            var center = FindNearestToCenter();
+            if (center == null)
+                return;
+
+            var projected = velocity * inertia;
+            if (maxThrowItems > 0)
+            {
+                var limit = OffsetAfterSteps(center, maxThrowItems, velocity > 0f ? 1 : -1);
+                projected = velocity > 0f ? Mathf.Min(projected, limit) : Mathf.Max(projected, limit);
+            }
+
+            var target = FindNearestOffset(projected, out var offset);
+            if (target == null)
+            {
+                MoveTo(center, false);
+                return;
+            }
+
+            var throwDuration = Mathf.Max(duration, 3f * Mathf.Abs(offset) / Mathf.Abs(velocity));
+            MoveTo(target, false, _model.Scroll + offset, throwDuration);
+        }
+
+        /// <summary>
+        /// Смещение (от текущей точки прокрутки) экземпляра, отстоящего от <paramref name="from"/> на
+        /// <paramref name="steps"/> элементов в сторону <paramref name="direction"/>; без цикла — не дальше края полосы
+        /// </summary>
+        private float OffsetAfterSteps(CarouselItem from, int steps, int direction)
+        {
+            var length = _model.StripLength;
+            var index = _items.IndexOf(from);
+            var offset = CarouselController.Wrap(from.Position - _model.Scroll, _cyclic ? length : 0f);
+            for (var i = 0; i < steps; i++)
+            {
+                var next = index + direction;
+                var wrap = 0f;
+                if (next < 0 || next >= _items.Count)
+                {
+                    if (!_cyclic)
+                        break;
+                    next = (next + _items.Count) % _items.Count;
+                    wrap = direction * length;
+                }
+
+                offset += _items[next].Position - _items[index].Position + wrap;
+                index = next;
+            }
+
+            return offset;
+        }
+
+        /// <summary>
+        /// Экземпляр, ближайший к точке <paramref name="projected"/> (смещение от текущей точки прокрутки), и его
+        /// смещение <paramref name="offset"/>. В цикле экземпляр берётся с любым числом оборотов — смещение может быть
+        /// больше полупериода; без цикла — как есть
+        /// </summary>
+        private CarouselItem FindNearestOffset(float projected, out float offset)
+        {
+            CarouselItem best = null;
+            offset = 0f;
+            var bestDistance = float.MaxValue;
+            var length = _model.StripLength;
+            for (var i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                var candidate = item.Position - _model.Scroll;
+                if (_cyclic && length > 0f)
+                {
+                    candidate = CarouselController.Wrap(candidate, length);
+                    candidate += length * Mathf.Round((projected - candidate) / length);
+                }
+
+                var distance = Mathf.Abs(candidate - projected);
+                if (distance >= bestDistance)
+                    continue;
+
+                best = item;
+                offset = candidate;
+                bestDistance = distance;
+            }
+
+            return best;
         }
 
         private bool TryGetLocal(PointerEventData eventData, out float local)
@@ -319,7 +469,9 @@ namespace Vortex.Unity.UI.CarouselSystem
         /// Единственная точка смены цели командой: цель и фокус — сразу, затем движение. Последняя команда
         /// побеждает: вложенная команда из оповещения сменит поколение, и эта выйдет, а кадры её твина отбросятся.
         /// </summary>
-        private void MoveTo(CarouselItem item, bool skip)
+        /// <param name="targetScroll">Точка прокрутки, в которую ехать; не задана — по кратчайшей дуге к экземпляру</param>
+        /// <param name="moveDuration">Длительность; не задана — <c>duration</c></param>
+        private void MoveTo(CarouselItem item, bool skip, float? targetScroll = null, float? moveDuration = null)
         {
             var op = ++_op;
             _dragging = false;
@@ -329,8 +481,9 @@ namespace Vortex.Unity.UI.CarouselSystem
             if (op != _op)
                 return;
 
-            var target = TargetScroll(item);
-            if (skip || duration <= 0f || !isActiveAndEnabled)
+            var target = targetScroll ?? TargetScroll(item);
+            var time = moveDuration ?? duration;
+            if (skip || time <= 0f || !isActiveAndEnabled)
             {
                 _tween.Kill();
                 ApplyScroll(target);
@@ -341,7 +494,7 @@ namespace Vortex.Unity.UI.CarouselSystem
                 {
                     if (op == _op)
                         ApplyScroll(value);
-                }, target, duration)
+                }, target, time)
                 .SetEase(ease)
                 .SetToken(destroyCancellationToken)
                 .Run();

@@ -41,7 +41,9 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
     ///    делят результат.
     ///  • База перезагружается не по таймеру, а только после событий, которые могли её изменить:
     ///    изменение проекта (создание/удаление/импорт ассетов), правка свойств пресета БД,
-    ///    Undo/Redo, смена Play Mode. Событие лишь помечает базу «грязной», сама перезагрузка —
+    ///    Undo/Redo, смена Play Mode, сигнал драйвера <see cref="IDriverEditor.OnEditorDatabaseChanged"/>
+    ///    (например, правка записей и меток Addressables, ещё не сохранённая на диск).
+    ///    Событие лишь помечает базу «грязной», сама перезагрузка —
     ///    при следующей отрисовке поля, одна на все drawer'ы, и не чаще раза в
     ///    <see cref="MinReloadIntervalSeconds"/> (печать в поле пресета не перезагружает базу
     ///    на каждый символ). Пока событий нет, отрисовка ничего не пересобирает.
@@ -71,6 +73,26 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
         }
 
         private static void MarkDirty() => _dbDirty = true;
+
+        /// <summary>Драйвер, на сигнал которого подписан drawer; сменился драйвер — подписка переносится</summary>
+        private static IDriverEditor _watchedDriver;
+
+        /// <summary>
+        /// Подписаться на сигнал драйвера «состав базы мог измениться». Драйвер берётся при отрисовке, а не при
+        /// загрузке редактора: на <c>InitializeOnLoad</c> он может быть ещё не зарегистрирован.
+        /// </summary>
+        private static void WatchDriver(IDriverEditor driver)
+        {
+            if (ReferenceEquals(driver, _watchedDriver))
+                return;
+
+            if (_watchedDriver != null)
+                _watchedDriver.OnEditorDatabaseChanged -= MarkDirty;
+            _watchedDriver = driver;
+            driver.OnEditorDatabaseChanged += MarkDirty;
+            // Сигналы до подписки пропущены — перечитать на всякий случай
+            MarkDirty();
+        }
 
         /// <summary>
         /// Правки ассетов в инспекторе (до сохранения на диск projectChanged не приходит).
@@ -208,6 +230,7 @@ namespace Vortex.Unity.DatabaseSystemEditor.Editor
         private static (string[] names, string[] guids) ResolveList(
             DbRecordAttribute attribute, IDriverEditor driver)
         {
+            WatchDriver(driver);
             var key = new CacheKey(attribute.RecordType, attribute.RecordClass, attribute.GroupByType,
                 attribute.SortByName);
             var now = EditorApplication.timeSinceStartup;

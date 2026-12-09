@@ -13,6 +13,15 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.ResourcesDriver
 {
     public partial class DatabaseDriver : IDriverEditor
     {
+        /// <summary>
+        /// Не поднимается: состав базы драйвера Resources — файлы папки, их изменения видны по событиям проекта.
+        /// </summary>
+        public event System.Action OnEditorDatabaseChanged
+        {
+            add { }
+            remove { }
+        }
+
         [InitializeOnLoadMethod]
         private static void EditorRegister()
         {

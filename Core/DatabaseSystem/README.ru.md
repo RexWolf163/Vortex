@@ -97,8 +97,11 @@ IDriver (ISystemDriver)
 
 IDriverEditor (editor-only)
 ├── GetPresetForRecord(guid)
-└── ReloadDatabase()
+├── ReloadDatabase()
+└── event OnEditorDatabaseChanged — состав базы в редакторе мог измениться
 ```
+
+`OnEditorDatabaseChanged` поднимает драйвер, когда состав базы в редакторе мог измениться так, что общие события проекта этого не покажут (например, у Addressables-драйвера — правка записей и меток, ещё не сохранённая на диск). Сама база при этом не перезагружается: событие — сигнал потребителям, кэширующим содержимое базы (выпадашка `[DbRecord]`), перечитать её. Драйвер, состав базы которого целиком виден по событиям проекта, может событие не поднимать (пустые `add`/`remove`).
 
 ### Singleton vs MultiInstance
 

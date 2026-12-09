@@ -9,7 +9,7 @@ Platform-independent resolution of the application's file output path and direct
 
 Capabilities:
 - Automatic storage path resolution at application startup
-- In editor — `_OutputFiles` folder adjacent to the project root
+- In editor — `{ProductName}` subfolder of the `_OutputFiles` folder adjacent to the project root
 - On device — `Application.persistentDataPath`
 - Directory creation at arbitrary paths
 
@@ -39,7 +39,7 @@ FileSystem/
 File system access bus. Initialized automatically via `[RuntimeInitializeOnLoadMethod]`.
 
 Path resolution:
-- **In editor:** takes `Application.dataPath`, strips the last component, replaces it with `_OutputFiles`
+- **In editor:** takes `Application.dataPath`, strips the last component, replaces it with `_OutputFiles` and appends an `Application.productName` subfolder
 - **On device:** `Application.persistentDataPath`
 
 The path is computed once and cached in `_path`. If `GetAppPath()` is called before initialization, lazy initialization runs.
@@ -63,7 +63,7 @@ Marked `[Obsolete]`. All implementation code is commented out. Not in use.
 
 | Platform | Path |
 |----------|------|
-| Editor (all platforms) | `{ProjectRoot}/_OutputFiles` |
+| Editor (all platforms) | `{ProjectRoot}/../_OutputFiles/{ProductName}` |
 | Device (all platforms) | `Application.persistentDataPath` |
 
 ---

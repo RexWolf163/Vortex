@@ -11,7 +11,7 @@ Capabilities:
 - items of different sizes, spacing, horizontal or vertical axis
 - cyclic mode: clones in whole passes until the carousel is filled with an overflow past the edge
 - commands `ScrollTo(key)`, `Next()`, `Prev()`; a new command mid-scroll continues from the current point
-- swipe via UGUI drag events — works with mouse, touch and `VirtualCursorInputModule`
+- swipe via UGUI drag events — works with mouse, touch and `VirtualCursorInputModule`; a swipe multiplier and throw inertia with a limit on the number of items passed
 - public reactive `CurrentKey` — the target's key
 - start key; re-enabling snaps instantly to the remembered target
 - external setting of the scroll point (`SetScroll`) and reading it (`Scroll`, `StripLength`)
@@ -108,6 +108,9 @@ Element                 (fixed-size RectTransform + DataStorage for the signals)
 | `range` | Distance at which the distance signal equals 1. Greater than zero |
 | `duration` / `ease` | Duration and smoothing of any transition |
 | `swipe` | Swipe. Off — dragging goes to the parent |
+| `swipeMultiplier` | Swipe multiplier: strip shift = pointer shift × multiplier. 1 by default — the strip follows the pointer |
+| `inertia` | Throw inertia, seconds. 0 by default — no inertia: after release — the item nearest to the center. See "Swipe and throw" |
+| `maxThrowItems` | The largest number of items a throw may take the strip away from the item in the center. 0 by default — no limit |
 | `startKey` | Start item; empty — the first one |
 
 ### Code
@@ -124,6 +127,19 @@ carousel.CurrentKey.OnUpdate += key => tabs.Select(key);   // target key, change
 ```
 
 `Next`/`Prev` fit button UnityEvents or an `InputActionHandler`. External UI can bind to `CurrentKey` without code — via `DataCapturer`.
+
+### Swipe and throw
+
+During a swipe the strip moves by the pointer shift × `swipeMultiplier`. On release:
+
+- **`inertia` = 0** (default) — settle onto the instance nearest to the center with the regular animation (`duration`, `ease`).
+- **`inertia` > 0** — a throw:
+  1. The strip velocity is measured during the swipe in real time and smoothed (a one-frame jerk does not decide the throw). If the pointer stood still for more than 0.1 s before release — velocity 0, regular settle to the center.
+  2. The "roll-out" point is `velocity × inertia` from the current point. With `maxThrowItems` set — no farther than that many items from the instance that was in the center.
+  3. The target is the instance nearest to the roll-out point; focus and `CurrentKey` move to it at once. The settle is one animation in the throw direction: in a cycle a throw may pass more than half a turn and does not turn back along the shortest arc; without a cycle it is clamped to the edge.
+  4. The settle duration is `3 × distance / velocity`, but not less than `duration`: with `OutCubic` easing (default) the initial settle speed matches the release velocity, no jerk. With another easing the seam may be noticeable.
+
+A starting point: `inertia` 0.15–0.3, `maxThrowItems` 2–3. Swipe fields are read live — they can be changed at runtime.
 
 ### External scroll point
 
@@ -231,6 +247,10 @@ public float StripLength { get; }                      // strip length (period i
 | `ScrollTo` with an unknown key or before build | LogError, no movement |
 | `Next`/`Prev` with no items | nothing |
 | Command during a swipe | the swipe is cancelled, the command runs |
+| Release after the pointer stopped (> 0.1 s) | no throw — settle to the item nearest to the center |
+| A throw hits `maxThrowItems` | the target is the item at the limit, the settle is shorter than the velocity asked for |
+| A throw past the strip edge without a cycle | the target is the edge item |
+| Command during a throw settle | the settle is cancelled, the command runs (as with any scroll) |
 | Command on a disabled carousel | target changes immediately; on enable — instantly at the target |
 | Disabled mid-scroll | scroll cancelled; on enable — instantly at the target |
 | Swipe off or not the left button | dragging goes to the nearest parent drag handler, clicks inside items are not suppressed |

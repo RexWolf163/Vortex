@@ -5,6 +5,7 @@ using System.Linq;
 using UnityEngine;
 #if ENABLE_ADDRESSABLES
 using UnityEngine.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings;
 #endif
 using Vortex.Core.DatabaseSystem;
 using Vortex.Core.DatabaseSystem.Bus;
@@ -19,6 +20,40 @@ namespace Vortex.Unity.DatabaseSystem.Drivers.AddressablesDriver
 {
     public partial class DatabaseDriver : IDriverEditor
     {
+        /// <summary>
+        /// Поднимается на правках Addressables, которые могут поменять состав базы: запись создана, добавлена,
+        /// перенесена, удалена или изменена (метки), удалена группа или метка, пакетная правка. Такие правки меняют
+        /// группы Addressables в памяти — до сохранения на диск событий проекта о них нет.
+        /// </summary>
+        public event Action OnEditorDatabaseChanged;
+
+#if ENABLE_ADDRESSABLES
+        [InitializeOnLoadMethod]
+        private static void SubscribeAddressablesChanges()
+        {
+            AddressableAssetSettings.OnModificationGlobal -= OnAddressablesModified;
+            AddressableAssetSettings.OnModificationGlobal += OnAddressablesModified;
+        }
+
+        private static void OnAddressablesModified(AddressableAssetSettings settings,
+            AddressableAssetSettings.ModificationEvent modification, object data)
+        {
+            switch (modification)
+            {
+                case AddressableAssetSettings.ModificationEvent.EntryCreated:
+                case AddressableAssetSettings.ModificationEvent.EntryAdded:
+                case AddressableAssetSettings.ModificationEvent.EntryMoved:
+                case AddressableAssetSettings.ModificationEvent.EntryRemoved:
+                case AddressableAssetSettings.ModificationEvent.EntryModified:
+                case AddressableAssetSettings.ModificationEvent.GroupRemoved:
+                case AddressableAssetSettings.ModificationEvent.LabelRemoved:
+                case AddressableAssetSettings.ModificationEvent.BatchModification:
+                    Instance.OnEditorDatabaseChanged?.Invoke();
+                    break;
+            }
+        }
+#endif
+
         [InitializeOnLoadMethod]
         private static void EditorRegister()
         {

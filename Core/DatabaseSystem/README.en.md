@@ -97,8 +97,11 @@ IDriver (ISystemDriver)
 
 IDriverEditor (editor-only)
 ├── GetPresetForRecord(guid)
-└── ReloadDatabase()
+├── ReloadDatabase()
+└── event OnEditorDatabaseChanged — the database contents in the editor may have changed
 ```
+
+`OnEditorDatabaseChanged` is raised by the driver when the database contents in the editor may have changed in a way that project-wide events do not show (e.g. for the Addressables driver — edits of entries and labels not yet saved to disk). The database itself is not reloaded: the event is a signal for consumers caching the database contents (the `[DbRecord]` dropdown) to re-read it. A driver whose database contents are fully visible through project events may never raise it (empty `add`/`remove`).
 
 ### Singleton vs MultiInstance
 

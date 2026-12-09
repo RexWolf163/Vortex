@@ -11,7 +11,8 @@ namespace Vortex.NaniExtensions.Misc
     /// <summary>
     /// Показывает признак «сохранение с позицией допустимо» (<see cref="NaniWrapper.SavePositionAllowed"/>) свитчером:
     /// <see cref="SwitcherState.On"/> — горит, <see cref="SwitcherState.Off"/> — погашен. Вёрстка гейтит им сохранение
-    /// во время сцены.
+    /// во время сцены. В частности, <see cref="SwitcherState.Off"/> — нет ни одной активной простой точки сохранения
+    /// (<c>NaniSavePointHandler</c>) или есть хотя бы одна активная инверсная.
     /// </summary>
     /// <remarks>
     /// Признак погашен и вне сцены (плеер не работает), и в окне запуска/восстановления — вторую ось «идёт сцена»
