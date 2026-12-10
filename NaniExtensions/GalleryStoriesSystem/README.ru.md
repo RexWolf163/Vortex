@@ -4,10 +4,10 @@
 
 | Часть | Namespace | Assembly |
 |---|---|---|
-| Модель, пресет, контроллер воспроизведения | `Vortex.NaniExtensions.GalleryStoriesSystem.Models`, `.Presets`, `.Controllers` | `ru.vortex.nani.gallery.stories` |
+| Модель, пресет, контроллер воспроизведения, сортировщик | `Vortex.NaniExtensions.GalleryStoriesSystem.Models`, `.Presets`, `.Controllers`, `.Comparers` | `ru.vortex.nani.gallery.stories` |
 
 Лежит в `Assets/Vortex/NaniExtensions/GalleryStoriesSystem/`: `Models/` — модель карточки, `Presets/` — пресет и его
-самопроверка, `Controllers/` — контроллер воспроизведения. Сборка собирается только при подключённом Naninovel
+самопроверка, `Controllers/` — контроллер воспроизведения, `Comparers/` — сортировщик по оркестратору катсцен. Сборка собирается только при подключённом Naninovel
 (`defineConstraints: USING_NANINOVELL`).
 
 Пакет — часть комплекта галереи [GallerySystem](../../Sdk/GallerySystem/README.ru.md).
@@ -31,6 +31,7 @@
   Naninovel сбрасывается — сценарий карточки играет на чистой сцене (переменные Naninovel не сбрасываются).
 - «Своё» различается по карточке, а не по пути: две карточки с одним сценарием не путаются; переходы `@goto`/`@gosub` внутри
   сценария считаются своими.
+- Сортировщик галереи `GalleryCardSortByOrchestrator`: карточки в порядке записей оркестратора катсцен.
 
 Вне ответственности:
 
@@ -51,7 +52,8 @@
 |---|---|
 | Naninovel (`Engine`, `ScriptPlayer`, `Script`, `Configuration`, `ScriptsConfiguration`, `ResourcePopup`) | Проигрывание сценария, выбор и проверка пути в инспекторе |
 | `Vortex.NaniExtensions.Core` (`NaniWrapper`) | Шлюз запуска, корень цепочки, «Нани играет», события останова, сброс сцены |
-| `Vortex.Sdk.GallerySystem` (`IGalleryCard`) | Контракт карточки галереи |
+| `Vortex.Sdk.GallerySystem` (`IGalleryCard`, `IGalleryCardComparer`) | Контракт карточки галереи и сортировщика |
+| `Vortex.Unity.CutsceneSystem` (`CutsceneBus.IndexOf`) | Порядок индекса оркестратора катсцен для сортировщика |
 | `Vortex.Core.DatabaseSystem` (`Record`) | Запись базы |
 | `Vortex.Unity.DatabaseSystem` (`RecordPreset<T>`) | Пресет записи |
 | `ru.vortex.system`, `ru.vortex.unity.extensions` | Базовые типы записи и пресета (`SystemModel`, `SoData`) |
@@ -94,6 +96,19 @@
 Статус пересчитывается при каждой отрисовке инспектора, без кэша: после удаления сценария он обновится со следующим событием
 инспектора.
 
+### Порядок карточек как в оркестраторе
+
+В поле `sorter` галереи (`GalleryView`) выбрать `GalleryCardSortByOrchestrator` — настроек у него нет. Порядок он берёт с
+шины катсцен (`CutsceneBus.IndexOf`), куда его публикует оркестратор, занявший слот; ссылок на оркестратор сортировщик не
+держит.
+
+- Сначала карточки, имя которых — ключ записи индекса, в порядке записей; затем карточки без записи — по имени посимвольно.
+- Переставили записи в оркестраторе — изменился порядок галереи (со следующей сборки сетки).
+- Слот шины пуст (оркестратора на сцене нет или он выключен) — все карточки по имени, без сообщения в лог. Оркестратор
+  должен быть включён, пока собирается сетка галереи.
+- Сортировщик работает с любыми карточками по имени, но смысл у порядка есть только там, где имя карточки — ключ катсцены
+  (сюжетные карточки).
+
 ---
 
 ## Архитектура
@@ -105,6 +120,9 @@ GalleryStoryCardPreset (SO, запись базы)  ── partial: статус
 GalleryStoryCard (модель, IGalleryCard)
     ├── Show() → GalleryStoryCardController.Show(this)
     └── Hide() → GalleryStoryCardController.Hide(this)
+
+GalleryCardSortByOrchestrator (IGalleryCardComparer, без полей)
+    └── Compare → CutsceneBus.IndexOf(card.Name): место в индексе; нет — после всех; затем имя посимвольно
 
 GalleryStoryCardController (internal static) — одна текущая карточка на игру
     ├── Show: путь пуст / движок не готов → LogError
@@ -216,3 +234,5 @@ GalleryStoryCardController (internal static) — одна текущая кар�
 | Замена играющей карточки другой | Пары `OnNaniStop` / `OnNaniStart` нет — для подписчиков показ непрерывен. |
 | Две карточки галереи с одним именем (в том числе сюжетная и арт-карточка) | Метки и выбор в галерее их не различают. Ловит тест Data Tests «Gallery» («Дубль имени»). |
 | Выключение перезагрузки домена (Enter Play Mode) | Контроллер сбрасывает слот и подписку при входе в Play Mode. |
+| Сортировщик по оркестратору, а слот шины катсцен пуст | Все карточки по имени посимвольно, сообщения в лог нет. |
+| Карточки нет в индексе оркестратора | Идёт после карточек из индекса, среди таких — по имени. |

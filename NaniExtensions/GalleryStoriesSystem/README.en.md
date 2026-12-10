@@ -4,10 +4,10 @@
 
 | Part | Namespace | Assembly |
 |---|---|---|
-| Model, preset, playback controller | `Vortex.NaniExtensions.GalleryStoriesSystem.Models`, `.Presets`, `.Controllers` | `ru.vortex.nani.gallery.stories` |
+| Model, preset, playback controller, sorter | `Vortex.NaniExtensions.GalleryStoriesSystem.Models`, `.Presets`, `.Controllers`, `.Comparers` | `ru.vortex.nani.gallery.stories` |
 
 Located in `Assets/Vortex/NaniExtensions/GalleryStoriesSystem/`: `Models/` — card model, `Presets/` — preset and its self-check,
-`Controllers/` — playback controller. The assembly compiles only when Naninovel is present
+`Controllers/` — playback controller, `Comparers/` — sorter by the cutscene orchestrator. The assembly compiles only when Naninovel is present
 (`defineConstraints: USING_NANINOVELL`).
 
 The package is part of the [GallerySystem](../../Sdk/GallerySystem/README.en.md) gallery set.
@@ -31,6 +31,7 @@ Features:
   Naninovel scene is reset — the card's script plays on a clean scene (Naninovel variables are not reset).
 - "Own" is told apart by the card, not by the path: two cards with the same script are not confused; `@goto`/`@gosub` jumps
   inside the script count as own.
+- Gallery sorter `GalleryCardSortByOrchestrator`: cards in the order of the cutscene orchestrator entries.
 
 Out of scope:
 
@@ -51,7 +52,8 @@ Out of scope:
 |---|---|
 | Naninovel (`Engine`, `ScriptPlayer`, `Script`, `Configuration`, `ScriptsConfiguration`, `ResourcePopup`) | Script playback, path selection and check in the inspector |
 | `Vortex.NaniExtensions.Core` (`NaniWrapper`) | Start gate, chain root, "Nani is playing", stop events, scene reset |
-| `Vortex.Sdk.GallerySystem` (`IGalleryCard`) | Gallery card contract |
+| `Vortex.Sdk.GallerySystem` (`IGalleryCard`, `IGalleryCardComparer`) | Gallery card and sorter contracts |
+| `Vortex.Unity.CutsceneSystem` (`CutsceneBus.IndexOf`) | Cutscene orchestrator index order for the sorter |
 | `Vortex.Core.DatabaseSystem` (`Record`) | Database record |
 | `Vortex.Unity.DatabaseSystem` (`RecordPreset<T>`) | Record preset |
 | `ru.vortex.system`, `ru.vortex.unity.extensions` | Base types of the record and the preset (`SystemModel`, `SoData`) |
@@ -94,6 +96,18 @@ The status is shown under the `scriptPath` field; the Data Tests check reports t
 The status is recomputed on every inspector repaint, without a cache: after a script is deleted it updates with the next
 inspector event.
 
+### Card order as in the orchestrator
+
+In the gallery's (`GalleryView`) `sorter` field pick `GalleryCardSortByOrchestrator` — it has no settings. It takes the order
+from the cutscene bus (`CutsceneBus.IndexOf`), where the orchestrator holding the slot publishes it; the sorter keeps no
+reference to the orchestrator.
+
+- First the cards whose name is an index entry key, in entry order; then the cards without an entry — by name, ordinal.
+- Reordering the entries in the orchestrator reorders the gallery (from the next grid build).
+- The bus slot is empty (no orchestrator in the scene or it is disabled) — all cards by name, nothing in the log. The
+  orchestrator must be enabled while the gallery grid is built.
+- The sorter works with any cards by name, but the order only makes sense where the card name is a cutscene key (story cards).
+
 ---
 
 ## Architecture
@@ -105,6 +119,9 @@ GalleryStoryCardPreset (SO, database record)  ── partial: path status + ISel
 GalleryStoryCard (model, IGalleryCard)
     ├── Show() → GalleryStoryCardController.Show(this)
     └── Hide() → GalleryStoryCardController.Hide(this)
+
+GalleryCardSortByOrchestrator (IGalleryCardComparer, no fields)
+    └── Compare → CutsceneBus.IndexOf(card.Name): place in the index; absent — after all; then the name, ordinal
 
 GalleryStoryCardController (internal static) — one current card per game
     ├── Show: empty path / engine not ready → LogError
@@ -216,3 +233,5 @@ and the story script ends with `@return`:
 | A playing card replaced by another | There is no `OnNaniStop` / `OnNaniStart` pair — subscribers see one continuous show. |
 | Two gallery cards with the same name (including a story card and an art card) | Marks and gallery selection cannot tell them apart. Caught by the Data Tests test "Gallery" («Дубль имени»). |
 | Domain reload disabled (Enter Play Mode) | The controller resets its slot and subscription on entering Play Mode. |
+| Sorter by the orchestrator while the cutscene bus slot is empty | All cards by name, ordinal; nothing in the log. |
+| A card is not in the orchestrator index | Goes after the cards from the index, by name among such cards. |

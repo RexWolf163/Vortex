@@ -78,7 +78,7 @@ An object with `CutsceneOrchestrator`:
 
 | Field | Purpose |
 |---|---|
-| `cutscenes` | index: cutscene key and its content prefab handle. Keys are unique: on a duplicate the editor warns, the first entry is opened |
+| `cutscenes` | index: cutscene key and its content prefab handle. Keys are unique: on a duplicate the editor warns, the first entry is opened. The orchestrator publishes the entry order on the bus (`CutsceneBus.IndexOf`) — e.g. the story gallery sorter orders cards by it |
 | `switcher` | orchestrator state switcher: Off / Loading / On |
 | `target` | where content is placed; unset — under the orchestrator itself |
 
@@ -138,6 +138,7 @@ The dependency is one-way: the orchestrator knows the bus, the bus knows only th
 | Slot | a single holder; while taken, a second candidate is refused |
 | Requests | `Open`, `Next`, `Next(node)`, `SetNode`, `Skip`. The bus passes them to the slot holder as events at once and forgets them |
 | Show data | current node name (`Control`). Written by the slot holder |
+| Index order | a cutscene's place in the slot holder's index (`IndexOf(key)`): the number of the first entry with this key, `-1` — no such key or the slot is empty. The holder publishes it on taking the slot; it is reset when the slot is freed. Empty keys are skipped, a duplicate gets the first entry's number |
 | "Next" lock | `IsLocked`: a node with an auto transition is still playing. Taken and released by auto-transition sources; the orchestrator does not read it |
 | Show events | `OnShowOpening`, `OnShowStarted`, `OnShowFinished`. Raised by the slot holder |
 
@@ -304,7 +305,7 @@ On `OnDisable` the orchestrator unsubscribes from requests and frees the slot at
 - **A running show** closes at once, `OnShowFinished` is raised right there; loading is cancelled.
 - **Pending opens** get `OnShowFinished`.
 
-The slot is free from the moment of disabling: another orchestrator may take it at once. An orchestrator re-enabled takes the slot again.
+The slot is free from the moment of disabling: another orchestrator may take it at once. An orchestrator re-enabled takes the slot again. The index order leaves the slot with the orchestrator and comes back with the new holder.
 
 ---
 
@@ -360,7 +361,9 @@ The slot is free from the moment of disabling: another orchestrator may take it 
 | `Open` with an empty slot | `Debug.LogError` at once, `OnShowFinished(key)` at frame end. An orchestrator enabled later in the same frame does not get this open |
 | An `OnShowFinished` subscriber opens a cutscene on every event | at most one open per frame: a refusal produced by the handler is raised next pass |
 | Key missing from the index, prefab not set | `Debug.LogError`, `OnShowFinished(key)` |
-| Duplicate key in the index | editor warning; the first entry opens |
+| Duplicate key in the index | editor warning; the first entry opens, `IndexOf` returns its number |
+| `IndexOf` with an empty slot, an empty or unknown key | `-1` |
+| The index is edited in the inspector during play | the bus holds the order from the moment the slot was taken; the new one — after the orchestrator is disabled and enabled |
 | `Open` while a cutscene runs | the previous one closes (`OnShowFinished`), then the new one starts loading in the same pass |
 | `Open` while the previous one loads | loading is cancelled (`OnShowFinished`), then the new one starts loading |
 | Two `Open` in a frame | the last one opens; the first gets `OnShowFinished` |
@@ -417,6 +420,7 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         public static CutsceneControl Control { get; }
         public static bool IsActive { get; }      // open accepted, content loading or show running
         public static BoolData IsLocked { get; }  // "next" lock (MultiLock): a node with an auto transition is playing
+        public static int IndexOf(string key);    // a cutscene's place in the orchestrator index; -1 — no key or empty slot
 
         public static event Action<string> OnShowOpening;    // parameter — cutscene key
         public static event Action<string> OnShowStarted;    // parameter — cutscene key
