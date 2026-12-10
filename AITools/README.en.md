@@ -5,14 +5,15 @@
 
 ## Purpose
 
-Toolkit for interacting with external code analysis systems (LLM). Aggregates source code and documentation from a specified directory into text artifacts suitable for passing to a language model. Includes a ready-made prompt for documentation generation.
+Toolkit for working with language models on Vortex Framework projects: Claude Code skills that package Vortex methodologies, rules for writing package documentation, and a utility that aggregates source code and documentation into text artifacts for passing to a model.
 
 Capabilities:
+- Claude Code skills: layer detection, initial architecture, TZ design with a threat model, layer-by-layer code build from a TZ, code quality and correctness evaluation
+- Rules for writing README documentation of Vortex packages
 - Aggregation of all `.cs` and `.md` files from the selected folder into a single text file
 - Recursive subdirectory traversal preserving relative paths
 - Separate artifacts for code and documentation
 - Results placed outside the project tree (excluded from VCS and build)
-- Ready-made prompt for documentation generation
 
 Out of scope:
 - Interaction with language model APIs
@@ -29,14 +30,11 @@ Out of scope:
 ```
 AITools/
 ├── AIContextCreator.cs                  # Editor-only aggregation utility
-├── Prompt create docs.md               # Prompt: documentation generation
-├── ClaudeCodeSkills/                    # Skills for Claude Code (+ its own README)
-└── ZCodeSkills/                         # The same skills adapted for ZCode (+ its own README)
+├── Prompt create docs.md               # Package documentation rules
+└── ClaudeCodeSkills/                    # Skills for Claude Code (+ its own README)
 ```
 
 The [ClaudeCodeSkills](ClaudeCodeSkills/) subpackage contains a set of Claude Code skills that package Vortex methodologies (layer detection, initial architecture, TZ design with a threat model, layer-by-layer code build from a TZ, quality evaluation) into an executable format. See its own README for details.
-
-The [ZCodeSkills](ZCodeSkills/) subpackage is an adaptation of the code evaluation and TZ design skills for ZCode: the canon is the same, the packaging is `SKILL.md` + `references/`. See its own README for details.
 
 ### AIContextCreator
 
@@ -57,14 +55,10 @@ Format of each file in the artifact:
 <file contents>
 ```
 
-## Ready-Made Prompt
-
-The package includes a prompt file for use with language models.
-
 ### Prompt create docs.md
 
-Rules for README documentation formatting for Vortex Framework packages:
-- Structure of 8 sections (purpose → dependencies → architecture → contract → usage → edge cases)
+Rules for README documentation of Vortex Framework packages:
+- 8-section structure (purpose → dependencies → usage → architecture → contract → editor tools → edge cases)
 - Style: academic, factual, no marketing
 - Rules for multi-component systems and debug sections
 - Core/Unity documentation separation
@@ -72,14 +66,14 @@ Rules for README documentation formatting for Vortex Framework packages:
 ## Contract
 
 ### Input
-- One selected folder in the Project Window
+- A single selected folder in the Project Window
 
 ### Output
 - Two text files outside the project (`.cs` and `.md` artifacts)
 
 ### Constraints
 - Editor mode only
-- Exactly one folder in selection
+- Exactly one folder in the selection
 - Files must be inside `Assets/`
 
 ## Edge Cases
@@ -87,7 +81,7 @@ Rules for README documentation formatting for Vortex Framework packages:
 | Situation | Behavior |
 |-----------|----------|
 | 0 or >1 objects selected | Menu item unavailable (validate) |
-| File selected instead of folder | Menu item unavailable |
-| Folder contains no .cs/.md | `LogWarning`, artifact not created |
-| File read error | `LogWarning` for file, remaining files processed |
+| A file is selected instead of a folder | Menu item unavailable |
+| Folder contains no .cs/.md | `LogWarning`, no artifact created |
+| File read error | `LogWarning` for the file, the rest are processed |
 | >100 files | Async yield every 100 files |
