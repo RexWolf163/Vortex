@@ -46,7 +46,8 @@ namespace Vortex.Unity.UI.CarouselSystem
         [SerializeField, Tooltip("Отступ между соседними элементами (в зацикленном режиме — и на шве).")]
         private float spacing;
 
-        [SerializeField, Tooltip("Заход за край в зацикленном режиме: насколько клоны заполняют полосу дальше краёв карусели.")]
+        [SerializeField,
+         Tooltip("Заход за край в зацикленном режиме: насколько клоны заполняют полосу дальше краёв карусели.")]
         private float overflow = 100f;
 
         [SerializeField, Tooltip("Дистанция от центра, на которой удалённость равна 1. Больше нуля.")]
@@ -61,7 +62,8 @@ namespace Vortex.Unity.UI.CarouselSystem
         [SerializeField, Tooltip("Свайп мышью / виртуальным курсором. Выключен — перетаскивание уходит родителю.")]
         private bool swipe = true;
 
-        [SerializeField, Tooltip("Множитель свайпа: сдвиг ленты = сдвиг указателя × множитель. 1 — лента идёт за указателем.")]
+        [SerializeField,
+         Tooltip("Множитель свайпа: сдвиг ленты = сдвиг указателя × множитель. 1 — лента идёт за указателем.")]
         private float swipeMultiplier = 1f;
 
         [SerializeField, Min(0f),
@@ -70,7 +72,8 @@ namespace Vortex.Unity.UI.CarouselSystem
         private float inertia;
 
         [SerializeField, Min(0),
-         Tooltip("Наибольшее число элементов, на которое бросок может увести ленту от элемента в центре. 0 — без ограничения.")]
+         Tooltip(
+             "Наибольшее число элементов, на которое бросок может увести ленту от элемента в центре. 0 — без ограничения.")]
         private int maxThrowItems;
 
         [SerializeField, ValueDropdown("GetStartKeys"), Tooltip("Стартовый элемент. Пусто — первый.")]
@@ -123,6 +126,25 @@ namespace Vortex.Unity.UI.CarouselSystem
         /// </summary>
         private bool _free;
 
+        /// <summary>Ключи построенных элементов в порядке полосы, без клонов</summary>
+        private readonly List<string> _keys = new();
+
+        /// <summary>
+        /// Ключи построенных элементов в порядке полосы, каждый один раз (клоны зацикленного режима не повторяют).
+        /// Пропущенные при построении записи сюда не входят. До построения — пусто.
+        /// </summary>
+        public IReadOnlyList<string> Keys => _keys;
+
+        /// <summary>Иконки построенных элементов по ключу (только заданные)</summary>
+        private readonly Dictionary<string, Sprite> _icons = new();
+
+        /// <summary>
+        /// Иконка построенного элемента из его записи списка. <c>null</c> — иконка не задана, ключ неизвестен
+        /// или карусель ещё не построена.
+        /// </summary>
+        public Sprite GetIcon(string key) =>
+            key != null && _icons.TryGetValue(key, out var icon) ? icon : null;
+
         /// <summary>Ключ цели прокрутки (<c>""</c>, если элементов нет). Меняется сразу на цели команды.</summary>
         public StringData CurrentKey => _model.CurrentKey;
 
@@ -146,8 +168,13 @@ namespace Vortex.Unity.UI.CarouselSystem
         /// <summary>
         /// Прокрутить к ближайшему экземпляру с ключом <paramref name="key"/>. Неизвестный ключ — ошибка в лог, без движения.
         /// </summary>
+        public void ScrollTo(string key) => ScrollTo(key, false);
+
+        /// <summary>
+        /// Прокрутить к ближайшему экземпляру с ключом <paramref name="key"/>. Неизвестный ключ — ошибка в лог, без движения.
+        /// </summary>
         /// <param name="skip">Встать мгновенно, без анимации.</param>
-        public void ScrollTo(string key, bool skip = false)
+        public void ScrollTo(string key, bool skip)
         {
             var item = FindNearest(key);
             if (item == null)
@@ -221,6 +248,18 @@ namespace Vortex.Unity.UI.CarouselSystem
             BuildItems(prefab => Instantiate(prefab, content, false), Destroy, _items, _storages);
             _model.SetItems(_items);
             _model.ApplyLayout(_spacing, _cyclic);
+
+            // Первый проход идёт впереди клонов: первое появление ключа — его место на полосе
+            var seen = new HashSet<string>();
+            foreach (var item in _items)
+                if (seen.Add(item.Key))
+                    _keys.Add(item.Key);
+
+            // Повтор ключа в списке пропускается при построении — иконка берётся из первой записи, как и префаб
+            foreach (var entry in entries)
+                if (entry != null && seen.Remove(entry.Key) && entry.Icon != null)
+                    _icons.Add(entry.Key, entry.Icon);
+
             _built = true;
 
             _model.SetTarget(FindStart(_items));

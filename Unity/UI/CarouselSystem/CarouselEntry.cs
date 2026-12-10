@@ -7,7 +7,8 @@ namespace Vortex.Unity.UI.CarouselSystem
     /// <summary>
     /// Запись списка карусели: привязка ключа элемента к его префабу в том виде, как её задал разработчик.
     /// Ключ — имя элемента для команд, стартового выбора и текущего ключа карусели;
-    /// префаб — шаблон экземпляров элемента (включая клоны зацикленного режима).
+    /// префаб — шаблон экземпляров элемента (включая клоны зацикленного режима);
+    /// иконка — необязательная картинка элемента для внешнего UI.
     /// </summary>
     /// <remarks>
     /// Запись ничего не проверяет: пустой и повторный ключ диагностирует карусель при построении.
@@ -22,10 +23,16 @@ namespace Vortex.Unity.UI.CarouselSystem
         [SerializeField, Tooltip("Префаб элемента. На корне — RectTransform и DataStorage под сигналы карусели.")]
         private GameObject prefab;
 
+        [SerializeField, Tooltip("Иконка элемента для внешнего UI (кнопки CarouselButtonsView). Необязательна.")]
+        private Sprite icon;
+
         /// <summary>Ключ как задан в списке.</summary>
         internal string Key => key;
 
         /// <summary>Префаб как задан в списке.</summary>
         internal GameObject Prefab => prefab;
+
+        /// <summary>Иконка как задана в списке; может быть <c>null</c>.</summary>
+        internal Sprite Icon => icon;
     }
 }

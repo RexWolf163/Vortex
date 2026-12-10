@@ -16,6 +16,8 @@ Capabilities:
 - start key; re-enabling snaps instantly to the remembered target
 - external setting of the scroll point (`SetScroll`) and reading it (`Scroll`, `StripLength`)
 - `CarouselDriftHandler` — slow scrolling at a constant speed and following a master carousel with a factor
+- `CarouselButtonsView` — a switch button per item: text — the key, click — scroll to it, switcher — selection
+- a list of built item keys (`Keys`)
 - editor buttons "Build" / "Clear" for a visual check of art seams
 
 Out of scope:
@@ -29,6 +31,7 @@ Out of scope:
 | Dependency | Purpose |
 |---|---|
 | `Vortex.Unity.UI.Misc` | `DataStorage` — signal storage on the item root |
+| `Vortex.Unity.UI.UIComponents` | `UIComponent` — the `CarouselButtonsView` button template |
 | `Vortex.Unity.UI.TweenerSystem.UniTaskTweener` | `AsyncTween`, `EaseType` — scrolling |
 | `Vortex.Core.Extensions.ReactiveValues` | `FloatData`, `BoolData`, `StringData` with owner protection |
 | `Vortex.Unity.Extensions.ReactiveValues` | `Vector2Data` |
@@ -51,7 +54,8 @@ CarouselSystem/
 ├── CarouselController.Layout.cs     # layout and signals: Wrap, ApplyLayout, ApplySignals
 ├── UICarousel.cs                    # component: build, commands, tween, swipe, external scroll point, lifecycle
 ├── UICarousel.Editor.cs             # editor: "Build" / "Clear", warning, start key dropdown
-└── CarouselDriftHandler.cs          # handler: constant-speed drift + following a master
+├── CarouselDriftHandler.cs          # handler: constant-speed drift + following a master
+└── CarouselButtonsView.cs           # view: switch buttons for the carousel items
 ```
 
 Models are passive: `public get; internal set;` properties, no logic. Only `CarouselController` writes to them — through setters and a private static owner key that locks every reactive value. There is no bus, config or preset: this is a scene component, and there can be several carousels.
@@ -174,6 +178,29 @@ Every frame (`LateUpdate`, after the master's tween and swipe of that frame) the
 - a zero shift per frame (pause on game time, master at rest, speed 0) leaves the slave untouched;
 - the slave's focus and `CurrentKey` are the instance nearest to the center (see "External scroll point"): item signals work as usual.
 
+### `CarouselButtonsView` — item buttons
+
+Fills a container with buttons — one per carousel item, in strip order (`Keys`): the button text is the item key, a click calls `ScrollTo(key)`, the button switcher shows whether its item is selected.
+
+| Field | Description |
+|---|---|
+| `carousel` | The carousel |
+| `container` | `RectTransform` the buttons are placed into. Arrangement is up to the layout (e.g. a `LayoutGroup`) |
+| `buttonPrefab` | The button template — a `UIComponent` |
+| `selectedState` | Switcher state number for the current item's button, 1 by default |
+| `unselectedState` | Switcher state number for the other buttons, 0 by default |
+
+Button template (`UIComponent`):
+- text (position 0) — receives the key via `SetText`. With the component's localization on, the key is translated; if keys are not localization keys, turn it off on the template;
+- button (position 0) — the scroll-to-item action;
+- switcher (position 0) — `selectedState` / `unselectedState`.
+
+Behaviour:
+- Buttons are built once, when the carousel is already built: on the view's `Start` or, if the carousel is not built by then, on the view's next enable. No rebuild — the carousel's items do not change after building.
+- Buttons are appended to the end of the container; its existing children are left untouched.
+- The selected item is `CurrentKey`: the highlight switches immediately on a command or swipe, not when the scroll ends.
+- While enabled, the view is subscribed to `CurrentKey`; on enable the switchers are set from the current key.
+
 ### Editor
 
 - **Build** — builds instances the same way as at runtime (with clones, start item centred), keeping the prefab link. Signals and storages are not touched. One Undo operation.
@@ -217,9 +244,12 @@ public bool IsBuilt { get; }                           // Awake has run
 public bool IsCyclic { get; }                          // cyclic mode as snapshotted at build
 public float Scroll { get; }                           // strip coordinate at the center; in a cycle — [0, StripLength)
 public float StripLength { get; }                      // strip length (period in a cycle); empty — 0
+public IReadOnlyList<string> Keys { get; }             // built item keys in strip order, no clones; empty before build
 ```
 
-`CarouselDriftHandler` has no public API — inspector fields only.
+`Keys` does not include entries skipped at build time (list errors).
+
+`CarouselDriftHandler` and `CarouselButtonsView` have no public API — inspector fields only.
 
 ---
 
@@ -263,3 +293,6 @@ public float StripLength { get; }                      // strip length (period i
 | `CarouselDriftHandler`: master is the slave itself | LogError, the handler disables itself |
 | `CarouselDriftHandler`: master disabled or not built | drift only; once the master appears, following starts from its current point |
 | `CarouselDriftHandler`: a cyclic master jumped more than half a period in one frame | the increment is taken along the shortest arc — the slave moves the opposite way |
+| `CarouselButtonsView`: carousel, container or template not set | LogError once, no buttons are built |
+| `CarouselButtonsView`: the carousel is not built at the view's `Start` | buttons are built on the view's next enable; if the view is never re-enabled — no buttons |
+| `CarouselButtonsView`: the template has no switcher | a `UIComponent` warning in the log on every key change; text and click work |

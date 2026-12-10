@@ -63,7 +63,7 @@ The whole Nani package family is activated via the `USING_NANINOVELL` symbol, se
 | `SetChainState(ticket, root, resumable, guid, ordinal, variables)` | Set the chain state under a ticket; a `null` root — no chain |
 | `ChainRootScript` | Root of the script chain: the path of the last start through `PlayScript`; `null` after the chain stops, a new game, a load and a session exit — see "Chain root" |
 | `TryGetResumableChain(out root, out guid, out ordinal, out variables)` | The state of a chain started with position saving, in one read; `false` — no such chain |
-| `AddSavePoint(holder)` / `RemoveSavePoint(holder)` / `SavePositionAllowed` | Position save points and the "saving with position allowed" sign — see SaveSystem |
+| `AddSavePoint(holder, inverted)` / `RemoveSavePoint(holder)` / `SavePositionAllowed` | Position save points and the "saving with position allowed" sign — see SaveSystem |
 | `OnSceneRestored` | Event: playback started from a saved position. Subscribers are isolated — one throwing does not affect the rest |
 | `NaniIsPlaying()` | `true` if **the start gate is held**, ScriptPlayer is playing **or a choice handler is visible** (both extra checks are load-bearing — see below) |
 | `MuteInput(holder)` / `UnmuteInput(holder)` | Disables Naninovel input while at least one holder holds it — see below |
@@ -278,7 +278,7 @@ A save in the middle of a scene started with "save position" remembers the place
 **How to enable:**
 
 1. Quest: turn on `savePosition` on `RunNaniScript`; after it in the same quest — a `WaitStopNaniScript` that catches the root (empty path, or this path with `waitSubScripts`).
-2. Layout: `NaniSavePointHandler` on windows where saving with a position is allowed — dialogue and choice.
+2. Layout: `NaniSavePointHandler` on windows where saving with a position is allowed — dialogue and choice. An inverted `NaniSavePointHandler` (`invert`) — on whatever covers the scene and forbids saving with a position.
 3. Layout: save buttons during a scene are gated by `NaniSavePositionStateHandler` (Misc) together with the script player handler.
 4. Scripts: lines with stable ids `|#id|` (`StableIdentification` in Naninovel script settings), `@choice` options too. Commands without an id that have a `meta` parameter (currently the project's `@choice`) — the `meta:SAVE=<label>` label.
 5. The save metadata block is on in `SaveSettings` — without it a suspicious save cannot be found and removed.
@@ -286,7 +286,7 @@ A save in the middle of a scene started with "save position" remembers the place
 
 There is no global switch: no handlers — the feature is off.
 
-**The sign** `NaniWrapper.SavePositionAllowed` is on when there is an active save point (`NaniSavePointHandler`), the start gate is free and Naninovel is playing (`NaniIsPlaying()`).
+**The sign** `NaniWrapper.SavePositionAllowed` is on when there is at least one active simple save point (`NaniSavePointHandler`), no active inverted one, the start gate is free and Naninovel is playing (`NaniIsPlaying()`).
 
 **Saving** (`SaveController.OnSaveRequest`, synchronous):
 
@@ -328,14 +328,23 @@ var resumed = await NaniSavePositionSeam.ApplyAsync(ticket, snapshot, beforePlay
 
 ### NaniSavePointHandler
 
-A save point for the layout: while the component is enabled, a save may remember the place in the script. No settings. Put it on an object that is really enabled and disabled together with the window: Naninovel hides its panels by transparency (`CanvasGroup`) without disabling the object — a handler on such a panel's root would stay enabled while the window is hidden.
+A save point for the layout. Registered while the component is enabled (`OnEnable`/`OnDisable`).
+
+| Field | Meaning |
+|---|---|
+| `invert` = off (simple) | Allows: while enabled, a save may remember the place in the script. Put it on windows where saving with a position is allowed — dialogue and choice |
+| `invert` = on (inverted) | Forbids: while enabled, the sign is off no matter how many simple points are active. Put it on whatever covers the scene and does not allow saving with a position |
+
+Changing `invert` on an enabled component takes effect immediately. Put it on an object that is really enabled and disabled together with the window: Naninovel hides its panels by transparency (`CanvasGroup`) without disabling the object — a handler on such a panel's root would stay enabled while the window is hidden.
+
+From code — `NaniWrapper.AddSavePoint(holder, inverted)` / `RemoveSavePoint(holder)`; removal takes the holder out of both sets.
 
 ### Layout boundaries
 
 The system **does not track** these — breaking them gives a wrong save or a rollback:
 
 - A save starts while the player stands on a line or a choice waiting for the player, and the Naninovel input map is off.
-- `NaniSavePointHandler` — only where saving with a position is allowed.
+- A simple `NaniSavePointHandler` — only where saving with a position is allowed; an inverted one — where it is forbidden.
 - During a scene saving is available only while the sign is on. A save with the sign off goes the old way (a rollback point) — allowing it is a layout error. Programmatic saves check `SavePositionAllowed` themselves.
 - During a scene — one save at a time: the snapshot is shared.
 - Overwriting a slot: if the sign goes off before the write ends, the removal also erases the slot's previous save.
@@ -413,7 +422,7 @@ A grab-bag of small handlers that glue a Naninovel scene to project UI and logic
 | `SkipDialogueSwitcher` | Toggle for dialogue "skip mode". On top of its own state, respects `PlayerSkipMode`: with `Everything` skip is always allowed, otherwise only if the current position has already been played (`Player.HasPlayed(path, index+1)`). An additional `UIStateSwitcher` (`enableSwitcher`) reflects "available / unavailable" — useful for dimming the button on yet-unread lines. On `OnStop` (script switch) the skip flag is force-reset. |
 | `NaniInputMuteHandler` | Disables Naninovel input while the object is enabled (`NaniWrapper.MuteInput` / `UnmuteInput`). Put it on the layer shown during text input, next to the input bus map mutes. |
 | `NaniScriptPlayerHandler` | Script player control through `NaniWrapper` — public methods for UI and `EventFire`, inspector buttons (Odin) in Play Mode. See below. |
-| `NaniSavePositionStateHandler` | The `NaniWrapper.SavePositionAllowed` sign → `UIStateSwitcher`: On — saving with a position is allowed, Off — it is not (including outside a scene and before the engine is ready). Re-reads the sign every frame (`LateUpdate`). The layout gates saving during a scene with it, together with the script player handler — see SaveSystem → "Layout boundaries". |
+| `NaniSavePositionStateHandler` | The `NaniWrapper.SavePositionAllowed` sign → `UIStateSwitcher`: On — saving with a position is allowed, Off — it is not (including outside a scene, before the engine is ready, with no active simple points, and with at least one active inverted `NaniSavePointHandler`). Re-reads the sign every frame (`LateUpdate`). The layout gates saving during a scene with it, together with the script player handler — see SaveSystem → "Layout boundaries". |
 
 ### NaniScriptPlayerHandler
 
