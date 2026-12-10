@@ -27,16 +27,22 @@ namespace Vortex.Unity.UI.Misc.DropDown
 
         [SerializeField] private GameObject dropDownList;
 
-        [InfoBox("Автоопределение направления по положению кнопки относительно центра экрана. Выкл. — всегда RightDown")]
-        [SerializeField] private bool autoOrientation;
-
-        [InfoBox("Точка открытия списка (RightDown). Обязательная — фолбек для остальных направлений")]
+        [InfoBox(
+            "Автоопределение направления по положению кнопки относительно центра экрана. Выкл. — всегда RightDown")]
         [SerializeField]
+        private bool autoOrientation;
+
+        [InfoBox("Точка открытия списка (RightDown). Обязательная — фолбек для остальных направлений")] [SerializeField]
         private Transform target;
 
-        [ShowIf(nameof(autoOrientation)), SerializeField] private Transform targetRightTop;
-        [ShowIf(nameof(autoOrientation)), SerializeField] private Transform targetLeftDown;
-        [ShowIf(nameof(autoOrientation)), SerializeField] private Transform targetLeftTop;
+        [ShowIf(nameof(autoOrientation)), SerializeField]
+        private Transform targetRightTop;
+
+        [ShowIf(nameof(autoOrientation)), SerializeField]
+        private Transform targetLeftDown;
+
+        [ShowIf(nameof(autoOrientation)), SerializeField]
+        private Transform targetLeftTop;
 
         [SerializeField] [InfoBox("Может задаваться снаружи через метод SetList")]
         private string[] dataList;
@@ -52,8 +58,10 @@ namespace Vortex.Unity.UI.Misc.DropDown
         [SerializeField] private bool closeOnSelected;
         [SerializeField] private bool sorting;
 
-        [InfoBox("Зацикленный перебор для Prev/Next: с крайнего значения шаг уводит на противоположный конец списка. Выкл. — на границах шаг не делается")]
-        [SerializeField] private bool cyclic;
+        [InfoBox(
+            "Зацикленный перебор для Prev/Next: с крайнего значения шаг уводит на противоположный конец списка. Выкл. — на границах шаг не делается")]
+        [SerializeField]
+        private bool cyclic;
 
         [SerializeField] private int scrollSensitivity = 1;
 
@@ -209,6 +217,8 @@ namespace Vortex.Unity.UI.Misc.DropDown
 
         private void OnDisable()
         {
+            if (_opened)
+                CloseList();
             uiComponent?.SetAction(null);
         }
 
@@ -311,8 +321,8 @@ namespace Vortex.Unity.UI.Misc.DropDown
                 : null;
             var screen = RectTransformUtility.WorldToScreenPoint(cam, target.position);
 
-            var right = screen.x < Screen.width * 0.5f;  // кнопка левее центра → раскрываем вправо
-            var down = screen.y > Screen.height * 0.5f;  // кнопка выше центра → раскрываем вниз
+            var right = screen.x < Screen.width * 0.5f; // кнопка левее центра → раскрываем вправо
+            var down = screen.y > Screen.height * 0.5f; // кнопка выше центра → раскрываем вниз
             return (right, down) switch
             {
                 (true, true) => DropDownDirection.RightDown,

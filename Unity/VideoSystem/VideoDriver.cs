@@ -32,13 +32,17 @@ namespace Vortex.Unity.VideoSystem
                 .Select(r => new Resolution { width = r.width, height = r.height })
                 .GroupBy(r => new { r.width, r.height })
                 .Select(g => g.First())
+                .OrderByDescending(r => r.width)
+                .ThenByDescending(r => r.height)
                 .ToArray();
 
-            foreach (var resolution in list)
-                _indexModes.AddNew($"{resolution.width}x{resolution.height}", resolution);
-
             _listResolutions.Clear();
-            _listResolutions.AddRange(_indexModes.Keys);
+            foreach (var resolution in list)
+            {
+                var key = $"{resolution.width}x{resolution.height}";
+                _indexModes.AddNew(key, resolution);
+                _listResolutions.Add(key);
+            }
 
             _listModes.Clear();
             var ar = Enum.GetValues(typeof(ScreenMode));

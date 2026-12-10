@@ -21,6 +21,8 @@ namespace Vortex.Unity.UI.Misc.DropDown
 
         private string _listHash;
 
+        private bool _scrollPending;
+
         public void Set(string[] text, Action<int> select, Action closeList, int selectedIndex = 0,
             bool closeOnSelected = false, int scrollSensitivity = 1,
             DropDownDirection direction = DropDownDirection.RightDown)
@@ -71,10 +73,29 @@ namespace Vortex.Unity.UI.Misc.DropDown
             ScrollToCurrent();
         }
 
-        private void ScrollToCurrent()
+        /// <summary>
+        /// Прокрутка к текущему пункту откладывается до LateUpdate: в момент вызова пункты пула только
+        /// созданы (а при открытии ещё и не все OnEnable отработали), лейаут контента не перестроен,
+        /// и ScrollRect считает границы по старому размеру — двигается скроллбар, но не сам перечень.
+        /// </summary>
+        private void ScrollToCurrent() => _scrollPending = true;
+
+        private void LateUpdate()
+        {
+            if (!_scrollPending)
+                return;
+
+            _scrollPending = false;
+            ApplyScrollToCurrent();
+        }
+
+        private void ApplyScrollToCurrent()
         {
             if (scrollRect == null || _model == null)
                 return;
+
+            if (scrollRect.content != null)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect.content);
 
             var l = _model.Texts.Count;
             var v = l <= 1 ? 0f : (float)_model.Current / (l - 1); // фикс: l == 1 → без деления на ноль
