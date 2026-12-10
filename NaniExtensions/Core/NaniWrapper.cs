@@ -164,6 +164,8 @@ namespace Vortex.NaniExtensions.Core
             // посреди сценария (ExitGame → Off → Stop) оставлял висеть команду, и новая игра стартовала с «лежащим»
             // плеером: клик не продолжал, двигал только скип. Движок здесь готов (OnNewGame после WaitForSessionServices)
             ScriptPlayer.ResetService();
+            // ResetService стек возвратов @gosub не трогает — точка прошлой сессии попала бы в снимок позиции
+            ScriptPlayer.GosubReturnSpots.Clear();
             ResetNani();
             VariablesManager.ResetAllVariables();
             ResetChain();
@@ -412,6 +414,9 @@ namespace Vortex.NaniExtensions.Core
                     Debug.LogWarning($"[NaniWrapper] PlayScript «{path}»: граница сессии при подготовке — запуск отменён.");
                     return;
                 }
+                // Новая цепочка с начала — без точек возврата: оставшиеся от прерванного @gosub увели бы @return в
+                // чужой сценарий и попали бы в снимок позиции
+                ScriptPlayer.GosubReturnSpots.Clear();
                 // До Load: ждущие гейты (WaitStopNaniScript) сравнивают корень уже в окне Load→Play
                 ReplaceChain(path, savePosition, sourceQuestGuid, sourceWaitStopOrdinal,
                     savePosition ? VariablesManager.Variables.ToArray() : null);

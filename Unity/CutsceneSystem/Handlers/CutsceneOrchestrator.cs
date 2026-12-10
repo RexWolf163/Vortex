@@ -139,7 +139,19 @@ namespace Vortex.Unity.CutsceneSystem.Handlers
             CutsceneBus.OnAutoNextRequested += RequestAutoNext;
             CutsceneBus.OnNodeRequested += RequestNode;
             CutsceneBus.OnSkipRequested += RequestSkip;
+            CutsceneBus.PublishIndex(IndexKeys());
             SetState(_state);
+        }
+
+        /// <summary>
+        /// Ключи записей индекса по порядку — для шины
+        /// </summary>
+        private string[] IndexKeys()
+        {
+            var keys = new string[cutscenes.Length];
+            for (var i = 0; i < cutscenes.Length; i++)
+                keys[i] = cutscenes[i]?.Key;
+            return keys;
         }
 
         private void OnDisable()

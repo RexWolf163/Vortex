@@ -37,6 +37,25 @@ namespace Vortex.SpineExtensions
         }
 
         /// <summary>
+        /// Применить состояние анимации к скелету сейчас, не сдвигая время (<c>Update(0)</c> компонента, который ведёт
+        /// анимацию). Нужно, когда анимация поставлена после обновления скелетов в этом кадре — например, на включении
+        /// слоя: иначе кадр отрисуется в позе до анимации. Скелет — компонент Spine любой версии (см.
+        /// <see cref="GetAnimationState"/>); анимацию вести некому — ничего
+        /// </summary>
+        public static void ApplyPose(Component skeleton)
+        {
+            var component = skeleton as IAnimationStateComponent ?? skeleton.GetComponent<IAnimationStateComponent>();
+            if (component is not Component target)
+                return;
+
+            var update = target.GetType().GetMethod("Update", new[] { typeof(float) });
+            update?.Invoke(target, ZeroDelta);
+        }
+
+        /// <summary>Аргумент <c>Update(0)</c> — без выделения памяти на каждый вызов</summary>
+        private static readonly object[] ZeroDelta = { 0f };
+
+        /// <summary>
         /// Текущая запись трека; <c>null</c> — трек пуст. Замена <c>GetCurrent</c> (4.2) / <c>GetTrack</c> (4.3)
         /// </summary>
         public static TrackEntry GetTrack(AnimationState state, int trackIndex)

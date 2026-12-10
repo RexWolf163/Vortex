@@ -254,7 +254,11 @@ namespace Vortex.NaniExtensions.SaveSystem
                    && string.Equals(label, level.TargetLabel ?? string.Empty, StringComparison.Ordinal);
         }
 
-        private static bool TargetsScript(Gosub gosub, string ownScript, string nextScript)
+        /// <summary>
+        /// Цель <c>@gosub</c> из сценария <paramref name="ownScript"/> ведёт в <paramref name="nextScript"/>: сценарий
+        /// следующего уровня стека или, для верхнего, сценарий позиции (пустая цель — тот же сценарий)
+        /// </summary>
+        internal static bool TargetsScript(Gosub gosub, string ownScript, string nextScript)
         {
             GetTarget(gosub, out var script, out _);
             var target = script.Length == 0 ? ownScript : script;

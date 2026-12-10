@@ -186,8 +186,10 @@ and the story script ends with `@return`:
   (no return: `@return` with an empty stack logs a warning and the script goes on). `card.Show()` is a gallery show, not for
   scripts: it is not embedded in the narrative and waits for the playing story to stop. The project command `@showGalleryCard`
   shows art cards only: for a story card it logs an error by record type.
-- An `@return` without a paired `@gosub` with a non-empty stack jumps into a foreign script. `NaniWrapper` does not clear the stack
-  on a new game or leaving the session: after leaving in the middle of a `@gosub` the previous session's point stays in the stack.
+- An `@return` without a paired `@gosub` with a non-empty stack jumps into a foreign script. `NaniWrapper` clears the stack on
+  every chain start through `PlayScript`, on a new game and on the reset when a save is loaded (Naninovel's `ResetService` does
+  not touch the stack). The point of an interrupted `@gosub` stays in the stack until one of these moments — e.g. for a script
+  started bypassing the `PlayScript` gate.
 
 ---
 

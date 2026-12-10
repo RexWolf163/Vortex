@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &1900118992085716168
+--- !u!1 &1262020407677866489
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,10 +8,187 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1900118992085716171}
-  - component: {fileID: 1900118992085716170}
-  - component: {fileID: 1900118992085716173}
-  - component: {fileID: 1900118992085716172}
+  - component: {fileID: 5093664248779835845}
+  - component: {fileID: 1470776360517256483}
+  m_Layer: 0
+  m_Name: '[LoadingTweenerHub]'
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5093664248779835845
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1262020407677866489}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1824017854510706030}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1470776360517256483
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1262020407677866489}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e1ac6283c375a2648b4f9cdfd6b62489, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.unity.ui.misc::Vortex.Unity.UI.TweenerSystem.TweenerHub
+  tweeners:
+  - rid: 482523113215754340
+  references:
+    version: 2
+    RefIds:
+    - rid: 482523113215754340
+      type: {class: CanvasOpacityLogic, ns: Vortex.Unity.UI.TweenerSystem.TweenLogics, asm: ru.vortex.unity.ui.misc}
+      data:
+        offset: 0
+        offsetBack: 0
+        preset: {fileID: 11400000, guid: 804071b0aa064e35afbd0746afb206af, type: 2}
+        raycastOnStart: 0
+        raycastOnEnd: 0
+        canvasGroup:
+        - {fileID: 8623567261350757143}
+--- !u!1 &1824017854510705896
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1824017854510705899}
+  - component: {fileID: 1824017854510705898}
+  - component: {fileID: 1824017854510705909}
+  m_Layer: 0
+  m_Name: '[PauseControl]'
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1824017854510705899
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1824017854510705896}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4092991568726390082}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1824017854510705898
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1824017854510705896}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7e27547ad8e9b940a928d44b8ef63bd, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.unity.ui.misc::Vortex.Unity.UI.StateSwitcher.UIStateSwitcher
+  stateOnEnable: 0
+  duplicateOnCreate: 1
+  states:
+  - name: Off
+    stateItems: []
+  - name: Play
+    stateItems:
+    - rid: 1900118992085716402
+  - name: Win
+    stateItems: []
+  - name: Fail
+    stateItems: []
+  - name: Paused
+    stateItems:
+    - rid: 1900118992085716401
+  - name: Loading
+    stateItems: []
+  references:
+    version: 2
+    RefIds:
+    - rid: 1900118992085716401
+      type: {class: EventFire, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+      data:
+        events:
+          m_PersistentCalls:
+            m_Calls:
+            - m_Target: {fileID: 1824017854510706024}
+              m_TargetAssemblyTypeName: Vortex.Unity.CutsceneSystem.Handlers.CutsceneContentHandler,
+                ru.vortex.unity.cutscene
+              m_MethodName: PauseSounds
+              m_Mode: 1
+              m_Arguments:
+                m_ObjectArgument: {fileID: 0}
+                m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+                m_IntArgument: 0
+                m_FloatArgument: 0
+                m_StringArgument:
+                m_BoolArgument: 0
+              m_CallState: 2
+    - rid: 1900118992085716402
+      type: {class: EventFire, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+      data:
+        events:
+          m_PersistentCalls:
+            m_Calls:
+            - m_Target: {fileID: 1824017854510706024}
+              m_TargetAssemblyTypeName: Vortex.Unity.CutsceneSystem.Handlers.CutsceneContentHandler,
+                ru.vortex.unity.cutscene
+              m_MethodName: UnpauseSounds
+              m_Mode: 1
+              m_Arguments:
+                m_ObjectArgument: {fileID: 0}
+                m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+                m_IntArgument: 0
+                m_FloatArgument: 0
+                m_StringArgument:
+                m_BoolArgument: 0
+              m_CallState: 2
+--- !u!114 &1824017854510705909
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1824017854510705896}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 04ac9d884c87d684aad1e169b073bee5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.sdk.game.core::Vortex.Sdk.Core.UIHandlers.GameStateHandler
+  switcher: {fileID: 1824017854510705898}
+--- !u!1 &1824017854510706029
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1824017854510706030}
+  - component: {fileID: 1824017854510706031}
+  - component: {fileID: 2627188533271003529}
+  - component: {fileID: 1824017854510706024}
+  - component: {fileID: 737979118338018778}
+  - component: {fileID: 1396385627227288365}
   m_Layer: 0
   m_Name: baseSpine43Cutscene
   m_TagString: Untagged
@@ -19,22 +196,21 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!224 &1900118992085716171
+--- !u!224 &1824017854510706030
 RectTransform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716168}
+  m_GameObject: {fileID: 1824017854510706029}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 1900118992085716201}
-  - {fileID: 1900118992085716191}
-  - {fileID: 6671959565369170055}
-  - {fileID: 1900118992085716302}
+  - {fileID: 7949084728312148695}
+  - {fileID: 5093664248779835845}
+  - {fileID: 4092991568726390082}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
@@ -42,104 +218,80 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1900118992085716170
+--- !u!114 &1824017854510706031
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716168}
+  m_GameObject: {fileID: 1824017854510706029}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d92473490ec543f4587e76b43fb94bbf, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.unity.stategraph::Vortex.Unity.StateGraphSystem.Views.StateGraphView
-  graph: 
+  graph:
   onEnableBehavior: 0
-  switcher: {fileID: 1900118992085716172}
+  switcher: {fileID: 1852616118874657676}
   switchDelay: 0
---- !u!114 &1900118992085716173
+--- !u!114 &2627188533271003529
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716168}
+  m_GameObject: {fileID: 1824017854510706029}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b4e62a97d4b5fa84c99dc2f4f29d9812, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.sdk.gallery.view::Vortex.Sdk.GallerySystem.View.GalleryCardNameStorage
+  cardName:
+--- !u!114 &1824017854510706024
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1824017854510706029}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: cd0ad414ab55d8f4385e2b9bff51dff6, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.unity.cutscene::Vortex.Unity.CutsceneSystem.Handlers.CutsceneContentHandler
-  view: {fileID: 1900118992085716170}
---- !u!114 &1900118992085716172
+  view: {fileID: 1824017854510706031}
+--- !u!114 &737979118338018778
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716168}
+  m_GameObject: {fileID: 1824017854510706029}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e7e27547ad8e9b940a928d44b8ef63bd, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: ru.vortex.unity.ui.misc::Vortex.Unity.UI.StateSwitcher.UIStateSwitcher
-  stateOnEnable: 0
-  duplicateOnCreate: 1
-  states:
-  - name: End
-    stateItems: []
-  - name: act_1_intro
-    stateItems:
-    - rid: 3043771791168504365
-    - rid: 3043771791168504366
-    - rid: 3043771791168504367
-  - name: act_1_loop
-    stateItems:
-    - rid: 3043771791168504368
-    - rid: 3043771791168504369
-  references:
-    version: 2
-    RefIds:
-    - rid: 3043771791168504365
-      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
-      data:
-        links:
-        - {fileID: 2598291934417261016}
-        - {fileID: 1900118992085716182}
-        onDelayed: 0
-        offDelayed: 1
-    - rid: 3043771791168504366
-      type: {class: SpineAnimationSwitch, ns: Vortex.SpineExtensions.UIs, asm: ru.vortex.spine}
-      data:
-        animationName: '[NONE]'
-        spine: {fileID: 0}
-        spineAnimation: {fileID: 5251787023697737074}
-        channel: 0
-        loop: 0
-    - rid: 3043771791168504367
-      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
-      data:
-        links:
-        - {fileID: 1900118992085716188}
-        onDelayed: 0
-        offDelayed: 0
-    - rid: 3043771791168504368
-      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
-      data:
-        links:
-        - {fileID: 2598291934417261016}
-        - {fileID: 1900118992085716182}
-        onDelayed: 0
-        offDelayed: 1
-    - rid: 3043771791168504369
-      type: {class: SpineAnimationSwitch, ns: Vortex.SpineExtensions.UIs, asm: ru.vortex.spine}
-      data:
-        animationName: '[NONE]'
-        spine: {fileID: 0}
-        spineAnimation: {fileID: 5251787023697737074}
-        channel: 0
-        loop: 1
---- !u!1 &1900118992085716182
+  m_Script: {fileID: 11500000, guid: 1b92482d3214e02488d30048a317e0ad, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.sdk.gallery.view::Vortex.Sdk.GallerySystem.View.GalleryCardMarkHandler
+  storage: {fileID: 2627188533271003529}
+  mark: Gallery
+--- !u!114 &1396385627227288365
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1824017854510706029}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 494c3c0ea5c248eb898973e7102cf68d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.spine.cutscene::Vortex.SpineExtensions.Cutscenes.SpineCutsceneReadyGate
+  content: {fileID: 1824017854510706024}
+  skeletonGraphic: {fileID: 881336167863241218}
+  skeletonAnimation: {fileID: 0}
+  reveal: {fileID: 1470776360517256483}
+  frames: 3
+--- !u!1 &1824017854510706035
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -147,9 +299,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1900118992085716201}
-  - component: {fileID: 1900118992085716200}
-  - component: {fileID: 6593195198286956119}
+  - component: {fileID: 1824017854510705996}
+  - component: {fileID: 1824017854510705997}
+  - component: {fileID: 6372908676765591538}
   m_Layer: 0
   m_Name: '[AudioControl]'
   m_TagString: Untagged
@@ -157,32 +309,32 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 0
---- !u!4 &1900118992085716201
+--- !u!4 &1824017854510705996
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716182}
+  m_GameObject: {fileID: 1824017854510706035}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1900118992085716171}
+  m_Father: {fileID: 4092991568726390082}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1900118992085716200
+--- !u!114 &1824017854510705997
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716182}
+  m_GameObject: {fileID: 1824017854510706035}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 990a6eeaba952f448a9474211cd90f1e, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.sdk.audio.advancedcontrol::Vortex.Sdk.AudioAdvancedControl.Handlers.AdvancedMusicHandler
   clips: []
   mode: 0
@@ -190,23 +342,23 @@ MonoBehaviour:
   references:
     version: 2
     RefIds: []
---- !u!114 &6593195198286956119
+--- !u!114 &6372908676765591538
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716182}
+  m_GameObject: {fileID: 1824017854510706035}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9798270c29bf17a4695f8705df6c9f4f, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.spine.cutscene::Vortex.SpineExtensions.Cutscenes.SpineCutsceneEventSounds
-  content: {fileID: 1900118992085716173}
-  skeletonGraphic: {fileID: 1095922992902040487}
-  skeletonAnimation: {fileID: 5251787023697737074}
+  content: {fileID: 1824017854510706024}
+  skeletonGraphic: {fileID: 881336167863241218}
+  skeletonAnimation: {fileID: 5470953040865973463}
   sounds: []
---- !u!1 &1900118992085716188
+--- !u!1 &1824017854510706041
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -214,8 +366,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1900118992085716191}
-  - component: {fileID: 1900118992085716190}
+  - component: {fileID: 1824017854510706042}
+  - component: {fileID: 1824017854510706043}
   m_Layer: 0
   m_Name: '[AutoNextControl]'
   m_TagString: Untagged
@@ -223,38 +375,38 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 0
---- !u!4 &1900118992085716191
+--- !u!4 &1824017854510706042
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716188}
+  m_GameObject: {fileID: 1824017854510706041}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1900118992085716171}
+  m_Father: {fileID: 4092991568726390082}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1900118992085716190
+--- !u!114 &1824017854510706043
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716188}
+  m_GameObject: {fileID: 1824017854510706041}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8460596353635d647a1422bcd04fc284, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.spine.cutscene::Vortex.SpineExtensions.Cutscenes.SpineCutsceneAutoNext
-  content: {fileID: 1900118992085716173}
-  skeletonGraphic: {fileID: 1095922992902040487}
-  skeletonAnimation: {fileID: 5251787023697737074}
+  content: {fileID: 1824017854510706024}
+  skeletonGraphic: {fileID: 881336167863241218}
+  skeletonAnimation: {fileID: 5470953040865973463}
   track: 0
---- !u!1 &2598291934417261016
+--- !u!1 &2810349571327045757
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -262,56 +414,57 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 6671959565369170055}
-  - component: {fileID: 6494672315463652930}
-  - component: {fileID: 1095922992902040487}
-  - component: {fileID: 5251787023697737074}
-  - component: {fileID: 8509997044184067711}
+  - component: {fileID: 6888586947627055394}
+  - component: {fileID: 6426377988550227943}
+  - component: {fileID: 881336167863241218}
+  - component: {fileID: 5470953040865973463}
+  - component: {fileID: 8437273508351676378}
+  - component: {fileID: 7363412733633921186}
   m_Layer: 0
   m_Name: SkeletonGraphic
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &6671959565369170055
+  m_IsActive: 0
+--- !u!224 &6888586947627055394
 RectTransform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2598291934417261016}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_GameObject: {fileID: 2810349571327045757}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1900118992085716171}
+  m_Father: {fileID: 4092991568726390082}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.49999997, y: 0.4}
---- !u!222 &6494672315463652930
+--- !u!222 &6426377988550227943
 CanvasRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2598291934417261016}
+  m_GameObject: {fileID: 2810349571327045757}
   m_CullTransparentMesh: 1
---- !u!114 &1095922992902040487
+--- !u!114 &881336167863241218
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2598291934417261016}
+  m_GameObject: {fileID: 2810349571327045757}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d85b887af7e6c3f45a2e2d2920d641bc, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: spine-unity::Spine.Unity.SkeletonGraphic
   m_Material: {fileID: 2100000, guid: b66cf7a186d13054989b33a5c90044e4, type: 2}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -322,7 +475,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   skeletonDataAsset: {fileID: 0}
-  initialSkinName: 
+  initialSkinName:
   initialFlipX: 0
   initialFlipY: 0
   meshSettings:
@@ -376,31 +529,31 @@ MonoBehaviour:
       calculateTangents: 0
       immutableTriangles: 0
   updateTimingDeprecated: 1
-  startingAnimationDeprecated: 
+  startingAnimationDeprecated:
   startingLoopDeprecated: 0
   timeScaleDeprecated: 1
   unscaledTimeDeprecated: 0
---- !u!114 &5251787023697737074
+--- !u!114 &5470953040865973463
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2598291934417261016}
+  m_GameObject: {fileID: 2810349571327045757}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d247ba06193faa74d9335f5481b2b56c, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: spine-unity::Spine.Unity.SkeletonAnimation
   updateTiming: 1
   threadedAnimation: 2
-  animationName: 
+  animationName:
   loop: 0
   timeScale: 1
   unscaledTime: 0
   wasDeprecatedTransferred: 1
   skeletonDataAssetDeprecated: {fileID: 0}
-  initialSkinNameDeprecated: 
+  initialSkinNameDeprecated:
   editorSkipSkinSyncDeprecated: 0
   fixPrefabOverrideViaMeshFilterDeprecated: 2
   initialFlipXDeprecated: 0
@@ -423,21 +576,33 @@ MonoBehaviour:
   physicsRotationInheritanceFactorDeprecated: 1
   physicsMovementRelativeToDeprecated: {fileID: 0}
   maskInteractionDeprecated: 0
---- !u!114 &8509997044184067711
+--- !u!114 &8437273508351676378
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2598291934417261016}
+  m_GameObject: {fileID: 2810349571327045757}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 497619da1ca25614580d279b9addbe02, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: ru.vortex.spine::Vortex.SpineExtensions.UIs.SpinePauseHandler
-  spine: {fileID: 1095922992902040487}
-  spineAnimation: {fileID: 5251787023697737074}
---- !u!1 &1900118992085716301
+  spine: {fileID: 881336167863241218}
+  spineAnimation: {fileID: 5470953040865973463}
+--- !u!225 &7363412733633921186
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2810349571327045757}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 0
+  m_BlocksRaycasts: 0
+  m_IgnoreParentGroups: 0
+--- !u!1 &4748547211231847998
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -445,38 +610,96 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1900118992085716302}
-  - component: {fileID: 1900118992085716303}
-  - component: {fileID: 1900118992085716304}
+  - component: {fileID: 4400618571822348012}
+  - component: {fileID: 9022706523168836297}
   m_Layer: 0
-  m_Name: '[PauseControl]'
+  m_Name: '[TweenerHub]'
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &1900118992085716302
+--- !u!4 &4400618571822348012
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716301}
+  m_GameObject: {fileID: 4748547211231847998}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4092991568726390082}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &9022706523168836297
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4748547211231847998}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e1ac6283c375a2648b4f9cdfd6b62489, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ru.vortex.unity.ui.misc::Vortex.Unity.UI.TweenerSystem.TweenerHub
+  tweeners:
+  - rid: 482523113215754333
+  references:
+    version: 2
+    RefIds:
+    - rid: 482523113215754333
+      type: {class: CanvasOpacityLogic, ns: Vortex.Unity.UI.TweenerSystem.TweenLogics, asm: ru.vortex.unity.ui.misc}
+      data:
+        offset: 0
+        offsetBack: 0
+        preset: {fileID: 11400000, guid: 38d12516a3a047b2aa5e797ce9d4192d, type: 2}
+        raycastOnStart: 0
+        raycastOnEnd: 1
+        canvasGroup:
+        - {fileID: 7363412733633921186}
+--- !u!1 &8261143084281877956
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7949084728312148695}
+  - component: {fileID: 1852616118874657676}
+  m_Layer: 0
+  m_Name: '[UIStateSwitcher]'
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7949084728312148695
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8261143084281877956}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1900118992085716171}
+  m_Father: {fileID: 1824017854510706030}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1900118992085716303
+--- !u!114 &1852616118874657676
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716301}
+  m_GameObject: {fileID: 8261143084281877956}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e7e27547ad8e9b940a928d44b8ef63bd, type: 3}
@@ -485,71 +708,119 @@ MonoBehaviour:
   stateOnEnable: 0
   duplicateOnCreate: 1
   states:
-  - name: Off
+  - name: End
     stateItems: []
-  - name: Play
+  - name: act_1_intro
     stateItems:
-    - rid: 1900118992085716402
-  - name: Win
-    stateItems: []
-  - name: Fail
-    stateItems: []
-  - name: Paused
+    - rid: 3043771791168504365
+    - rid: 3043771791168504366
+    - rid: 3043771791168504367
+    - rid: 482523113215754331
+  - name: act_1_loop
     stateItems:
-    - rid: 1900118992085716401
-  - name: Loading
-    stateItems: []
+    - rid: 3043771791168504368
+    - rid: 3043771791168504369
+    - rid: 482523113215754332
   references:
     version: 2
     RefIds:
-    - rid: 1900118992085716401
-      type: {class: EventFire, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+    - rid: 482523113215754331
+      type: {class: TweenerHubSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
       data:
-        events:
-          m_PersistentCalls:
-            m_Calls:
-            - m_Target: {fileID: 1900118992085716173}
-              m_TargetAssemblyTypeName: Vortex.Unity.CutsceneSystem.Handlers.CutsceneContentHandler,
-                ru.vortex.unity.cutscene
-              m_MethodName: PauseSounds
-              m_Mode: 1
-              m_Arguments:
-                m_ObjectArgument: {fileID: 0}
-                m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-                m_IntArgument: 0
-                m_FloatArgument: 0
-                m_StringArgument:
-                m_BoolArgument: 0
-              m_CallState: 2
-    - rid: 1900118992085716402
-      type: {class: EventFire, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+        tweener: {fileID: 9022706523168836297}
+    - rid: 482523113215754332
+      type: {class: TweenerHubSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
       data:
-        events:
-          m_PersistentCalls:
-            m_Calls:
-            - m_Target: {fileID: 1900118992085716173}
-              m_TargetAssemblyTypeName: Vortex.Unity.CutsceneSystem.Handlers.CutsceneContentHandler,
-                ru.vortex.unity.cutscene
-              m_MethodName: UnpauseSounds
-              m_Mode: 1
-              m_Arguments:
-                m_ObjectArgument: {fileID: 0}
-                m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-                m_IntArgument: 0
-                m_FloatArgument: 0
-                m_StringArgument:
-                m_BoolArgument: 0
-              m_CallState: 2
---- !u!114 &1900118992085716304
-MonoBehaviour:
+        tweener: {fileID: 9022706523168836297}
+    - rid: 3043771791168504365
+      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+      data:
+        links:
+        - {fileID: 1824017854510706035}
+        onDelayed: 0
+        offDelayed: 1
+    - rid: 3043771791168504366
+      type: {class: SpineAnimationSwitch, ns: Vortex.SpineExtensions.UIs, asm: ru.vortex.spine}
+      data:
+        animationName: '[NONE]'
+        spine: {fileID: 0}
+        spineAnimation: {fileID: 5470953040865973463}
+        channel: 0
+        loop: 0
+        waitCycleEnd: 0
+    - rid: 3043771791168504367
+      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+      data:
+        links:
+        - {fileID: 1824017854510706041}
+        onDelayed: 0
+        offDelayed: 0
+    - rid: 3043771791168504368
+      type: {class: GameObjectsSwitch, ns: Vortex.Unity.UI.StateSwitcher.Items, asm: ru.vortex.unity.ui.misc}
+      data:
+        links:
+        - {fileID: 1824017854510706035}
+        onDelayed: 0
+        offDelayed: 1
+    - rid: 3043771791168504369
+      type: {class: SpineAnimationSwitch, ns: Vortex.SpineExtensions.UIs, asm: ru.vortex.spine}
+      data:
+        animationName: '[NONE]'
+        spine: {fileID: 0}
+        spineAnimation: {fileID: 5470953040865973463}
+        channel: 0
+        loop: 1
+        waitCycleEnd: 0
+--- !u!1 &8393930082502310532
+GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900118992085716301}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4092991568726390082}
+  - component: {fileID: 8623567261350757143}
+  m_Layer: 0
+  m_Name: Container
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &4092991568726390082
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8393930082502310532}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 4400618571822348012}
+  - {fileID: 1824017854510705996}
+  - {fileID: 1824017854510706042}
+  - {fileID: 1824017854510705899}
+  - {fileID: 6888586947627055394}
+  m_Father: {fileID: 1824017854510706030}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!225 &8623567261350757143
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8393930082502310532}
   m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 04ac9d884c87d684aad1e169b073bee5, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: ru.vortex.sdk.game.core::Vortex.Sdk.Core.UIHandlers.GameStateHandler
-  switcher: {fileID: 1900118992085716303}
+  m_Alpha: 1
+  m_Interactable: 0
+  m_BlocksRaycasts: 0
+  m_IgnoreParentGroups: 0

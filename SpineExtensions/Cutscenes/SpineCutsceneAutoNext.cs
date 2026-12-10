@@ -54,8 +54,11 @@ namespace Vortex.SpineExtensions.Cutscenes
 
         private void OnComplete(TrackEntry entry)
         {
-            //Уходящая в миксе анимация тоже сообщает о своём конце — ждём только текущую
-            if (_fired || entry.TrackIndex != track || entry != SpineCutsceneSkeleton.GetTrack(_state, track))
+            //Уходящая в миксе анимация тоже сообщает о своём конце — ждём только текущую.
+            //За текущей может стоять в очереди анимация фазы (SpineAnimationSwitch с waitCycleEnd): конец её цикла
+            //— не конец анимации фазы
+            if (_fired || entry.TrackIndex != track || entry != SpineCutsceneSkeleton.GetTrack(_state, track) ||
+                entry.Next != null)
                 return;
 
             _fired = true;

@@ -16,7 +16,8 @@ namespace Vortex.Unity.CutsceneSystem.Bus
     /// она сразу передаёт держателю слота событием и забывает о нём. Всё остальное — проверки, загрузка, ход
     /// графа, закрытие — делает держатель слота, оркестратор сцены. Шина о нём знает только то, что слот занят.
     ///
-    /// Кроме слота шина хранит управляющие данные показа: имя текущего узла графа. Пишет их держатель слота
+    /// Кроме слота шина хранит управляющие данные показа (имя текущего узла графа) и порядок индекса держателя
+    /// слота (место катсцены по ключу). Пишет их держатель слота
     /// </summary>
     public static class CutsceneBus
     {
@@ -49,6 +50,11 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         private static readonly MultiLock NextLock = new();
 
         /// <summary>
+        /// Порядок индекса держателя слота: ключ катсцены → номер его первой записи. Пишет держатель слота
+        /// </summary>
+        private static readonly Dictionary<string, int> IndexOrder = new(StringComparer.Ordinal);
+
+        /// <summary>
         /// Управляющие данные показа: имя текущего узла графа катсцены
         /// </summary>
         public static CutsceneControl Control { get; } = new(NodeData);
@@ -64,6 +70,13 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         /// автоперехода (команда сценария), прежде чем подать свою
         /// </summary>
         public static BoolData IsLocked => NextLock.IsLocked;
+
+        /// <summary>
+        /// Место катсцены в индексе оркестратора: номер первой записи с этим ключом (посимвольно, как при открытии).
+        /// Ключа нет в индексе или слот пуст — <c>-1</c>
+        /// </summary>
+        public static int IndexOf(string key) =>
+            key != null && IndexOrder.TryGetValue(key, out var index) ? index : -1;
 
         /// <summary>
         /// Катсцена открывается: открытие принято оркестратором, началась загрузка контента. Параметр — ключ
@@ -101,6 +114,7 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         {
             Refused.Clear();
             NextLock.Clear();
+            IndexOrder.Clear();
             _holder = null;
             _opened = 0;
 
@@ -210,12 +224,14 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         }
 
         /// <summary>
-        /// Освободить слот шины
+        /// Освободить слот шины. Порядок индекса уходит вместе с держателем
         /// </summary>
         internal static void Unregister(Object holder)
         {
-            if (_holder == holder)
-                _holder = null;
+            if (_holder != holder)
+                return;
+            _holder = null;
+            IndexOrder.Clear();
         }
 
         // ── Данные показа — пишет держатель слота ─────────────────────────────
@@ -224,6 +240,18 @@ namespace Vortex.Unity.CutsceneSystem.Bus
         /// Сообщить имя текущего узла (пусто — показа нет)
         /// </summary>
         internal static void PublishNode(string node) => NodeData.Set(node ?? string.Empty, Key);
+
+        /// <summary>
+        /// Сообщить порядок индекса — ключи записей по порядку. Заменяет прежний целиком; пустые ключи пропускаются,
+        /// у повторного ключа остаётся номер первой записи (открывается тоже она)
+        /// </summary>
+        internal static void PublishIndex(IReadOnlyList<string> keys)
+        {
+            IndexOrder.Clear();
+            for (var i = 0; i < keys.Count; i++)
+                if (!string.IsNullOrEmpty(keys[i]))
+                    IndexOrder.TryAdd(keys[i], i);
+        }
 
         /// <summary>
         /// Разослать «катсцена открывается». Возвращает <c>true</c>, если хотя бы один подписчик бросил

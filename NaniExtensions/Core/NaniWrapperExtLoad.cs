@@ -32,6 +32,8 @@ namespace Vortex.NaniExtensions.Core
             // на сценарии «проиграл → Нани выгрузила → загрузка сейва без рестарта движка». Паттерн Stop()+ResetService()
             // — как в GalleryController.StopCutscene.
             ScriptPlayer.ResetService();
+            // ResetService стек возвратов @gosub не трогает — точка прошлой сессии попала бы в снимок позиции
+            ScriptPlayer.GosubReturnSpots.Clear();
             ResetNani();
             ClearPlayingFlags();
         }

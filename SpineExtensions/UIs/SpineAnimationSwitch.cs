@@ -9,7 +9,8 @@ using Vortex.Unity.UI.StateSwitcher;
 namespace Vortex.SpineExtensions.UIs
 {
     /// <summary>
-    /// Переключение анимации для спайна
+    /// Переключение анимации для спайна. По умолчанию — сразу (<c>SetAnimation</c>); с <c>waitCycleEnd</c> — в очередь
+    /// за текущей анимацией канала (<c>AddAnimation</c> с задержкой 0), пустой канал — сразу.
     /// </summary>
     [Serializable]
     public class SpineAnimationSwitch : StateItem
@@ -28,6 +29,11 @@ namespace Vortex.SpineExtensions.UIs
         [SerializeField, Range(0, 10)] private int channel = 0;
         [SerializeField] private bool loop = true;
 
+        [SerializeField,
+         Tooltip("Дождаться конца текущего цикла анимации канала (разовой — её конца): новая анимация встаёт в " +
+                 "очередь Spine, смешивание заканчивается на конце цикла. Выключено — смена сразу.")]
+        private bool waitCycleEnd;
+
         public override void Set() => SetAnimation();
 
         public override void DefaultState()
@@ -39,23 +45,42 @@ namespace Vortex.SpineExtensions.UIs
         {
             //У SkeletonGraphic состояние берётся независимо от версии Spine: в 4.3 его ведёт соседний компонент
             var graphicState = spine != null ? SpineCompat.GetAnimationState(spine) : null;
-            if (graphicState != null)
-                Apply(graphicState);
+            if (graphicState != null && Apply(graphicState))
+                SpineCompat.ApplyPose(spine);
 
             if (spineAnimation == null) return;
 
             //В 4.3 оба поля могут вести на один объект — тогда состояние у них общее и уже выставлено
             var animationState = spineAnimation.AnimationState;
-            if (!ReferenceEquals(animationState, graphicState))
-                Apply(animationState);
+            if (!ReferenceEquals(animationState, graphicState) && Apply(animationState))
+                SpineCompat.ApplyPose(spineAnimation);
         }
 
-        private void Apply(Spine.AnimationState state)
+        /// <summary>
+        /// Поставить анимацию в состояние. <c>true</c> — поставлена сразу: позу нужно применить в этом же кадре
+        /// (состояние могли переключить уже после обновления скелетов — например, только что включив слой, — и
+        /// кадр отрисовался бы в позе до анимации). <c>false</c> — встала в очередь за текущей
+        /// </summary>
+        private bool Apply(Spine.AnimationState state)
         {
+            var current = waitCycleEnd ? SpineCompat.GetTrack(state, channel) : null;
+            if (current != null)
+            {
+                //Ожидающая постановка прошлого переключения заменяется: побеждает последняя
+                state.ClearNext(current);
+                //Задержка 0: точка смены — конец текущего цикла (у разовой — её конец) минус микс
+                if (animationName != None)
+                    state.AddAnimation(channel, animationName, loop, 0);
+                else
+                    state.AddEmptyAnimation(channel, 0, 0);
+                return false;
+            }
+
             if (animationName != None)
                 state.SetAnimation(channel, animationName, loop);
             else
                 state.SetEmptyAnimation(channel, 0);
+            return true;
         }
 
 #if UNITY_EDITOR
@@ -85,7 +110,8 @@ namespace Vortex.SpineExtensions.UIs
                 spine = spine,
                 spineAnimation = spineAnimation,
                 channel = channel,
-                loop = loop
+                loop = loop,
+                waitCycleEnd = waitCycleEnd
             };
         }
 

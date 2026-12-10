@@ -148,15 +148,17 @@ namespace Vortex.NaniExtensions.SaveSystem
             return true;
         }
 
-        // Стек перечисляется с вершины — разворачиваем в «от дна к вершине»
+        // Стек перечисляется с вершины — разворачиваем в «от дна к вершине». Цель каждого уровня сверяется так же, как
+        // при загрузке (TryResolveGosubs): иначе в сейв попал бы снимок, который загрузка заведомо не подтвердит
         private static bool TryCaptureGosubs(IScriptPlayer player, Captured captured, out string error)
         {
             error = null;
             var spots = player.GosubReturnSpots.ToArray();
             Array.Reverse(spots);
             var loader = Engine.GetServiceOrErr<IScriptManager>().ScriptLoader;
-            foreach (var spot in spots)
+            for (var i = 0; i < spots.Length; i++)
             {
+                var spot = spots[i];
                 var playlist = loader.GetLoaded(spot.ScriptPath)?.Object?.Playlist;
                 var gosubIndex = playlist == null ? -1 : NaniSavePositionLocator.GosubBeforeReturn(playlist, spot);
                 if (gosubIndex < 0)
@@ -166,6 +168,13 @@ namespace Vortex.NaniExtensions.SaveSystem
                 }
 
                 var gosub = (Gosub)playlist[gosubIndex];
+                var nextScript = i + 1 < spots.Length ? spots[i + 1].ScriptPath : captured.ScriptPath;
+                if (!NaniSavePositionLocator.TargetsScript(gosub, spot.ScriptPath, nextScript))
+                {
+                    error = $"цель @gosub уровня {i} не ведёт в «{nextScript}» (точка возврата не от текущего вызова)";
+                    return false;
+                }
+
                 NaniSavePositionLocator.GetTarget(gosub, out var script, out var label);
                 var anchorIndex = NaniSavePositionLocator.FindAnchorAbove(playlist, gosubIndex);
                 var anchor = new NaniSaveAnchor();

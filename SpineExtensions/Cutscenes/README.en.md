@@ -13,8 +13,9 @@ Everything related to the Spine implementation of cutscenes for [`CutsceneSystem
 
 - `SpineCutsceneAutoNext` — auto-transition of a cutscene graph node at the end of an animation.
 - `SpineCutsceneEventSounds` — sounds on animation events.
+- `SpineCutsceneReadyGate` — a smooth cutscene entrance once the skeleton is ready.
 
-Both handlers accept either `SkeletonGraphic` or `SkeletonAnimation`: one of the two fields is assigned. If both are assigned, `SkeletonGraphic` is used.
+The handlers accept either `SkeletonGraphic` or `SkeletonAnimation`: one of the two fields is assigned. If both are assigned, `SkeletonGraphic` is used.
 
 Out of scope:
 
@@ -33,6 +34,7 @@ The subpackage has its own assembly rather than the shared `ru.vortex.spine`: it
 | `Vortex.Unity.CutsceneSystem` | `CutsceneContentHandler`: `Next` — the auto-transition signal, `AddSound` — event sound registration |
 | `Vortex.Core.AudioSystem`, `Vortex.Unity.AudioSystem` | `AudioController.PlaySoundWithControl`, the `Sound` record type |
 | `Vortex.Core.DatabaseSystem`, `Vortex.Unity.DatabaseSystem` | `[DbRecord]` — picking a sound record |
+| `Vortex.Unity.UI.TweenerSystem` | `TweenerHub` — revealing the content in `SpineCutsceneReadyGate` |
 
 ---
 
@@ -72,6 +74,32 @@ Plays a sound database record on a skeleton event.
 - **Pause.** On pause the skeleton is frozen (`SpinePauseHandler`) — no new events. Sounds already playing are paused if the layout sends `PauseSounds` / `UnpauseSounds` to the content handler — in the bases this is the `[PauseControl]` object (see "Example"). Without it a sound plays to the end during pause.
 
 ---
+
+## SpineCutsceneReadyGate
+
+A smooth cutscene entrance once the skeleton is ready. Skeleton data (`SkeletonDataAsset.GetSkeletonData`) is parsed on the main thread when the skeleton layer is first enabled; with a large JSON this is a noticeable frame stall, after which the content used to pop in abruptly. The gate keeps the content hidden until the skeleton is ready and then reveals it with a tweener.
+
+| Field | Purpose |
+|---|---|
+| `content` | the cutscene content handler — the "next" lock goes through it |
+| `skeletonGraphic` / `skeletonAnimation` | the cutscene skeleton |
+| `reveal` | the entrance `TweenerHub`: at the start point the content is hidden, forward reveals it |
+| `frames` | how many frames after the skeleton is parsed the content stays hidden — a margin for the first render; 2 by default |
+
+1. On enable it locks the bus "next" (`CutsceneContentHandler.Lock`): the script commands `@cutscene_Play` and `@cutscene_Next` wait until the cutscene is visible.
+2. Every frame it checks the skeleton data. Not parsed yet — it starts the parse itself (if the skeleton layer is not enabled yet). The skeleton asset is not assigned — it waits.
+3. After the parse it waits `frames` frames, then calls `reveal.Forward()` and releases the lock.
+
+- Works once per enable; placed on the content prefab root.
+- The parse frame stays heavy — the gate hides it rather than removes it. A binary skeleton export (`.skel`) parses fastest.
+- **The `reveal` tweener preset must not have `offOnStartPoint`.** Otherwise the tweener disables the hidden object, the skeleton layer never gets enabled and never parses.
+- `TweenerHub` sets the start point itself on enable — the content is hidden without extra setup. This also hides the skeleton setup-pose frame before the first animation.
+
+Layout on the content root:
+
+```
+<content root>          CanvasGroup, TweenerHub (CanvasOpacityLogic → root CanvasGroup), SpineCutsceneReadyGate
+```
 
 ## Example
 
@@ -138,3 +166,6 @@ The base for a sprite cutscene lives in [`Sdk/CutsceneSystem`](../../Sdk/Cutscen
 | An event appears in the table twice | the first row plays; if its sound is empty, nothing plays |
 | `SpineCutsceneEventSounds` has no `content` set (a copy of the base, not a variant) | `NullReferenceException` on the first event with a sound |
 | A prefab variant has no `[PauseControl]` | event sounds play to the end during pause; the skeleton and `AudioAdvancedControl` sounds pause as usual |
+| `SpineCutsceneReadyGate`: the skeleton is unreadable | an error in the log, the content is revealed as is — the cutscene does not hang |
+| `SpineCutsceneReadyGate`: the skeleton asset is never assigned | the content stays hidden, the "next" lock stays locked until the content is disabled |
+| `SpineCutsceneReadyGate`: the `reveal` preset has `offOnStartPoint` on | the tweener disables the hidden object; on the content root the whole content is disabled |
