@@ -176,6 +176,18 @@ namespace Vortex.Unity.UI.UIComponents
         }
 
         /// <summary>
+        /// Упрощенное добавление текста в компонент для ситуации когда потребитель негарантирован
+        /// </summary>
+        /// <param name="text"></param>
+        /// <param name="position"></param>
+        public virtual void TrySetText(string text, int position = 0)
+        {
+            if (uiComponentTexts == null || uiComponentTexts.Length == 0)
+                return;
+            SetText(text, position);
+        }
+
+        /// <summary>
         /// Упрощенное добавление текста в компонент во все точки разом
         /// </summary>
         /// <param name="text">Текст для внедрения в компонент</param>
@@ -306,6 +318,12 @@ namespace Vortex.Unity.UI.UIComponents
         /// <param name="sprite">Спрайт для внедрения в компонент</param>
         public virtual void SetSprite(Sprite sprite)
         {
+            if (uiComponentGraphics == null || uiComponentGraphics.Length == 0)
+            {
+                Debug.LogWarning($"[UIComponent: {transform.name}] No UI components for this content");
+                return;
+            }
+
             foreach (var graphic in uiComponentGraphics)
                 graphic.PutData(sprite);
         }
@@ -317,6 +335,12 @@ namespace Vortex.Unity.UI.UIComponents
         /// <param name="texture2D">Текстура для внедрения в компонент</param>
         public virtual void SetSprite(Texture2D texture2D)
         {
+            if (uiComponentGraphics == null || uiComponentGraphics.Length == 0)
+            {
+                Debug.LogWarning($"[UIComponent: {transform.name}] No UI components for this content");
+                return;
+            }
+
             foreach (var graphic in uiComponentGraphics)
                 graphic.PutData(texture2D);
         }
@@ -354,6 +378,32 @@ namespace Vortex.Unity.UI.UIComponents
         }
 
         /// <summary>
+        /// Упрощенное добавление спрайта на кнопку для ситуации когда потребитель негарантирован
+        /// </summary>
+        /// <param name="sprite">Спрайт для внедрения в компонент</param>
+        /// <param name="position">Номер части компонента</param>
+        public virtual void TrySetSprite(Sprite sprite, int position = 0)
+        {
+            if (uiComponentGraphics == null || uiComponentGraphics.Length == 0)
+                return;
+
+            SetSprite(sprite, position);
+        }
+
+        /// <summary>
+        /// Упрощенное добавление спрайта на кнопку для ситуации когда потребитель негарантирован
+        /// </summary>
+        /// <param name="texture2D">Спрайт для внедрения в компонент</param>
+        /// <param name="position">Номер части компонента</param>
+        public virtual void TrySetSprite(Texture2D texture2D, int position = 0)
+        {
+            if (uiComponentGraphics == null || uiComponentGraphics.Length == 0)
+                return;
+
+            SetSprite(texture2D, position);
+        }
+
+        /// <summary>
         /// Упрощенное выставление свитчера
         /// </summary>
         /// <param name="enumValue">Значение для выставления свитчера</param>
@@ -373,6 +423,18 @@ namespace Vortex.Unity.UI.UIComponents
             }
 
             uiComponentSwitchers[position].PutData(enumValue);
+        }
+
+        /// <summary>
+        /// Упрощенное выставление свитчера для ситуации когда потребитель негарантирован
+        /// </summary>
+        /// <param name="enumValue"></param>
+        /// <param name="position"></param>
+        public virtual void TrySetSwitcher(int enumValue, int position = 0)
+        {
+            if (uiComponentSwitchers == null || uiComponentSwitchers.Length == 0)
+                return;
+            SetSwitcher(enumValue, position);
         }
 
         /// <summary>

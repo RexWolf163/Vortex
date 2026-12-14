@@ -30,7 +30,7 @@ namespace Vortex.Unity.UI.Misc
 
         private void Refresh(float value)
         {
-            uiComponent.SetText(string.Format(pattern, slider.normalizedValue * 100));
+            uiComponent.TrySetText(string.Format(pattern, slider.normalizedValue * 100));
             if (levels == null)
                 return;
             var state = levels.Length;
@@ -42,7 +42,7 @@ namespace Vortex.Unity.UI.Misc
                     break;
                 }
 
-            uiComponent.SetSwitcher(state);
+            uiComponent.TrySetSwitcher(state);
         }
     }
 }
