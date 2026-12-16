@@ -273,7 +273,7 @@ ToolsSettings.GetLineColor(DefaultColors.TextColor);
 
 ### `HierarchyTools/HierarchyLayers`
 
-Общая логика editor-команд «добавить компонент / слой» для выделенных объектов сцены или открытого префаба (ассеты Project window не затрагиваются). Пользуются горячие клавиши вёрстки пакета `UIBuilder` (`Alt+T`, `Alt+S`, `Alt+I` и слоевые варианты) и Sync у `StateView`.
+Общая логика editor-команд «добавить компонент / слой» для выделенных объектов сцены или открытого префаба (ассеты Project window не затрагиваются). Пользуются горячие клавиши вёрстки пакета `UIBuilder` (`Alt+T`, `Alt+S`, `Alt+I`, `Ctrl+Alt+W` и слоевые варианты) и Sync у `StateView`.
 
 | Метод | Назначение |
 |-------|-----------|
@@ -281,7 +281,8 @@ ToolsSettings.GetLineColor(DefaultColors.TextColor);
 | `AddToTargets<T>()` | Добавить компонент на выделенные объекты; где он уже есть — пропуск |
 | `AddLayerToTargets<T>()` | Слой `[{тип}]` с компонентом в каждый выделенный объект |
 | `AddLayersToTargets(create)` | Создать слой в каждом выделенном объекте фабрикой `create`: одна группа Undo, новые слои выделяются |
-| `CreateLayer<T>(parent, name)` | Слой на обычном `Transform`: первым в иерархии, в нулевой точке (`RectTransform` снимается) |
+| `CreateLayer(parent, name, configure)` | Слой на обычном `Transform`: первым в иерархии, в нулевой точке (`RectTransform` снимается); `configure` (необязателен) добавляет компоненты до регистрации в Undo — без него слой пустой |
+| `CreateLayer<T>(parent, name)` | То же с компонентом `T`; возвращает компонент |
 | `CreateStretchedLayer(parent, name, configure)` | UI-слой: первым в иерархии, `RectTransform` растянут по родителю; `configure` добавляет компоненты до регистрации в Undo |
 
 Создание слоя регистрируется в Undo после сборки — отмена удаляет его целиком. Группировку Undo для нескольких целей ведёт `AddLayersToTargets`.

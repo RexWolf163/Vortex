@@ -25,7 +25,7 @@ namespace Vortex.Sdk.Quests.Conditions.Logics
         private QuestState[] states = new QuestState[0];
 
         /// <summary>Квест, на смену состояния которого подписано условие; не подписано — null</summary>
-        [NonSerialized] private QuestModel _subscribed;
+        private QuestModel _subscribed;
 
         public override bool Check() =>
             QuestController.TryGetQuest(quest, out var model) && states.Contains(model.State);

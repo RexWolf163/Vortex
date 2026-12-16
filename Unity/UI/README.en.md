@@ -35,6 +35,7 @@ Commands for selected objects in the scene or an open prefab. Assets in the Proj
 | `Alt+T` / `Ctrl+Alt+T` | `Tools/Vortex/UI/Add TweenerHub` / `… Layer` | `TweenerHub` on the object or as a separate layer — see `TweenerSystem/` |
 | `Alt+S` / `Ctrl+Alt+S` | `Tools/Vortex/UI/Add UIStateSwitcher` / `… Layer` | `UIStateSwitcher` on the object or as a separate layer — see `StateSwitcher/` |
 | `Alt+I` | `Tools/Vortex/UI/Add BackgroundLayer` | A child `Background` layer with an `Image` (color from `Project Settings → Vortex/UIBuilder`, black by default; Maskable off, Raycast Target on): first in the hierarchy, `RectTransform` stretched to the parent. Pressing again adds another layer — see `UIBuilder/` |
+| `Ctrl+Alt+W` | `Tools/Vortex/UI/Add Service Layer` | An empty child `[Service]` layer for service components: first in the hierarchy, at the zero point, on a plain `Transform` (no `RectTransform`). Pressing again adds another layer — see `UIBuilder/` |
 
 Menu items — `UIBuilder/Shortcuts/`; adding components and creating layers is shared code in `EditorTools/HierarchyTools/HierarchyLayers.cs`.
 

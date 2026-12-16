@@ -80,6 +80,7 @@ Each module implements `IProcess`: `RunAsync()` for loading and `WaitingFor()` f
 | **LocalizationSystem** | Localization | `Localization`, `StringExt` |
 | **LoggerSystem** | Logging | `Log`, `LogData`, `LogLevel` |
 | **LogicChainsSystem** | Logic chains | `LogicChains`, `LogicChain`, `ChainStep`, `Connector` |
+| **ConditionsLogic** | Condition checking (stateless model package) | `ConditionLogic`, groups `LazyAndGroup` / `StrictGroup` / `OneShotGroup`, `ConditionsFold`, `ConditionsTrace` |
 | **MappedParametersSystem** | Parameter maps | `ParameterMaps`, `IMappedModel`, `GenericParameter` |
 | **ComplexModelSystem** | Composite models | `ComplexModel` |
 | **ExtensibleEnumSystem** | Extensible enum sets | `ExtensibleEnum`, `ExtEnumData` |

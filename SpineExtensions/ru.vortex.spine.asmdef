@@ -13,7 +13,9 @@
         "Unity.Addressables",
         "ru.vortex.unity.assetcachesystem",
         "UniTask",
-        "ru.vortex.unity.datatests.selfcheck"
+        "ru.vortex.core.conditionslogic",
+        "ru.vortex.unity.conditionslogic",
+        "ru.vortex.sdk.choreography"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

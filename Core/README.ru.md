@@ -80,6 +80,7 @@ Vortex не использует DI-контейнеры. Вместо этог�
 | **LocalizationSystem** | Локализация | `Localization`, `StringExt` |
 | **LoggerSystem** | Логирование | `Log`, `LogData`, `LogLevel` |
 | **LogicChainsSystem** | Цепочки логики | `LogicChains`, `LogicChain`, `ChainStep`, `Connector` |
+| **ConditionsLogic** | Проверка условий (пакет-модель без состояния) | `ConditionLogic`, группы `LazyAndGroup` / `StrictGroup` / `OneShotGroup`, `ConditionsFold`, `ConditionsTrace` |
 | **MappedParametersSystem** | Параметрические карты | `ParameterMaps`, `IMappedModel`, `GenericParameter` |
 | **ComplexModelSystem** | Составные модели | `ComplexModel` |
 | **ExtensibleEnumSystem** | Расширяемые enum-наборы | `ExtensibleEnum`, `ExtEnumData` |

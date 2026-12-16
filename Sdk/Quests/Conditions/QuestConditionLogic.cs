@@ -1,47 +1,30 @@
 ﻿using System;
 using Sirenix.OdinInspector;
+using Vortex.Unity.ConditionsLogic.Model;
 
 namespace Vortex.Sdk.Quests.Conditions
 {
     /// <summary>
-    /// Класс для проверки какого-то условия.
+    /// Уровень абстракции квестовых условий. Логика проверки и подписок — <see cref="Vortex.Core.ConditionsLogic.Model.ConditionLogic"/>,
+    /// подпись в инспекторе — <see cref="UnityConditionLogic"/>.
     ///
     /// Контракт реактивности (INV-7): любое пробуждение перепроверки обязано проходить через
     /// <c>QuestController.CheckQuestStartConditions()</c> — прямым <c>+=</c> или через
     /// <c>QuestController.SetListener</c>. И старт, и прерывание перечитываются из этой единой точки;
     /// условие, будящее иной символ, выпадет из interrupt-логики (квест не заблокируется/не разблокируется).
+    ///
+    /// Пример подписки:
+    /// <code>
+    /// public override void InitListeners()
+    /// {
+    ///     ExampleEngine.OnStart += QuestController.CheckQuestStartConditions;
+    ///     // Альтернативная подписка для IReactiveData:
+    ///     // QuestController.SetListener(GameController.Instance, this);
+    /// }
+    /// </code>
     /// </summary>
     [Serializable, HideReferenceObjectPicker]
-    public abstract class QuestConditionLogic
+    public abstract class QuestConditionLogic : UnityConditionLogic
     {
-        [ShowInInspector, DisplayAsString, PropertyOrder(-100), HideLabel]
-        private string Label => GetType().Name;
-
-        /// <summary>
-        /// Проверка на отработку условия
-        /// </summary>
-        /// <returns></returns>
-        public abstract bool Check();
-
-        /// <summary>
-        /// Подписка на проверки срабатывания.
-        /// Предназначена для автоматизированного запуска проверок условий квестов на
-        /// изменения реактивных данных
-        ///
-        /// Пример:
-        ///   public override void InitListeners()
-        ///     {
-        ///        ExampleEngine.OnStart += QuestController.CheckQuestStartConditions;
-        ///
-        ///        Альтернативная подписка для IReactiveData
-        ///        QuestController.SetListener(GameController.Instance, this); 
-        ///     }
-        /// </summary>
-        public abstract void InitListeners();
-
-        /// <summary>
-        /// Отписка от проверок на срабатывание
-        /// </summary>
-        public abstract void DisposeListeners();
     }
 }

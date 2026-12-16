@@ -273,7 +273,7 @@ Drawing of Vortex POCO models in editor data windows (`Tools/Vortex/SaveData/Glo
 
 ### `HierarchyTools/HierarchyLayers`
 
-Shared logic of the "add component / layer" editor commands for selected objects in the scene or an open prefab (Project window assets are not affected). Used by the layout hotkeys of the `UIBuilder` package (`Alt+T`, `Alt+S`, `Alt+I` and the layer variants) and by the `StateView` Sync.
+Shared logic of the "add component / layer" editor commands for selected objects in the scene or an open prefab (Project window assets are not affected). Used by the layout hotkeys of the `UIBuilder` package (`Alt+T`, `Alt+S`, `Alt+I`, `Ctrl+Alt+W` and the layer variants) and by the `StateView` Sync.
 
 | Method | Purpose |
 |--------|---------|
@@ -281,7 +281,8 @@ Shared logic of the "add component / layer" editor commands for selected objects
 | `AddToTargets<T>()` | Add a component to the selected objects; skipped where it already exists |
 | `AddLayerToTargets<T>()` | A `[{type}]` layer with the component in every selected object |
 | `AddLayersToTargets(create)` | Create a layer in every selected object with the `create` factory: one Undo group, new layers are selected |
-| `CreateLayer<T>(parent, name)` | A layer on a plain `Transform`: first in the hierarchy, at the zero point (`RectTransform` removed) |
+| `CreateLayer(parent, name, configure)` | A layer on a plain `Transform`: first in the hierarchy, at the zero point (`RectTransform` removed); the optional `configure` adds components before Undo registration — without it the layer is empty |
+| `CreateLayer<T>(parent, name)` | The same with a `T` component; returns the component |
 | `CreateStretchedLayer(parent, name, configure)` | A UI layer: first in the hierarchy, `RectTransform` stretched to the parent; `configure` adds components before Undo registration |
 
 Layer creation is registered in Undo after it is built — undo removes it entirely. Undo grouping across several targets is done by `AddLayersToTargets`.

@@ -60,6 +60,7 @@ UIBuilder/
 ├── UserInterfaceBuilder.cs         # Create UserInterface: window skeleton and preset build
 ├── Shortcuts/                      # Layout hotkeys (shared code — EditorTools/HierarchyTools)
 │   ├── BackgroundLayerShortcut.cs  # Alt+I — Background layer with an Image
+│   ├── ServiceLayerShortcut.cs     # Ctrl+Alt+W — empty [Service] layer without a RectTransform
 │   ├── TweenerHubShortcut.cs       # Alt+T / Ctrl+Alt+T — TweenerHub on the object / as a layer
 │   └── UIStateSwitcherShortcut.cs  # Alt+S / Ctrl+Alt+S — UIStateSwitcher on the object / as a layer
 ├── Base/
@@ -194,6 +195,14 @@ Without the checkbox `UserInterface.preset` stays empty.
 - the layer is first in the hierarchy (drawn under the other children), `RectTransform` stretched to the parent;
 - pressing again adds another layer; new layers are selected; undone in one step;
 - assets in the Project window are not affected. A parent without a `RectTransform` has nothing to stretch to.
+
+## Add Service Layer hotkey
+
+`Ctrl+Alt+W` (`Tools/Vortex/UI/Add Service Layer`) — adds an empty child `[Service]` layer for service components to every selected object in the scene or an open prefab:
+- the layer is first in the hierarchy, at the zero point, on a plain `Transform` — the `RectTransform` is removed even if the parent is a UI object;
+- the layer has no components;
+- calling again adds another layer; new layers are selected; undone in one step;
+- assets in the Project window are not affected.
 
 The `TweenerHub` (`Alt+T` / `Ctrl+Alt+T`) and `UIStateSwitcher` (`Alt+S` / `Ctrl+Alt+S`) hotkeys live here too — described in the `TweenerSystem` and `StateSwitcher` READMEs. Target selection, Undo grouping and layer creation for all commands are shared code in `EditorTools/HierarchyTools/HierarchyLayers.cs`.
 

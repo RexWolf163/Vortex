@@ -1,0 +1,27 @@
+{
+    "name": "ru.vortex.sdk.choreography",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.editortools",
+        "ru.vortex.unity.ui.misc",
+        "ru.vortex.extensions",
+        "ru.vortex.extenums",
+        "ru.vortex.system",
+        "ru.vortex.logger",
+        "ru.vortex.settings",
+        "ru.vortex.unity.app",
+        "ru.vortex.sdk.game.core",
+        "ru.vortex.core.conditionslogic",
+        "ru.vortex.unity.conditionslogic"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

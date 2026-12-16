@@ -35,6 +35,7 @@ UI-слой фреймворка. Всё, что касается визуала
 | `Alt+T` / `Ctrl+Alt+T` | `Tools/Vortex/UI/Add TweenerHub` / `… Layer` | `TweenerHub` на объект или отдельным слоем — см. `TweenerSystem/` |
 | `Alt+S` / `Ctrl+Alt+S` | `Tools/Vortex/UI/Add UIStateSwitcher` / `… Layer` | `UIStateSwitcher` на объект или отдельным слоем — см. `StateSwitcher/` |
 | `Alt+I` | `Tools/Vortex/UI/Add BackgroundLayer` | Дочерний слой `Background` с `Image` (цвет — `Project Settings → Vortex/UIBuilder`, по умолчанию чёрный; Maskable выключен, Raycast Target включён): первым в иерархии, `RectTransform` растянут по родителю. Повторное нажатие — ещё один слой — см. `UIBuilder/` |
+| `Ctrl+Alt+W` | `Tools/Vortex/UI/Add Service Layer` | Пустой дочерний слой `[Service]` для служебных компонентов: первым в иерархии, в нулевой точке, на обычном `Transform` (без `RectTransform`). Повторное нажатие — ещё один слой — см. `UIBuilder/` |
 
 Пункты меню — `UIBuilder/Shortcuts/`; добавление компонентов и создание слоёв — общий код `EditorTools/HierarchyTools/HierarchyLayers.cs`.
 

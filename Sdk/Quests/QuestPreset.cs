@@ -7,6 +7,8 @@ using Vortex.Sdk.Quests.QuestsLogics;
 using Vortex.Unity.DatabaseSystem.Presets;
 #if UNITY_EDITOR
 using System.Collections.Generic;
+using Vortex.Core.ConditionsLogic.Model;
+using Vortex.Unity.ConditionsLogic.Model;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
@@ -122,7 +124,9 @@ namespace Vortex.Sdk.Quests
 
         /// <summary>
         /// Самопроверка для Data Tests: собирает замечания вложенных условий, логик и наград, которые реализуют
-        /// <see cref="ISelfCheck"/>. Своих правил у пресета нет.
+        /// <see cref="ISelfCheck"/>. Своё правило у пресета одно — пустой слот условия (в группе или внутри
+        /// гейта): слот без выбранного типа или условие, класс которого переименован без <c>[MovedFrom]</c>.
+        /// В рантайме такой слот обрывает проверку условий исключением.
         /// </summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
@@ -142,9 +146,28 @@ namespace Vortex.Sdk.Quests
             {
                 if (groups[i] == null)
                     continue;
-                var conditions = groups[i].Conditions;
-                for (var j = 0; j < conditions.Count; j++)
-                    issues.AddNested($"{field}[{i}].conditions[{j}]", conditions[j]);
+                AddConditionList(issues, $"{field}[{i}].conditions", groups[i].Conditions);
+            }
+        }
+
+        /// <summary>Пустые слоты и замечания условий списка; в гейты — рекурсивно</summary>
+        private static void AddConditionList(List<SelfCheckIssue> issues, string field,
+            IReadOnlyList<ConditionLogic> conditions)
+        {
+            for (var j = 0; j < conditions.Count; j++)
+            {
+                var path = $"{field}[{j}]";
+                var condition = conditions[j];
+                if (condition == null)
+                {
+                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
+                        "пустой слот условия: тип не выбран или класс условия переименован без [MovedFrom]."));
+                    continue;
+                }
+
+                issues.AddNested(path, condition);
+                if (condition is LogicGateCondition gate)
+                    AddConditionList(issues, $"{path}.conditions", gate.Conditions);
             }
         }
 #endif

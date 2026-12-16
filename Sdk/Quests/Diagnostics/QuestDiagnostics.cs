@@ -2,6 +2,7 @@ using System.Diagnostics;
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using UnityEngine;
+using Vortex.Core.ConditionsLogic.Trace;
 using Vortex.Sdk.Quests.Editor;
 #endif
 
@@ -27,11 +28,19 @@ namespace Vortex.Sdk.Quests.Diagnostics
 
         private static readonly List<int> Path = new();
 
+        /// <summary>
+        /// Наблюдатель проверки условий пакета ConditionsLogic: узлы, которые проверяют группы и гейты, пишутся в
+        /// открытый контекст. Ставится на время контекста (<see cref="BeginCheck"/> … <see cref="EndCheck"/>).
+        /// </summary>
+        private static readonly IConditionsObserver NodeObserver = new ConditionsNodeObserver();
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
         {
             Traces.Clear();
             _check = null;
+            if (ConditionsTrace.Observer == NodeObserver)
+                ConditionsTrace.Observer = null;
             Path.Clear();
             Journal.Reset(QuestDebugSettings.GetJournalCapacity());
         }
@@ -152,6 +161,7 @@ namespace Vortex.Sdk.Quests.Diagnostics
 #if UNITY_EDITOR
             _check = new ConditionCheckSnapshot(kind, Time.frameCount, Time.realtimeSinceStartup);
             Path.Clear();
+            ConditionsTrace.Observer = NodeObserver;
             var trace = Trace(quest);
             if (kind == ConditionSetKind.Start)
                 trace.LastStartCheck = _check;
@@ -167,6 +177,8 @@ namespace Vortex.Sdk.Quests.Diagnostics
 #if UNITY_EDITOR
             _check = null;
             Path.Clear();
+            if (ConditionsTrace.Observer == NodeObserver)
+                ConditionsTrace.Observer = null;
 #endif
         }
 
@@ -191,6 +203,16 @@ namespace Vortex.Sdk.Quests.Diagnostics
             Path.RemoveAt(Path.Count - 1);
 #endif
         }
+
+#if UNITY_EDITOR
+        /// <summary>Перенаправляет узлы проверки ConditionsLogic в контекст монитора</summary>
+        private sealed class ConditionsNodeObserver : IConditionsObserver
+        {
+            public void Enter(int index) => EnterNode(index);
+
+            public void Exit(bool result) => ExitNode(result);
+        }
+#endif
 
         #endregion
     }

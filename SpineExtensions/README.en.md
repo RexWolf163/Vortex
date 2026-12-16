@@ -8,9 +8,9 @@ Bridge between the Vortex framework and Spine (Esoteric Software). Contains subp
 - Spine animation scrub driven by a `FloatData` value (track time bound to a 0..1 parameter)
 - Reaction of Spine skeletons to `GameStates` transitions (freeze on pause/loading)
 - Skeleton skin swap via `UIStateSwitcher`
+- Bringing a skeleton into an animated state through a chain of animations via `UIStateSwitcher` — taking the channel's initial animation into account, with step and chain callbacks (`SpineAnimationSequenceSwitch`)
 - Desync of identical animations (random offset on the active track)
 - Animation link model (`SpineAnimationLink`: name, track, loop) with skeleton-based picking and test playback in the inspector
-- "Incoming → target" chain (`AnimationChain`): a target animation played through an incoming one chosen by the channel's current animation, with a self-check, skeleton-based name picking in the inspector and a handler that plays chains when the object is enabled
 
 Every Tween/Scrub class ships as a pair `SkeletonGraphic` (UGUI) / `SkeletonAnimation` (MeshRenderer) over a common generic base.
 
@@ -33,9 +33,9 @@ A single asmdef for the entire module: **`ru.vortex.spine`** (at the `SpineExten
 | Subfolder | Purpose |
 |-----------|---------|
 | TweenerSystem | `TweenLogic` implementations: single-clip and weighted-random animation for `SkeletonGraphic` and `SkeletonAnimation` |
-| UIs | Scene handlers: `FloatData`-driven scrub, Spine/`Animator` freeze on `GameStates`, desync, skin and `MeshRenderer` order switchers, enabling an object when an animation completes (`ActivateOnSpineCompleteHandler`) |
+| UIs | Scene handlers: `FloatData`-driven scrub, Spine/`Animator` freeze on `GameStates`, desync, skin, animation, animation chain and `MeshRenderer` order switchers, enabling an object when an animation completes (`ActivateOnSpineCompleteHandler`) |
 | Addressable | Addressable support for Spine: typed `AssetReferenceSkeletonDataAsset` reference, layer gate by skeleton readiness `SpineReadyGateHandler` |
-| Links | Animation link model `SpineAnimationLink`, `MasterLink` attribute, shared editor dropdown helpers; Odin drawers with animation dropdowns and debug playback. Subfolder `AnimationChains` — the "incoming → target" chain `AnimationChain`: model with a self-check, the `Play` / `PlayInstant` controller, an `OnEnable` launch handler, drawers |
+| Links | Animation link model `SpineAnimationLink`, `MasterLink` attribute, shared editor dropdown helpers; Odin drawers with animation dropdowns and debug playback |
 | DefineSettings | Partial extension of `SdkSettings` with the `spineExt` toggle (`USING_SPINE`) |
 | Effects | Spine handlers for `EffectSpawnSystem` effects: `EffectTargetSpineHandler` — a Spine bone on the effect's target; `EffectReleaseOnSpineCompleteHandler` — ends the effect when an animation completes. Own assembly `ru.vortex.spine.effects` |
 | [Cutscenes](Cutscenes/README.en.md) *(experimental)* | Spine implementation of cutscenes for `CutsceneSystem`: phase auto-transition at the end of an animation, event sounds. Own assembly `ru.vortex.spine.cutscene` |
@@ -48,14 +48,14 @@ A single asmdef for the entire module: **`ru.vortex.spine`** (at the `SpineExten
 | `ru.vortex.unity.ui.misc` | base `TweenLogic`, `DataStorageView<T>`, `StateItem` |
 | `ru.vortex.extensions` | `IsNullOrWhitespace`, `ActionExt`, `ReactiveValue`/`FloatData` |
 | `ru.vortex.unity.editortools` | `[ValueSelector]`, `[AutoLink]`, `[ClassFilter]`, `[ClassLabel]` attributes |
-| `ru.vortex.unity.app` | `TimeController` (re-roll and desync scheduling) |
+| `ru.vortex.unity.app` | `TimeController` (re-roll and desync scheduling), `Timer` (chain step time) |
 | `ru.vortex.sdk.game.core` | `GameController`, `GameStates` |
+| `ru.vortex.unity.conditionslogic`, `ru.vortex.core.conditionslogic` | `OneShotConditions` — entry conditions of the animation chain |
 | `ru.vortex.system` | base abstractions (asmdef reference) |
 | `sdk.settings.system` (via `.asmref`) | partial `SdkSettings` + `[DefineSymbol]` |
 | `Unity.Addressables` | `AssetReferenceT<SkeletonDataAsset>` (the `Addressable/` subfolder, under `#if ENABLE_ADDRESSABLES`) |
 | `ru.vortex.unity.assetcachesystem` | loading addressable skeletons via `AssetCache` (optional) |
 | `UniTask` | async loading of addressable assets |
-| `ru.vortex.unity.datatests.selfcheck` | `ISelfCheck`, `SelfCheckIssue` — the `AnimationChain` self-check (editor-only code) |
 | Sirenix Odin Inspector | `[InfoBox]`, `[OnValueChanged]`, `[OnInspectorGUI]`, `[HideReferenceObjectPicker]` |
 | `ru.vortex.sdk.effectspawn` | `Effects` subpackage only (own assembly): `EffectView.Target` and `Release()`, base `EffectTargetFollowerBase` |
 
@@ -221,6 +221,43 @@ A `StateItem` for `UIStateSwitcher`: when the owning state activates, it plays t
 
 `Set()` invokes `AnimationState.SetAnimation(channel, animationName, loop)` on the assigned skeleton, or — if `[NONE]` is selected — `SetEmptyAnimation(channel, 0)` (instantly clears the track). `DefaultState()` is empty — the animation is not reset in the default state on its own (use a dedicated state with `[NONE]` to clear). In the `UIStateSwitcher` inspector dropdown the entry is registered as **Animator Control → Switch Spine Animation**.
 
+### SpineAnimationSequenceSwitch
+
+A `StateItem` for `UIStateSwitcher`: brings the skeleton into an animated state through a chain of animations, taking the channel's initial state into account. The target state is the last step of the list. In the `UIStateSwitcher` inspector dropdown the entry is registered as **Animator Control → Spine Animation Sequence**.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `spine` | `SkeletonGraphic` | UGUI skeleton (mutually exclusive with `spineAnimation`; if both are set, the chain runs on `spine`) |
+| `spineAnimation` | `SkeletonAnimation` | Mesh skeleton |
+| `steps` | `SpineSequenceStep[]` | Steps in order |
+| `loopLast` | `bool` | The last step loops (default); off — it holds its last frame |
+| `onSequenceComplete` | `UnityEvent` | *Advanced.* Chain completion callback |
+| `channel` | `int` (0..10) | *Advanced.* AnimationState channel |
+| `waitCycleEnd` | `bool` | *Advanced.* The first step is queued after the end of the channel's current cycle (mixing ends at the cycle end); off — right away |
+| `conditions` | `OneShotConditions` | *Advanced.* Entry conditions, checked once in `Set()` |
+
+`SpineSequenceStep` — a chain step:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `animation` | `string` (selector) | The step's animation, picked from the skeleton's animations |
+| `duration` | `float` (≥ 0) | Step time. `0` — until the animation ends, by the Spine `Complete` event (for the last step — the end of the first loop). Above 0 — that many seconds from the step start, by a `Timer`; while the game is paused (`GameStates.Paused`) the countdown is frozen |
+| `onComplete` | `UnityEvent` | Step completion callback |
+
+**`Set()`:**
+1. Entry conditions not met — nothing happens, no callbacks.
+2. Setup error (no steps, no skeleton, no animation state, or a step animation missing from the skeleton) — `Debug.LogError`, the channel is untouched.
+3. The channel already plays the list's last animation (compared by name, the loop flag is ignored) — early exit: the channel's queue after it is cleared, `onSequenceComplete` is invoked at the end of the frame (outside the switcher's switching).
+4. Otherwise the steps play one after another (`SetAnimation`; the first step with `waitCycleEnd` — `AddAnimation` after the current entry). When a step ends, the next one is set and the finished step's `onComplete` is invoked; when the last one ends — its `onComplete` and `onSequenceComplete`.
+
+**Behavior:**
+- A step ending by the `Complete` event is handled in the nearest `TimeController` `LateUpdate` (`TimeController.Accumulate`; Spine updates in `Update`, so this is usually the same frame): callbacks are not invoked inside Spine's event dispatch, and a step with a zero-length animation does not finish in the same dispatch it was set in.
+- Break-off: the current step's entry receives `Interrupt` (another animation was set on the channel) or `Dispose` (the entry was removed, `ClearTrack`) — the chain is cancelled silently, no further callbacks.
+- `DefaultState()` and `Dispose()` cancel the chain (subscriptions, timer, deferred calls); a step still waiting in Spine's queue (`waitCycleEnd`) is removed from the queue. The playing animation is left as is — the next state sets it.
+- If the last step's `onComplete` cancels the chain (e.g. switches the switcher), `onSequenceComplete` is not invoked.
+- Outside Play Mode `Set()` sets the last step right away (pose preview), without conditions or callbacks.
+- `Clone()` (state duplication in the editor) does not copy the conditions: their elements are `[SerializeReference]`.
+
 ### AnimatorPauseHandler
 
 A `MonoBehaviour` handler that freezes a Unity `Animator` (not Spine) based on game state. The target is wired via `[AutoLink]`.
@@ -261,7 +298,7 @@ When the handler is enabled it disables `target`, waits for the first Spine `Com
 | `target` | `GameObject` | What gets enabled |
 
 - The handler is the only one controlling `target`'s activity: it disables it on every enable, so a pooled object does not start a cycle enabled.
-- It does not start the skeleton's animation — that is the holder's job (e.g. `AnimationChainOnEnableHandler`). The animation state is taken via `SpineCompat` and created on first access, so subscribing works even before the skeleton's `Awake`.
+- It does not start the skeleton's animation — that is the holder's job. The animation state is taken via `SpineCompat` and created on first access, so subscribing works even before the skeleton's `Awake`.
 - Disabling the handler before it fires cancels the wait. Game pause does not stop the delay (nor the Spine animation).
 - A skeleton without an animation state or an empty `target` — `Debug.LogError` on enable, `target` is not enabled.
 
@@ -350,127 +387,7 @@ Debug playback — Play Mode only (the button is disabled in the editor):
 
 Debugging does not change the link data and does not get into the build.
 
-### AnimationChain — "incoming → target" chain
-
-The code lives in the `Links/AnimationChains/` subfolder; each subfolder is a namespace segment:
-
-| Subfolder | Namespace | Contents |
-|-----------|-----------|----------|
-| `Model` | `Vortex.SpineExtensions.Links.AnimationChains.Model` | `AnimationChain` (+ partial `AnimationChain.SelfCheck.cs`), `AnimationChainEntry` |
-| `Controllers` | `Vortex.SpineExtensions.Links.AnimationChains.Controllers` | `AnimationChainController` — the `Play` / `PlayInstant` extension methods |
-| `Handlers` | `Vortex.SpineExtensions.Links.AnimationChains.Handlers` | `AnimationChainOnEnableHandler` — plays chains on `OnEnable` |
-| `Editor` | `Vortex.SpineExtensions.Links.AnimationChains.Editor` | `AnimationChainDrawer`, `AnimationChainEntryDrawer` (under `#if UNITY_EDITOR`; the folder has no assembly of its own) |
-
-A `[Serializable]` model of a transition to a target animation through at most one incoming animation — on one channel of one skeleton. The model holds the skeleton and the channel itself: names are picked from that skeleton's animations, so typos and another skeleton's animations are ruled out. At runtime the model does not change and keeps no execution state; playback is done by the `AnimationChainController` extension methods.
-
-| Member | Type | Description |
-|--------|------|-------------|
-| `Skeleton` | `Component` | Spine skeleton (`SkeletonGraphic` / `SkeletonAnimation`); the field has `[ClassFilter(typeof(IHasSkeletonDataAsset))]` |
-| `Channel` | `int` | Channel (track), `[Min(0)]` |
-| `Target` | `string` | Target animation, required |
-| `Loop` | `bool` | Target loop (default `true`) |
-| `DefaultIncoming` | `string` | Incoming animation when no condition matched; empty — target right away |
-| `Entries` | `IReadOnlyList<AnimationChainEntry>` | Conditional incoming animations; the first matching row wins |
-
-`AnimationChainEntry` is a `{Condition} => {Incoming}` row: the channel's animation at launch ⇒ the incoming animation (empty — target right away). An empty condition never matches (self-check error). A condition equal to the target is allowed.
-
-Constructors for field defaults: `AnimationChain(target, defaultIncoming = "", loop = true, channel = 0)` — the skeleton is assigned in the inspector only; `AnimationChainEntry(condition, incoming)`.
-
-```csharp
-using Vortex.SpineExtensions.Links.AnimationChains.Controllers; // Play / PlayInstant
-using Vortex.SpineExtensions.Links.AnimationChains.Model;       // AnimationChain
-
-[SerializeField] private AnimationChain stand = new("idle_stand");
-
-public void StandUp() => stand.Play();        // incoming by the channel's current animation, then idle_stand
-public void StandNow() => stand.PlayInstant(); // idle_stand right away
-```
-
-#### Playback (`AnimationChainController`)
-
-- **`Play()`** — the incoming animation is chosen by the channel's current entry:
-  - empty channel (no entry or the service empty animation) — the default incoming, rows are not looked at;
-  - otherwise — the first row whose condition equals the current animation's name (ordinal, empty conditions skipped); none matched — the default incoming;
-  - empty incoming — same as `PlayInstant`;
-  - otherwise the incoming animation is set without loop (`SetAnimation`, the channel's queue is cleared) and the target is queued (`AddAnimation`) with a delay equal to the incoming animation's duration. The target starts exactly when the incoming one ends; mixing per the skeleton's settings happens afterwards, from the incoming animation's last frame. The stock delay 0 would start the target earlier by the mix duration and "eat" a short incoming animation.
-- **`PlayInstant()`** — the target right away (`SetAnimation`). "Instant" means "without incoming", not "without mixing": mixing follows the skeleton's settings.
-- **Current entry** — the last one set on the channel, even while it is still mixing; a finished non-looping animation holding its last frame is current too. A repeated `Play` during the incoming animation looks up the previous launch's incoming animation in the table. To avoid replaying the incoming animation from the target, add a `{target} => [NONE]` row.
-- **Set and release.** No subscriptions, state or cancellation; the methods return nothing — subscribe to events through the skeleton itself.
-
-#### Edge cases
-
-| Situation | Behavior |
-|-----------|----------|
-| Skeleton empty or destroyed; the component has no animation state (not a skeleton or data not loaded); channel < 0; target empty or missing from the skeleton; the chosen incoming animation missing from the skeleton | `Debug.LogError` with the reason, target, channel and skeleton name (log context — the skeleton); the channel is untouched. The holder is unknown to the chain — find it through the call stack |
-| Skeleton data not assigned or not loaded yet (e.g. an addressable `SkeletonDataAsset` before it is ready) | "no animation state" error, no deferred launch. An early call (e.g. from another component's `Awake`) works when data is assigned: Spine initializes the skeleton on the first access to its state |
-| External `SetAnimation` / `SetEmptyAnimation` / `ClearTrack` before the target starts | Spine removes the target from the queue |
-| External `AddAnimation` after `Play` returns | goes after the target |
-| A handler of a Spine event dispatched inside the incoming `SetAnimation` changes the channel itself (including `AddAnimation` or a nested launch) | the target is not queued — the nested call wins |
-| A launch from a `Start` handler of an entry on the same channel that sets the same animation again | Spine's event dispatch never ends (hang, growing memory) — a consumer error |
-| Skeleton disabled | the queue stands still; after re-enabling the incoming animation finishes and the target starts. Interrupting the transition is the holder's job: overwrite the channel in its own `OnDisable` |
-| Very large channel number | no upper bound: Spine allocates the channel array by the number and walks it every frame |
-
-#### AnimationChainOnEnableHandler — play on enable
-
-A `MonoBehaviour` holding a list of chains `chains`: on every `OnEnable` it calls `Play()` for each chain in list order. Chain configuration errors are logged by the controller, and the channel is left untouched. Disabling the handler does not interrupt a transition already started.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `chains` | `AnimationChain[]` | Chains played on enable, in list order |
-| `disableOnComplete` | `bool` | Deactivate its own GameObject once every launched chain is resolved |
-
-**`disableOnComplete`.** No timers — Spine track entry events only. After `Play()` the handler finds the target's entry on the channel (queued after the incoming one or set right away) and subscribes to its `Complete` and `Dispose`:
-- **finished** — the entry's first `Complete` (for a looping target — the end of the first loop; also when it was interrupted but finished while mixing out);
-- **broken off** — the entry went to `Dispose` without finishing: removed from the queue by an external `SetAnimation` / `ClearTrack`, overridden by a later chain on the same channel, interrupted and removed. A broken-off chain is not awaited;
-- once nothing is left to wait for (all finished or broken off) — `gameObject.SetActive(false)`. Re-activating the object plays the chains again.
-
-| Situation | Behavior |
-|-----------|----------|
-| The chain launch did not happen (configuration error, the channel's entry unchanged) | the chain is not awaited |
-| Nothing to wait for by the end of `OnEnable` (no chain launched, the list is empty, or all broke off while later chains were launched) | the object stays active: Unity forbids changing activity during activation, and there is no deferred deactivation |
-| The object is deactivated externally before completion | subscriptions are removed in `OnDisable`, waiting is reset |
-| Skeleton on the same GameObject | is deactivated together with the handler |
-
-- Implements `ISelfCheck` (editor only): the issues of all chains with `chains[i].…` paths — the component is picked up by the "Self Checks" sweep itself.
-- A skeleton whose Addressables data is not loaded yet at `OnEnable` produces the "no animation state" error with no deferred launch. Enable the handler once the skeleton is ready (e.g. on an object from `SpineReadyGateHandler`'s `targets`).
-
-#### Self-check (`ISelfCheck`, editor only)
-
-`AnimationChain` implements `ISelfCheck` (partial file `Model/AnimationChain.SelfCheck.cs`). A plain serializable class is not a root of the "Self Checks" sweep — the holder adds the chain's issues itself. The same method feeds the inspector boxes.
-
-```csharp
-#if UNITY_EDITOR // ISelfCheck, SelfCheckIssue and AddNested exist in the editor only
-public IReadOnlyList<SelfCheckIssue> SelfCheck()
-{
-    var issues = new List<SelfCheckIssue>();
-    issues.AddNested(nameof(stand), stand);
-    return issues;
-}
-#endif
-```
-
-| Case | Kind | Path |
-|------|------|------|
-| Skeleton empty or not a Spine skeleton | `Error` | `skeleton` |
-| Skeleton data not assigned or unreadable — names are not checked | `NoContext` | `skeleton` |
-| Channel < 0 | `Error` | `channel` |
-| Target empty | `Error` | `target` |
-| Name missing from the skeleton | `Error` | `target`, `defaultIncoming`, `entries[i].condition`, `entries[i].incoming` |
-| Condition empty | `Error` | `entries[i].condition` |
-| Condition repeated (the first row wins) | `Error` on every repeat after the first | `entries[i].condition` |
-
-Do not add an optional, unfilled chain to the holder's self-check: the empty skeleton and target will produce errors.
-
-#### Inspector (Odin, editor only)
-
-- Skeleton and channel — Odin's stock drawing; target row — name | Loop; default incoming — a dropdown with `[NONE]`.
-- Rows — Odin's stock list, each row is `[condition] => [incoming]` (the incoming one has `[NONE]`).
-- Names are picked from the skeleton's animations (searchable popup); without a Spine skeleton — as text. A stored name missing from the skeleton looks like the placeholder — the box shows the error.
-- Self-check boxes: errors in one block, warnings and "no context" in another.
-- **Play** / **PlayInstant** buttons — only with an assigned Spine skeleton, enabled in Play Mode; they call the same controller methods, do not change data and do not get into the build.
-- Unreadable skeleton data (e.g. not re-exported after moving to Spine 4.3) breaks drawing with an exception — editor fast-fail.
-
-Shared helpers of the `SpineAnimationLink` and `AnimationChain` drawers (`internal`, editor only; they live in `Links/`, namespace `Vortex.SpineExtensions.Links` — visible from `AnimationChains` without a `using`): `SpineSkeletonLookup` — the "Spine skeleton" check and the property owner skipping lists; `SpineAnimationPopup` — the animation-name dropdown or a text field.
+Drawer helpers (`internal`, editor only; they live in `Links/`): `SpineSkeletonLookup` — the "Spine skeleton" check and the property owner skipping lists; `SpineAnimationPopup` — the animation-name dropdown or a text field.
 
 ---
 
@@ -506,7 +423,7 @@ The first Spine `Complete` event on channel `channel` of skeleton `skeleton` aft
 | `skeleton` | `Component` (`[ClassFilter(typeof(IHasSkeletonDataAsset))]`) | The skeleton whose animation end ends the effect |
 | `channel` | `int` (`[Min(0)]`) | Channel (track) |
 
-- It does not start the skeleton's animation — that is the holder's job (e.g. `AnimationChainOnEnableHandler`: Spine plays the initial animation only on first initialization, so a pooled effect has to start it again).
+- It does not start the skeleton's animation — that is the holder's job (Spine plays the initial animation only on first initialization, so a pooled effect has to start it again).
 - No effect or the skeleton has no animation state — `Debug.LogError` on enable, this handler does not end the effect.
 
 Example of a sequential effect (prefab `PersephoneAttackBolt`): `cast` plays on spawn; `ActivateOnSpineCompleteHandler` enables `slash` at its end + 0.1 s; `EffectReleaseOnSpineCompleteHandler` ends the effect at the end of `slash`; the `[SafetyTimer]` safety layer ends it if the normal end never comes.

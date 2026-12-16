@@ -6,9 +6,10 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using Vortex.Core.ConditionsLogic.Model;
 using Vortex.Sdk.Quests.Conditions;
-using Vortex.Sdk.Quests.Conditions.Logics;
 using Vortex.Sdk.Quests.Diagnostics;
+using Vortex.Unity.ConditionsLogic.Model;
 using Vortex.Sdk.Quests.QuestsLogics;
 
 namespace Vortex.Sdk.Quests.Editor
@@ -397,7 +398,7 @@ namespace Vortex.Sdk.Quests.Editor
             }
         }
 
-        private static void DrawCondition(QuestConditionLogic condition, ConditionCheckSnapshot check, List<int> path,
+        private static void DrawCondition(ConditionLogic condition, ConditionCheckSnapshot check, List<int> path,
             int depth, ref bool blockerFound)
         {
             var result = Result(check, path);

@@ -60,6 +60,7 @@ UIBuilder/
 ├── UserInterfaceBuilder.cs         # Create UserInterface: сборка каркаса окна и пресета
 ├── Shortcuts/                      # Горячие клавиши вёрстки (общий код — EditorTools/HierarchyTools)
 │   ├── BackgroundLayerShortcut.cs  # Alt+I — слой Background с Image
+│   ├── ServiceLayerShortcut.cs     # Ctrl+Alt+W — пустой слой [Service] без RectTransform
 │   ├── TweenerHubShortcut.cs       # Alt+T / Ctrl+Alt+T — TweenerHub на объект / слоем
 │   └── UIStateSwitcherShortcut.cs  # Alt+S / Ctrl+Alt+S — UIStateSwitcher на объект / слоем
 ├── Base/
@@ -194,6 +195,14 @@ UIBuilder/
 - слой первым в иерархии (рисуется под остальными детьми), `RectTransform` растянут по родителю;
 - повторное нажатие — ещё один слой; новые слои выделяются; отмена — одним шагом Undo;
 - ассеты в Project window не затрагиваются. У родителя без `RectTransform` растягивать не по чему.
+
+## Горячая клавиша Add Service Layer
+
+`Ctrl+Alt+W` (`Tools/Vortex/UI/Add Service Layer`) — в каждый выделенный объект сцены или открытого префаба добавляется пустой дочерний слой `[Service]` для служебных компонентов:
+- слой первым в иерархии, в нулевой точке, на обычном `Transform` — `RectTransform` снимается, даже если родитель — UI-объект;
+- компонентов на слое нет;
+- повторный вызов — ещё один слой; новые слои выделяются; отмена — одним шагом Undo;
+- ассеты в Project window не затрагиваются.
 
 Здесь же живут горячие клавиши `TweenerHub` (`Alt+T` / `Ctrl+Alt+T`) и `UIStateSwitcher` (`Alt+S` / `Ctrl+Alt+S`) — описаны в README `TweenerSystem` и `StateSwitcher`. Выбор целей, группировка Undo и создание слоёв у всех команд — общий код `EditorTools/HierarchyTools/HierarchyLayers.cs`.
 

@@ -41,8 +41,10 @@
 - `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData` (для `SetListener`)
 - `Vortex.Core.Extensions.LogicExtensions` — сериализация
 - `Vortex.Core.UIProviderSystem` — `UIProvider`, `UserInterfaceData` (логики `CallUIOpen`, `WaitUIClose`)
+- `Vortex.Core.ConditionsLogic` — `ConditionLogic`, схема `LazyAndGroup`, хук наблюдения `ConditionsTrace` (монитор квестов)
 
 ### Unity
+- `Vortex.Unity.ConditionsLogic` — `UnityConditionLogic` (база `QuestConditionLogic`), `LazyAndConditions` (база `QuestConditions`), `LogicGateCondition`
 - `Vortex.Unity.DatabaseSystem` — `RecordPreset`, атрибут `DbRecord`
 - `Vortex.Unity.AppSystem` — `TimeController` (перепроверка условий отложена на конец кадра)
 - `Vortex.Unity.EditorTools` — атрибуты инспектора (`ClassLabel`, `ClassFilter`, `DataModel`)
@@ -124,21 +126,47 @@ public class LevelReached : QuestConditionLogic
 [Serializable]
 public class ExampleStarted : QuestConditionLogic
 {
+    /// <summary>Подписан ли этот экземпляр</summary>
+    private bool _subscribed;
+
     public override bool Check() => ExampleEngine.IsPlaying;
 
     public override void InitListeners()
     {
+        DisposeListeners();
         ExampleEngine.OnStart += QuestController.CheckQuestStartConditions;
+        _subscribed = true;
     }
 
     public override void DisposeListeners()
     {
+        if (!_subscribed)
+            return;
         ExampleEngine.OnStart -= QuestController.CheckQuestStartConditions;
+        _subscribed = false;
     }
 }
 ```
 
-`QuestConditions.Check()` проверяет условия слева направо: перед проверкой каждого снимает его подписки (`DisposeListeners`), на первом `false` подписывает только его (`InitListeners`) и останавливается — подписки живут только пока условие не выполнено.
+> ⛔ **Серьёзная ошибка — безусловная отписка от общего делегата.**
+>
+> ```csharp
+> // НЕЛЬЗЯ: снимает не обязательно свою подписку
+> public override void DisposeListeners()
+> {
+>     ExampleEngine.OnStart -= QuestController.CheckQuestStartConditions;
+> }
+> ```
+>
+> `QuestController.CheckQuestStartConditions` — статический метод: делегаты всех экземпляров условия равны, и событие хранит их неразличимыми копиями. `-=` удаляет одну копию — чью угодно. При этом `DisposeListeners()` штатно вызывается и у **неподписанных** условий: группа — перед проверкой каждого условия и у всех условий правее блокера, контроллер — при старте квеста, блокировке и `Reset()`. Неподписанный экземпляр снимает подписку другого.
+>
+> Сценарий: квест A ждёт конца боя — его блокер `BattleResult` подписан. Квест B = [`QuestCompleted(X)` — ложно, `BattleResult`]; при проверке B его `BattleResult` стоит правее блокера, и его `-=` удаляет копию квеста A. Квест A больше не просыпается по концу боя — **молча, без ошибок в логе**, пока проверку не разбудит что-то постороннее. Для сбоя достаточно двух экземпляров одного типа условия где угодно в данных (в двух квестах или в старте и прерывании одного) — это обычная работа геймдизайнера. Тот же эффект, если любое другое условие подписало тот же обработчик на тот же источник через `SetListener`.
+>
+> **Правило:** условие с общим обработчиком помнит свою подписку — флаг, как в примере выше, или ссылку на источник, как в `QuestStateCondition`; `InitListeners()` сначала снимает свою прежнюю подписку. Через `SetListener`/`RemoveListener` (ниже) учёт ведёт контроллер — флаг не нужен.
+
+`QuestConditions.Check()` проверяет условия слева направо: перед проверкой каждого снимает его подписки (`DisposeListeners`), на первом `false` подписывает только его (`InitListeners`), снимает подписки условий правее и останавливается — подписки живут только пока условие не выполнено.
+
+Логика проверки — в пакете `ConditionsLogic`: `QuestConditionLogic` — уровень абстракции квестов над `UnityConditionLogic` → `ConditionLogic`, `QuestConditions` — над `LazyAndConditions` → `LazyAndGroup` (ленивое AND без возврата). Сами классы квестов несут только имя и контракт INV-7.
 
 #### Почему оба уровня — AND (атомарное детерминированное отслеживание)
 
@@ -149,7 +177,7 @@ public class ExampleStarted : QuestConditionLogic
 
 > ⚠️ **Не менять внутренний уровень на OR.** OR-группа истинна при выполнении *любого* из условий, значит становится истинной при открытии *любого* из них — пришлось бы подписываться на **все** условия невыполненной группы (однозначного блокера нет). Это ломает атомарное отслеживание. Организационная группировка (имя группы) — **не** логический OR: дерево условий вычисляется как **плоское AND**.
 
-Чтобы выразить OR / NOR / XOR / вложенный AND **внутри** группы, не ломая эту атомарность, оберните условия в **`LogicGateCondition`** — одно `QuestConditionLogic`, сворачивающее свои вложенные по выбранному режиму (`OR` = любое, `NOT` = ни одного/NOR, `XOR` = ровно одно, `AND` = все). Оно осознанно подписывается на **все** вложенные (альтернативность — результат может измениться от любого), поэтому атомарная AND-модель самой группы не страдает: комбинатор живёт *внутри одного* условия, «плоский AND» группы сохраняется. Вложения произвольны (`LogicGateCondition` может содержать другой) — так собираются сложные деревья, например `OR` над двумя наборами, каждый свёрнут по `AND`: `LogicGateCondition{ Or, [ LogicGateCondition{ And, [...] }, LogicGateCondition{ And, [...] } ] }`. Режим `NOT` над одним вложенным — замена убранного флага `inverted` (например, «квест **не** завершён» = `LogicGateCondition{ Not, [ QuestCompleted(id) ] }`). *(Класс переименован из `OrNotCondition`; существующие `[SerializeReference]`-ссылки сохраняются через `[MovedFrom]`.)*
+Чтобы выразить OR / NOR / XOR / вложенный AND **внутри** группы, не ломая эту атомарность, оберните условия в **`LogicGateCondition`** (пакет `ConditionsLogic`, Unity-слой) — одно условие, сворачивающее свои вложенные по выбранному режиму (`OR` = любое, `NOT` = ни одного/NOR, `XOR` = ровно одно, `AND` = все). Оно осознанно подписывается на **все** вложенные (альтернативность — результат может измениться от любого), поэтому атомарная AND-модель самой группы не страдает: комбинатор живёт *внутри одного* условия, «плоский AND» группы сохраняется. Вложения произвольны (`LogicGateCondition` может содержать другой) — так собираются сложные деревья, например `OR` над двумя наборами, каждый свёрнут по `AND`: `LogicGateCondition{ Or, [ LogicGateCondition{ And, [...] }, LogicGateCondition{ And, [...] } ] }`. Режим `NOT` над одним вложенным — замена убранного флага `inverted` (например, «квест **не** завершён» = `LogicGateCondition{ Not, [ QuestCompleted(id) ] }`). Гейт — не `QuestConditionLogic`, поэтому массив условий группы типизирован `ConditionLogic[]`; вкладывать в квестовые группы следует условия, соблюдающие контракт INV-7 (см. «Прерывание квеста»).
 
 Альтернативный путь — `SetListener`/`RemoveListener` для `IReactiveData`:
 
@@ -174,27 +202,26 @@ public class ExampleVariableCondition : QuestConditionLogic
 
 `SetListener` подписывается на `IReactiveData.OnUpdateData` с подсчётом ссылок — одна подписка на `IReactiveData` независимо от количества условий. `RemoveListener` снимает подписку когда источников не осталось.
 
-### Переиспользование условной логики вне квестов (`AnyConditions`)
+### Переиспользование условной логики вне квестов
 
-`AnyConditions` — класс-коннектор: подключает готовые `QuestConditionLogic` к любой системе, которой нужно разово спросить «выполнено ли сейчас», без своих типов условий. Это не часть квестового цикла: контроллер его не знает, в монитор квестов он не попадает.
+Квестовые условия (`QuestConditionLogic`) — обычные `ConditionLogic`, поэтому любая система подключает их через группы пакета `ConditionsLogic`, без своих типов условий. Это не часть квестового цикла: контроллер такие группы не знает, в монитор квестов они не попадают.
 
-- Свёртка внутри группы — **OR** (любое условие), пустая группа — выполнена. Свёртка между группами — у владельца, обычно AND.
-- Подписок не ставит (`InitListeners` не вызывается): условия проверяются только в момент `Check()`. Поэтому запрет OR из раздела выше сюда не относится — отслеживания нет, атомарность ломать нечему.
-- Нужна реакция на изменение условий — это не сюда: `QuestConditions` + `QuestController.OnCheckConditions` (или `LogicGateCondition` для OR).
+- **`OneShotConditions`** (бывш. `AnyConditions`) — разовая проверка по внешнему сигналу, режим AND или OR, пустая группа выполнена. Подписок не ставит: условия проверяются только в момент `Check()`, поэтому запрет OR из раздела выше сюда не относится — отслеживания нет. Свёртка между группами — у владельца, обычно AND.
+- **`StrictConditions`** — реактивная группа AND/OR с подпиской на все условия (ловит и откат выполненного). Подписки квестовых условий будят `QuestController.CheckQuestStartConditions`, поэтому перечитывать итог — по `QuestController.OnCheckConditions`; снимать подписки — `DisposeListeners()` владельца.
 
 ```csharp
-// Блок, подключаемый условиями: AND между группами, OR внутри группы, пусто = подключён всегда
+// Блок, подключаемый условиями: AND между группами, AND или OR внутри группы, пусто = подключён всегда
 [Serializable]
 private class ItemsGroup
 {
-    [SerializeField] private AnyConditions[] conditions = new AnyConditions[0];
+    [SerializeField] private OneShotConditions[] conditions = new OneShotConditions[0];
     [SerializeField] private List<string> items = new();
 
     public bool IsOpen() => conditions.All(c => c.Check());
 }
 ```
 
-Используется в проекте: витрина магазина (блоки товаров), радио (блоки фраз), хаб паззлов (группы текстур).
+Подробнее о схемах — README пакетов `ConditionsLogic` (Core и Unity).
 
 ### Привязка UI
 
@@ -342,7 +369,7 @@ Locked / Ready / InProgress ──[любая группа прерывания 
 - **Дебаг-действия** выполняет контроллер (`QuestControllerExtDebug`) по штатным переходам — инвариант `Reward`/`Completed`/`Failed` ⇔ квест в `CompletedQuests` сохраняется. «Завершить успехом» — Reward при наградах, иначе Completed; «Завершить провалом» — как провал логики (`UnFailable` → Locked); «Сбросить» — из любого состояния в Locked с `Step = 0` (уже открывшиеся от квеста квесты не откатываются).
 - **Подписи условий** — `QuestDebugSettings.conditionLabels`: тип → шаблон, `{поле}` заменяется значением сериализованного поля; неизвестное поле — `{поле?}`; нет записи — имя класса.
 
-> **Контракт составных условий.** Условие, которое само вызывает `Check()` вложенных (как `LogicGateCondition`), обязано оборачивать каждый вызов в `QuestDiagnostics.EnterNode(i)` / `ExitNode(result)` — иначе его вложенные в мониторе всегда «не проверялось».
+> **Контракт составных условий.** Узлы дерева монитор получает через хук `ConditionsTrace` пакета `ConditionsLogic`: `QuestDiagnostics.BeginCheck` ставит наблюдателя, `EndCheck` снимает. Условие, которое само проверяет вложенные (как `LogicGateCondition`), обязано вызывать их через `ConditionsTrace.CheckAt(conditions, i)` — иначе его вложенные в мониторе всегда «не проверялось».
 
 > **Ограничение.** Принудительное действие над квестом, логика которого ждёт UI (`WaitUIClose`, `CallUIOpen`), отменяет логику, но уже открытое окно игры не закрывает.
 
@@ -369,10 +396,8 @@ Locked / Ready / InProgress ──[любая группа прерывания 
 | `CallUIOpen` | `QuestLogic` | Открывает интерфейс по ID и сразу пропускает квест дальше |
 | `WaitUIClose` | `QuestLogic` | Ждёт закрытия интерфейсов: перечисленных (blacklist) или всех Common, кроме перечисленных (whitelist) |
 | `QuestRewardLogic` | `abstract` | Награда: `RewardLogic()`, `GetRewardData()`; выдаётся контроллером в `GiveRewards()` |
-| `QuestConditionLogic` | `abstract` | Условие: `Check()`, `InitListeners()`, `DisposeListeners()` |
-| `QuestConditions` | `Serializable` | Группа условий: `Check()` по AND. Свёртка между группами — AND (старт) или OR (прерывание) — на уровне контроллера |
-| `AnyConditions` | `Serializable` | Класс-коннектор для переиспользования условной логики вне квестов: группа `QuestConditionLogic`, `Check()` по OR (пусто — true), без подписок — проверка в момент вызова. Свёртка между группами — у владельца |
-| `LogicGateCondition` | `QuestConditionLogic` | Комбинатор над вложенными условиями с режимом (`OR` / `NOT`=NOR / `XOR`=ровно одно / `AND`=все). Подписывается на **все** дочерние (альтернативность). Выражает произвольную логику внутри AND-группы; деревья вкладываются свободно (напр. `OR` над двумя `AND`-наборами); `NOT` над одним вложенным заменяет убранный флаг `inverted` у условий. *(бывш. `OrNotCondition`; сериализованные `[SerializeReference]`-ссылки мигрируют через `[MovedFrom]`)* |
+| `QuestConditionLogic` | `abstract`, `UnityConditionLogic` | Уровень абстракции квестовых условий: `Check()`, `InitListeners()`, `DisposeListeners()` из `ConditionLogic`; контракт INV-7 |
+| `QuestConditions` | `Serializable`, `LazyAndConditions` | Группа условий: `Check()` по ленивому AND без возврата (`LazyAndGroup`). Свёртка между группами — AND (старт) или OR (прерывание) — на уровне контроллера |
 | `QuestCompleted` | `QuestConditionLogic` | Условие: квест с заданным ID завершён с любым результатом (`Reward`/`Completed`/`Failed`) |
 | `QuestStateCondition` | `QuestConditionLogic` | Условие: состояние квеста с заданным ID входит в белый список `states` (например, `InProgress` или `Ready` + `InProgress`). Пустой список или квеста нет в текущей игре — не выполнено. Пока не выполнено, подписано на `OnStateUpdated` отслеживаемого квеста: запуск квеста и выдача награды сами перепроверку условий не запускают |
 | `QuestDataStorage` | `MonoBehaviour`, `IDataStorage` | Привязка UI к квесту по GUID |
@@ -437,6 +462,8 @@ Locked / Ready / InProgress ──[любая группа прерывания 
 | Логика бросила исключение | Исключение логируется, квест принудительно → `Completed` и попадает в `CompletedQuests` |
 | Награда бросила исключение | Исключение логируется, квест всё равно → `Completed` |
 | Квест удалён из Database, но есть в сейве | При `LoadGame` запись убирается из индекса |
+| Пустой слот условия (тип не выбран или класс условия переименован без `[MovedFrom]`) | В рантайме — `NullReferenceException`, проход проверки условий обрывается. Ловится заранее самопроверкой пресета (Data Tests): ошибка с путём слота, в том числе внутри `LogicGateCondition` |
+| Блокер сдвинулся влево (выполненное условие или группа снова ложны) | Подписки условий и групп правее нового блокера снимаются — подписан только он |
 | Квест завершён → условия другого квеста зависят от него | Рекурсивная перепроверка через `CheckQuestStartConditions` |
 | Пустой `InterruptConditions` | Квест непрерываем — поведение как до фичи |
 | Условие прерывания сработало на `InProgress` | Логика отменяется (пер-квестовый CTS), `Step = 0`, состояние → `Blocked` |

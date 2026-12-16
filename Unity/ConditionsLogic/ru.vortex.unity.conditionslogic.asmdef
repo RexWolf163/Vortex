@@ -1,0 +1,16 @@
+{
+    "name": "ru.vortex.unity.conditionslogic",
+    "rootNamespace": "",
+    "references": [
+        "GUID:ce55e612725e4abd817fa6d41ec4cbdb"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

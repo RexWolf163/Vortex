@@ -13,7 +13,7 @@ namespace Vortex.SpineExtensions.Effects
     /// Таймеров нет — только событие скелета. Для эффекта, который заканчивается только так, длительность
     /// <c>EffectView</c> ставится в 0 (без автозавершения).
     ///
-    /// Анимацию скелета хэндлер не запускает — это забота держателя (например, <c>AnimationChainOnEnableHandler</c>).
+    /// Анимацию скелета хэндлер не запускает — это забота держателя.
     /// Ошибка настройки — лог при включении, эффект этим хэндлером не завершается
     /// </summary>
     public sealed class EffectReleaseOnSpineCompleteHandler : MonoBehaviour

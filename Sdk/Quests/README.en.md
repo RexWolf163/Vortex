@@ -41,8 +41,10 @@ Out of scope:
 - `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData` (for `SetListener`)
 - `Vortex.Core.Extensions.LogicExtensions` — serialization
 - `Vortex.Core.UIProviderSystem` — `UIProvider`, `UserInterfaceData` (`CallUIOpen`, `WaitUIClose` logics)
+- `Vortex.Core.ConditionsLogic` — `ConditionLogic`, the `LazyAndGroup` scheme, the `ConditionsTrace` observation hook (Quest Monitor)
 
 ### Unity
+- `Vortex.Unity.ConditionsLogic` — `UnityConditionLogic` (base of `QuestConditionLogic`), `LazyAndConditions` (base of `QuestConditions`), `LogicGateCondition`
 - `Vortex.Unity.DatabaseSystem` — `RecordPreset`, the `DbRecord` attribute
 - `Vortex.Unity.AppSystem` — `TimeController` (condition re-check is deferred to the end of the frame)
 - `Vortex.Unity.EditorTools` — inspector attributes (`ClassLabel`, `ClassFilter`, `DataModel`)
@@ -124,21 +126,47 @@ Each `QuestConditionLogic` manages its own subscriptions via `InitListeners()`/`
 [Serializable]
 public class ExampleStarted : QuestConditionLogic
 {
+    /// <summary>Whether this instance is subscribed</summary>
+    private bool _subscribed;
+
     public override bool Check() => ExampleEngine.IsPlaying;
 
     public override void InitListeners()
     {
+        DisposeListeners();
         ExampleEngine.OnStart += QuestController.CheckQuestStartConditions;
+        _subscribed = true;
     }
 
     public override void DisposeListeners()
     {
+        if (!_subscribed)
+            return;
         ExampleEngine.OnStart -= QuestController.CheckQuestStartConditions;
+        _subscribed = false;
     }
 }
 ```
 
-`QuestConditions.Check()` checks conditions left to right: before checking each one it removes its subscriptions (`DisposeListeners`); on the first `false` it subscribes only that one (`InitListeners`) and stops — subscriptions only live while the condition is unmet.
+> ⛔ **Serious bug — unconditional unsubscribe from a shared delegate.**
+>
+> ```csharp
+> // DO NOT: removes a subscription that is not necessarily its own
+> public override void DisposeListeners()
+> {
+>     ExampleEngine.OnStart -= QuestController.CheckQuestStartConditions;
+> }
+> ```
+>
+> `QuestController.CheckQuestStartConditions` is a static method: the delegates of all condition instances are equal, and the event stores them as indistinguishable copies. `-=` removes one copy — anyone's. Meanwhile `DisposeListeners()` is routinely called on **unsubscribed** conditions too: by a group before checking each condition and on all conditions right of the blocker, by the controller on quest start, block and `Reset()`. An unsubscribed instance removes another one's subscription.
+>
+> Scenario: quest A waits for a battle to end — its blocker `BattleResult` is subscribed. Quest B = [`QuestCompleted(X)` — false, `BattleResult`]; when B is checked, its `BattleResult` is right of the blocker, and its `-=` removes quest A's copy. Quest A no longer wakes up when the battle ends — **silently, with no errors in the log**, until something unrelated wakes the check. Two instances of the same condition type anywhere in the data (in two quests, or in start and interrupt of one quest) are enough — that is routine game-design work. Same effect if any other condition subscribed the same handler to the same source via `SetListener`.
+>
+> **Rule:** a condition with a shared handler remembers its own subscription — a flag as in the example above, or a source reference as in `QuestStateCondition`; `InitListeners()` first removes its own previous subscription. With `SetListener`/`RemoveListener` (below) the controller keeps the books — no flag needed.
+
+`QuestConditions.Check()` checks conditions left to right: before checking each one it removes its subscriptions (`DisposeListeners`); on the first `false` it subscribes only that one (`InitListeners`), removes the subscriptions of the conditions to its right and stops — subscriptions only live while the condition is unmet.
+
+The checking logic lives in the `ConditionsLogic` package: `QuestConditionLogic` is the quest abstraction level over `UnityConditionLogic` → `ConditionLogic`, and `QuestConditions` is over `LazyAndConditions` → `LazyAndGroup` (lazy AND without regression tracking). The quest classes themselves carry only the name and the INV-7 contract.
 
 #### Why both levels are AND (atomic deterministic tracking)
 
@@ -149,7 +177,7 @@ Both conditions within a group (`QuestConditions.Check` → all AND) and groups 
 
 > ⚠️ **Do not switch the inner level to OR.** An OR-group is true when *any* of its conditions holds, so it becomes true when *any* of them opens — you would have to subscribe to **all** conditions of an unmet group (no single blocker). That breaks atomic tracking. The organizational grouping (group name) is **not** a logical OR: the condition tree evaluates as a **flat AND**.
 
-To express OR / NOR / XOR / nested AND **inside** a group without breaking that atomicity, wrap the conditions in **`LogicGateCondition`** — a single `QuestConditionLogic` that folds its children by a selectable mode (`OR` = any, `NOT` = none/NOR, `XOR` = exactly one, `AND` = all). It deliberately subscribes to **all** its children (alternativeness — the result can change from any of them), so the group's own atomic AND-tracking stays intact; the "flat AND" invariant of the group is preserved because the combinator lives *inside one* condition. Trees nest freely (a `LogicGateCondition` may contain another) — this is how complex trees are built, e.g. `OR` over two sets each folded by `AND`: `LogicGateCondition{ Or, [ LogicGateCondition{ And, [...] }, LogicGateCondition{ And, [...] } ] }`. A `NOT`-mode `LogicGateCondition` over a single child is the replacement for the removed per-condition `inverted` flag (e.g. "quest **not** complete" = `LogicGateCondition{ Not, [ QuestCompleted(id) ] }`). *(The class was renamed from `OrNotCondition`; existing `[SerializeReference]` references are preserved via `[MovedFrom]`.)*
+To express OR / NOR / XOR / nested AND **inside** a group without breaking that atomicity, wrap the conditions in **`LogicGateCondition`** (`ConditionsLogic` package, Unity layer) — a single condition that folds its children by a selectable mode (`OR` = any, `NOT` = none/NOR, `XOR` = exactly one, `AND` = all). It deliberately subscribes to **all** its children (alternativeness — the result can change from any of them), so the group's own atomic AND-tracking stays intact; the "flat AND" invariant of the group is preserved because the combinator lives *inside one* condition. Trees nest freely (a `LogicGateCondition` may contain another) — this is how complex trees are built, e.g. `OR` over two sets each folded by `AND`: `LogicGateCondition{ Or, [ LogicGateCondition{ And, [...] }, LogicGateCondition{ And, [...] } ] }`. A `NOT`-mode `LogicGateCondition` over a single child is the replacement for the removed per-condition `inverted` flag (e.g. "quest **not** complete" = `LogicGateCondition{ Not, [ QuestCompleted(id) ] }`). The gate is not a `QuestConditionLogic`, so a group's condition array is typed `ConditionLogic[]`; put into quest groups only conditions that honor the INV-7 contract (see "Quest Interruption").
 
 Alternative path — `SetListener`/`RemoveListener` for `IReactiveData`:
 
@@ -174,27 +202,26 @@ public class ExampleVariableCondition : QuestConditionLogic
 
 `SetListener` subscribes to `IReactiveData.OnUpdateData` with reference counting — one subscription per `IReactiveData` regardless of the number of conditions. `RemoveListener` unsubscribes when no sources remain.
 
-### Reusing condition logic outside quests (`AnyConditions`)
+### Reusing condition logic outside quests
 
-`AnyConditions` is a connector class: it plugs existing `QuestConditionLogic` implementations into any system that needs a one-off "is it met right now" check, without that system defining its own condition types. It is not part of the quest lifecycle: the controller does not know about it, and it does not show up in the Quest Monitor.
+Quest conditions (`QuestConditionLogic`) are plain `ConditionLogic`, so any system plugs them in through the `ConditionsLogic` package groups, without defining its own condition types. This is not part of the quest lifecycle: the controller does not know such groups, and they do not show up in the Quest Monitor.
 
-- Fold inside the group — **OR** (any condition); an empty group is met. The fold between groups belongs to the owner, usually AND.
-- It sets no subscriptions (`InitListeners` is never called): conditions are evaluated only at the moment of `Check()`. That is why the OR ban from the section above does not apply here — there is no tracking, so there is no atomicity to break.
-- If you need to react to condition changes, this is the wrong tool: use `QuestConditions` + `QuestController.OnCheckConditions` (or `LogicGateCondition` for OR).
+- **`OneShotConditions`** (formerly `AnyConditions`) — a one-off check on an external signal, AND or OR mode, an empty group is met. It sets no subscriptions: conditions are evaluated only at the moment of `Check()`, so the OR ban from the section above does not apply here — there is no tracking. The fold between groups belongs to the owner, usually AND.
+- **`StrictConditions`** — a reactive AND/OR group subscribing to all conditions (it also catches a met condition turning false). Quest conditions' subscriptions wake `QuestController.CheckQuestStartConditions`, so re-read the result on `QuestController.OnCheckConditions`; the owner removes subscriptions with `DisposeListeners()`.
 
 ```csharp
-// A block enabled by conditions: AND between groups, OR inside a group, empty = always enabled
+// A block enabled by conditions: AND between groups, AND or OR inside a group, empty = always enabled
 [Serializable]
 private class ItemsGroup
 {
-    [SerializeField] private AnyConditions[] conditions = new AnyConditions[0];
+    [SerializeField] private OneShotConditions[] conditions = new OneShotConditions[0];
     [SerializeField] private List<string> items = new();
 
     public bool IsOpen() => conditions.All(c => c.Check());
 }
 ```
 
-Used in the project by: the shop storefront (item blocks), the radio (phrase blocks), the puzzle hub (texture groups).
+See the `ConditionsLogic` package READMEs (Core and Unity) for the schemes.
 
 ### UI Binding
 
@@ -342,7 +369,7 @@ Window layout:
 - **Debug actions** are executed by the controller (`QuestControllerExtDebug`) through regular transitions — the invariant `Reward`/`Completed`/`Failed` ⇔ quest in `CompletedQuests` holds. "Complete with success" — Reward if there are rewards, otherwise Completed; "Complete with failure" — as a logic failure (`UnFailable` → Locked); "Reset" — from any state to Locked with `Step = 0` (quests already unlocked by it are not rolled back).
 - **Condition labels** — `QuestDebugSettings.conditionLabels`: type → template, `{field}` is replaced with the serialized field value; unknown field — `{field?}`; no entry — class name.
 
-> **Composite condition contract.** A condition that calls `Check()` on nested conditions itself (like `LogicGateCondition`) must wrap each call in `QuestDiagnostics.EnterNode(i)` / `ExitNode(result)` — otherwise its nested conditions are always "not evaluated" in the monitor.
+> **Composite condition contract.** The monitor receives tree nodes through the `ConditionsTrace` hook of the `ConditionsLogic` package: `QuestDiagnostics.BeginCheck` sets the observer, `EndCheck` clears it. A condition that checks nested conditions itself (like `LogicGateCondition`) must call them through `ConditionsTrace.CheckAt(conditions, i)` — otherwise its nested conditions are always "not evaluated" in the monitor.
 
 > **Limitation.** A forced action on a quest whose logic waits for UI (`WaitUIClose`, `CallUIOpen`) cancels the logic but does not close an already opened game window.
 
@@ -369,10 +396,8 @@ Window layout:
 | `CallUIOpen` | `QuestLogic` | Opens a UI by ID and lets the quest proceed right away |
 | `WaitUIClose` | `QuestLogic` | Waits for UIs to close: the listed ones (blacklist) or all Common except the listed ones (whitelist) |
 | `QuestRewardLogic` | `abstract` | Reward: `RewardLogic()`, `GetRewardData()`; given by the controller in `GiveRewards()` |
-| `QuestConditionLogic` | `abstract` | Condition: `Check()`, `InitListeners()`, `DisposeListeners()` |
-| `QuestConditions` | `Serializable` | Condition group: `Check()` is AND. The fold between groups — AND (start) or OR (interrupt) — is at the controller level |
-| `AnyConditions` | `Serializable` | Connector class for reusing condition logic outside quests: a group of `QuestConditionLogic`, `Check()` is OR (empty — true), no subscriptions — evaluated at call time. The fold between groups belongs to the owner |
-| `LogicGateCondition` | `QuestConditionLogic` | Combinator over nested conditions with a mode (`OR` / `NOT`=NOR / `XOR`=exactly one / `AND`=all). Subscribes to **all** children (alternativeness). Expresses arbitrary logic inside an AND-group; trees nest freely (e.g. `OR` over two `AND`-sets); `NOT` over a single child replaces the removed per-condition `inverted` flag. *(formerly `OrNotCondition`; serialized `[SerializeReference]` references migrate via `[MovedFrom]`)* |
+| `QuestConditionLogic` | `abstract`, `UnityConditionLogic` | Quest condition abstraction level: `Check()`, `InitListeners()`, `DisposeListeners()` from `ConditionLogic`; INV-7 contract |
+| `QuestConditions` | `Serializable`, `LazyAndConditions` | Condition group: `Check()` is lazy AND without regression tracking (`LazyAndGroup`). The fold between groups — AND (start) or OR (interrupt) — is at the controller level |
 | `QuestCompleted` | `QuestConditionLogic` | Condition: quest with given ID has finished with any result (`Reward`/`Completed`/`Failed`) |
 | `QuestStateCondition` | `QuestConditionLogic` | Condition: the state of the quest with given ID is in the `states` whitelist (e.g. `InProgress`, or `Ready` + `InProgress`). Empty list or the quest is absent in the current game — not met. While not met, subscribes to the tracked quest's `OnStateUpdated`: starting a quest and giving rewards do not trigger a condition re-check on their own |
 | `QuestDataStorage` | `MonoBehaviour`, `IDataStorage` | UI binding to quest by GUID |
@@ -437,6 +462,8 @@ Window layout:
 | A logic throws | The exception is logged, the quest is forced → `Completed` and added to `CompletedQuests` |
 | A reward throws | The exception is logged, the quest still → `Completed` |
 | Quest removed from Database but present in the save | The record is removed from the index on `LoadGame` |
+| Empty condition slot (no type selected, or the condition class was renamed without `[MovedFrom]`) | At runtime — `NullReferenceException`, the condition check pass is cut short. Caught in advance by the preset self-check (Data Tests): an error with the slot path, including inside `LogicGateCondition` |
+| The blocker moved left (a met condition or group became false again) | Subscriptions of conditions and groups right of the new blocker are removed — only the blocker is subscribed |
 | Quest completes → another quest's conditions depend on it | Recursive re-check via `CheckQuestStartConditions` |
 | Empty `InterruptConditions` | Quest is non-interruptible — behaves as before the feature |
 | Interrupt condition fires on `InProgress` | Logic cancelled (per-quest CTS), `Step = 0`, state → `Blocked` |

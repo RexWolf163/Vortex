@@ -8,7 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using UnityEditor;
-using Vortex.Sdk.Quests.Conditions;
+using Vortex.Core.ConditionsLogic.Model;
 #endif
 
 namespace Vortex.Sdk.Quests.Editor
@@ -74,7 +74,7 @@ namespace Vortex.Sdk.Quests.Editor
         /// <summary>
         /// Подпись условия: шаблон для его типа с подставленными полями, иначе имя класса.
         /// </summary>
-        public static string GetConditionLabel(QuestConditionLogic condition)
+        public static string GetConditionLabel(ConditionLogic condition)
         {
             if (condition == null)
                 return "null";
@@ -125,7 +125,7 @@ namespace Vortex.Sdk.Quests.Editor
         };
 
         internal static IEnumerable<string> ConditionTypeNames() =>
-            TypeCache.GetTypesDerivedFrom<QuestConditionLogic>()
+            TypeCache.GetTypesDerivedFrom<ConditionLogic>()
                 .Where(t => !t.IsAbstract)
                 .Select(t => t.FullName)
                 .OrderBy(n => n);

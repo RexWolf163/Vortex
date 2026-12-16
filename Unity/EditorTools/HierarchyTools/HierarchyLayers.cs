@@ -60,11 +60,23 @@ namespace Vortex.Unity.EditorTools.HierarchyTools
         }
 
         /// <summary>
-        /// Слой с компонентом: дочерний объект <paramref name="parent"/> с именем <paramref name="name"/> — первым
-        /// в иерархии родителя, в нулевой точке (позиция и поворот 0, масштаб 1), на обычном Transform (RectTransform,
-        /// если его накинет Unity, снимается). Создание регистрируется в Undo; группировку ведёт вызывающий.
+        /// Слой с компонентом: <see cref="CreateLayer(GameObject, string, Action{GameObject})"/> с добавлением
+        /// компонента <typeparamref name="T"/>.
         /// </summary>
         public static T CreateLayer<T>(GameObject parent, string name) where T : Component
+        {
+            T component = null;
+            CreateLayer(parent, name, layer => component = layer.AddComponent<T>());
+            return component;
+        }
+
+        /// <summary>
+        /// Слой: дочерний объект <paramref name="parent"/> с именем <paramref name="name"/> — первым в иерархии
+        /// родителя, в нулевой точке (позиция и поворот 0, масштаб 1), на обычном Transform (RectTransform, если его
+        /// накинет Unity, снимается). <paramref name="configure"/> (если задан) добавляет компоненты до регистрации
+        /// в Undo. Группировку Undo ведёт вызывающий.
+        /// </summary>
+        public static GameObject CreateLayer(GameObject parent, string name, Action<GameObject> configure = null)
         {
             var layer = new GameObject(name);
             // Родитель и его слой (Layer) — как у штатного «Create Empty Child»
@@ -79,11 +91,11 @@ namespace Vortex.Unity.EditorTools.HierarchyTools
             transform.localScale = Vector3.one;
             transform.SetAsFirstSibling();
 
-            var component = layer.AddComponent<T>();
+            configure?.Invoke(layer);
 
             // Регистрация после сборки: отмена удаляет слой целиком вместе со всеми правками
             Undo.RegisterCreatedObjectUndo(layer, $"Add {name} layer");
-            return component;
+            return layer;
         }
 
         /// <summary>

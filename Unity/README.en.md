@@ -153,6 +153,10 @@ EditorTools is built entirely on top of Sirenix Odin Inspector — the native `P
 
 Input routing. `InputController` — static controller, `InputSubscriber` — MonoBehaviour for Input Action Map registration. `InputActionHandler` binds a specific action to UnityEvent — no code, via Inspector dropdown.
 
+### ConditionsLogic
+
+Condition storage and presentation over Core `ConditionsLogic`: serializable groups configured via `[SerializeReference]` in the Inspector — `LazyAndConditions` (lazy AND), `StrictConditions` (AND/OR over the whole chain, subscribing to all), `OneShotConditions` (AND/OR without subscriptions, checked on call) — the composite condition `LogicGateCondition` (OR / NOR / XOR / AND), and `UnityConditionLogic`, the base for domain conditions with an Inspector label (SDK quest conditions are built on it).
+
 ### Components/Misc
 
 Utility components:

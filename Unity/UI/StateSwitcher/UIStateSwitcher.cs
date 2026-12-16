@@ -114,8 +114,10 @@ namespace Vortex.Unity.UI.StateSwitcher
             {
                 Type baseType = typeof(T);
 
+                // Абстрактные и незакрытые generic-типы не создаются (Activator.CreateInstance) — в выпадашку не идут
                 return AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => a.GetTypes())
-                    .Where(type => baseType.IsAssignableFrom(type) && type != baseType);
+                    .Where(type => baseType.IsAssignableFrom(type) && type != baseType
+                                   && !type.IsAbstract && !type.ContainsGenericParameters);
             }
 
             internal UIStateSwitcher owner;

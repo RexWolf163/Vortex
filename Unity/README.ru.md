@@ -153,6 +153,10 @@ EditorTools полностью построен поверх Sirenix Odin Inspec
 
 Маршрутизация ввода. `InputController` — статический контроллер, `InputSubscriber` — MonoBehaviour для регистрации Input Action Map. `InputActionHandler` связывает конкретное действие с UnityEvent — без кода, через dropdown в Inspector.
 
+### ConditionsLogic
+
+Хранение и представление условий над Core-`ConditionsLogic`: сериализуемые группы для настройки через `[SerializeReference]` в Inspector — `LazyAndConditions` (ленивое AND), `StrictConditions` (AND/OR по всей цепочке с подпиской на все), `OneShotConditions` (AND/OR без подписок, проверка по вызову), — составное условие `LogicGateCondition` (OR / NOR / XOR / AND) и `UnityConditionLogic` — база доменных условий с подписью в Inspector (на ней строятся квестовые условия SDK).
+
 ### Components/Misc
 
 Утилитарные компоненты:

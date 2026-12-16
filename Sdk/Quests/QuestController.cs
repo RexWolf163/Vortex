@@ -502,7 +502,8 @@ namespace Vortex.Sdk.Quests
         /// <param name="quest"></param>
         /// <returns></returns>
         // AND между группами с ленивым short-circuit: активна одна группа-блокер за раз — тот же
-        // принцип атомарного детерминированного отслеживания, что и внутри группы (см. QuestConditions.Check).
+        // принцип атомарного детерминированного отслеживания, что и внутри группы (см. LazyAndGroup.Check).
+        // Подписки групп правее блокера снимаются: блокер мог сдвинуться влево, прежний остался бы подписан.
         private static bool CheckQuestStart(this QuestModel quest)
         {
             if (quest.StartConditions.Length == 0)
@@ -512,8 +513,14 @@ namespace Vortex.Sdk.Quests
             try
             {
                 for (var i = 0; i < quest.StartConditions.Length; i++)
-                    if (!CheckGroup(quest.StartConditions[i], i))
-                        return false;
+                {
+                    if (CheckGroup(quest.StartConditions[i], i))
+                        continue;
+                    for (var j = i + 1; j < quest.StartConditions.Length; j++)
+                        quest.StartConditions[j].DisposeListeners();
+                    return false;
+                }
+
                 return true;
             }
             finally
