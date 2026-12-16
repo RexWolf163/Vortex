@@ -1,4 +1,3 @@
-using System.Text;
 using Vortex.Core.LoggerSystem.Bus;
 using Vortex.Core.LoggerSystem.Model;
 using Vortex.Core.SettingsSystem.Bus;
@@ -11,12 +10,13 @@ namespace Vortex.Sdk.Choreography.Handlers
     /// <summary>
     /// Метрики синхронизации (ТЗ 2.12): только при флаге <c>ChoreographyDebugMode</c> настроек отладки.
     /// По каждой завершённой точке — одна запись в лог с ключом <see cref="logKey"/>: цепочка, точка, время канала,
-    /// фактическое время точки, ось-лидер, рассинхрон, сработавшие клапаны. Ничего не хранится между точками.
+    /// фактическое время точки, держатель-лидер, рассинхрон, сработал ли клапан. Ничего не хранится между точками.
     /// </summary>
     /// <remarks>
     /// Время — игровые секунды: <see cref="Stopwatch"/> на паузе игры (<see cref="GameController"/>) заморожен.
-    /// Фактическое время точки — от входа до последнего завершения этапа; рассинхрон — между первым и последним
-    /// завершением этапа среди осей; лидер — ось, завершившая этап последней. Прерванная точка записи не даёт.
+    /// Фактическое время точки — от входа до последнего отпуска этапа; рассинхрон — между первым и последним
+    /// отпуском этапа среди держателей слоя; лидер — держатель, отпустивший этап последним. Прерванная точка записи
+    /// не даёт.
     /// </remarks>
     public partial class Choreographer
     {
@@ -35,8 +35,8 @@ namespace Vortex.Sdk.Choreography.Handlers
         /// <summary>Время последнего завершения этапа в точке; NaN — ещё не было.</summary>
         private float _metricsLast;
 
-        /// <summary>Ось, завершившая этап последней.</summary>
-        private ChoreographyAxis _metricsLeader;
+        /// <summary>Держатель, отпустивший этап последним.</summary>
+        private ChoreographyStageItem _metricsLeader;
 
         /// <summary>Вход в точку: при флаге — секундомер с нуля, текущая пауза игры применяется сразу.</summary>
         private void MetricsBeginPoint()
@@ -60,8 +60,8 @@ namespace Vortex.Sdk.Choreography.Handlers
             _metricsLeader = null;
         }
 
-        /// <summary>Этап оси завершён: метки первого и последнего завершения, лидер.</summary>
-        private void MetricsStageComplete(ChoreographyAxis axis)
+        /// <summary>Держатель отпустил этап: метки первого и последнего отпуска, лидер.</summary>
+        private void MetricsStageComplete(ChoreographyStageItem item)
         {
             if (!_metricsOn)
                 return;
@@ -70,7 +70,7 @@ namespace Vortex.Sdk.Choreography.Handlers
             if (!ChoreographyTime.IsDeclared(_metricsFirst))
                 _metricsFirst = now;
             _metricsLast = now;
-            _metricsLeader = axis;
+            _metricsLeader = item;
         }
 
         /// <summary>Выход из завершённой точки: одна запись в лог.</summary>
@@ -85,17 +85,15 @@ namespace Vortex.Sdk.Choreography.Handlers
             var point = scheme.Points[chain.Points[_run.Step]];
             var completed = ChoreographyTime.IsDeclared(_metricsLast);
 
-            var valves = new StringBuilder();
-            foreach (var axis in axes)
-                if (axis.ValveFired)
-                    valves.Append(valves.Length == 0 ? string.Empty : ", ").Append(axis.name);
-
+            var leader = _metricsLeader != null
+                ? $"{_metricsLeader.name} ({_metricsLeader.GetType().Name})"
+                : "—";
             Log.Print(LogLevel.Common,
                 $"[{logKey}] цепочка «{chain.Command}», точка «{point}» (шаг {_run.Step}): " +
                 $"канал {_channel.Time.Value} с, факт {(completed ? $"{_metricsLast} с" : "—")}, " +
-                $"лидер «{(_metricsLeader != null ? _metricsLeader.name : "—")}», " +
+                $"лидер «{leader}», " +
                 $"рассинхрон {(completed ? $"{_metricsLast - _metricsFirst} с" : "—")}, " +
-                $"клапан: {(valves.Length > 0 ? valves.ToString() : "нет")}.", this);
+                $"клапан: {(_valveFired ? "сработал" : "нет")}.", this);
         }
 
         /// <summary>Выключение: замер снят, отписка от состояния игры.</summary>

@@ -7,7 +7,7 @@ using Vortex.Unity.EditorTools.Attributes;
 namespace Vortex.SpineExtensions.UIs
 {
     /// <summary>
-    /// Шаг цепочки <see cref="SpineAnimationSequenceSwitch"/> — данные: анимация, время шага и колбек его окончания.
+    /// Шаг цепочки <see cref="SpineSequence"/> — данные: анимация, время шага и колбек его окончания.
     /// <list type="bullet">
     /// <item>Время 0 — шаг заканчивается по событию Spine <c>Complete</c> своей анимации (у последнего шага — конец
     /// первого цикла); окончание обрабатывается в ближайшем <c>LateUpdate</c> <c>TimeController</c>, вне
@@ -45,7 +45,7 @@ namespace Vortex.SpineExtensions.UIs
         /// <summary>
         /// Владелец шага — источник имён анимаций для выпадашки. Назначается владельцем при отрисовке инспектора
         /// </summary>
-        internal SpineAnimationSequenceSwitch Owner;
+        internal ISpineAnimationNames Owner;
 
         private string[] GetListAnimations() =>
             Owner != null ? Owner.GetListAnimations() : Array.Empty<string>();

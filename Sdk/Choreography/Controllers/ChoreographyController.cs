@@ -61,12 +61,16 @@ namespace Vortex.Sdk.Choreography.Controllers
         /// после <see cref="UnlockReadiness"/>, не оповещение замка.
         /// </summary>
         /// <param name="run">Прогон.</param>
-        /// <param name="holder">Держатель — ось, не завершившая этап.</param>
+        /// <param name="holder">Держатель — компонент слоя, страж входа или минимальная длительность точки.</param>
         internal static void LockReadiness(this ChoreographyRun run, object holder) => run.Readiness.Lock(holder);
+
+        /// <summary>Снять всех держателей готовности — этап закрыт клапаном; прогон не закрывается.</summary>
+        /// <param name="run">Прогон.</param>
+        internal static void ClearReadiness(this ChoreographyRun run) => run.Readiness.Clear();
 
         /// <summary>Держатель отпускает замок готовности.</summary>
         /// <param name="run">Прогон.</param>
-        /// <param name="holder">Держатель — ось, завершившая этап.</param>
+        /// <param name="holder">Держатель, отпускающий этап.</param>
         internal static void UnlockReadiness(this ChoreographyRun run, object holder) => run.Readiness.Unlock(holder);
 
         /// <summary>

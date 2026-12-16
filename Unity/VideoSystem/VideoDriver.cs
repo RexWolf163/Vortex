@@ -28,7 +28,15 @@ namespace Vortex.Unity.VideoSystem
         {
             _indexModes.Clear();
 
+            // Только режимы, которые тянет сам основной монитор: виртуальные режимы видеокарты выше его родного (DSR/VSR)
+            // в оконном режиме не помещаются на экран, и раскладка UI расходится с окном
+            var hasMonitor = TryGetPrimaryMonitorResolution(out var monitorWidth, out var monitorHeight);
+            if (!hasMonitor)
+                Debug.LogWarning("[VideoDriver] Native resolution of the primary monitor is not detected: " +
+                                 "resolutions are not limited by the monitor.");
+
             var list = Screen.resolutions
+                .Where(r => !hasMonitor || (r.width <= monitorWidth && r.height <= monitorHeight))
                 .Select(r => new Resolution { width = r.width, height = r.height })
                 .GroupBy(r => new { r.width, r.height })
                 .Select(g => g.First())
@@ -54,7 +62,25 @@ namespace Vortex.Unity.VideoSystem
             }
 
             LoadSettings();
+            ApplyIfUnavailable();
             OnInit?.Invoke();
+        }
+
+        /// <summary>
+        /// Сохранённого разрешения нет среди доступных (например, режим выше возможностей монитора) — применить и
+        /// сохранить разрешение рабочего стола основного монитора. Его тоже нет в списке или оно не определено —
+        /// наибольшее доступное. Список пуст — ничего не делать.
+        /// </summary>
+        private void ApplyIfUnavailable()
+        {
+            if (_currentResolution != null && _indexModes.ContainsKey(_currentResolution) || _listResolutions.Count == 0)
+                return;
+
+            var desktop = TryGetPrimaryDesktopResolution(out var width, out var height) ? $"{width}x{height}" : null;
+            var applied = desktop != null && _indexModes.ContainsKey(desktop) ? desktop : _listResolutions[0];
+            Debug.LogWarning($"[VideoDriver] Resolution {_currentResolution} is not available: {applied} is applied" +
+                             (applied == desktop ? " (desktop resolution)." : $" (desktop resolution {desktop ?? "unknown"} is not available)."));
+            SetResolution(applied);
         }
 
         public void Destroy()

@@ -4,18 +4,15 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using Vortex.Sdk.Choreography.Conditions;
-using Vortex.Sdk.Choreography.Items;
 using Vortex.Sdk.Choreography.Model;
-using Vortex.Sdk.Choreography.TimeLinks;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
-using Vortex.Unity.UI.StateSwitcher;
 
 namespace Vortex.Sdk.Choreography.Handlers
 {
     /// <summary>
-    /// Самопроверка хореографа (только чтение): схема (вложенно), слот политики, оси и их свитчеры против словаря
-    /// (Inv-1, Inv-8), связи со временем в состояниях (Inv-9, Д-6), время точек (чтец без сеттера,
-    /// два сеттера), белый список ключей и потребители шины в иерархии (Inv-5).
+    /// Самопроверка хореографа (только чтение): схема (вложенно), слот политики, слои точек против словаря, компоненты
+    /// слоёв (вне слоя, время точки: читающий без объявляющего, несколько объявляющих), белый список ключей и
+    /// потребители шины в иерархии (Inv-5).
     /// </summary>
     /// <remarks>
     /// Потребители проверяются только в иерархии хореографа и только с прямой ссылкой на него: потребитель через
@@ -33,140 +30,119 @@ namespace Vortex.Sdk.Choreography.Handlers
                 issues.Add(new SelfCheckIssue(nameof(commandPolicy), SelfCheckIssueKind.Error,
                     "политика команд не задана."));
 
-            CheckAxes(issues);
+            CheckLayers(issues);
             CheckEventKeys(issues);
             CheckConsumers(issues);
             return issues;
         }
 
         /// <summary>
-        /// Оси: заданы, у каждой свитчер; состояния = словарь по порядку и именам; <c>[Default]</c> пуст;
-        /// в остальных состояниях — ровно одна связь этой оси; время точек.
+        /// Слои: длина списка = словарь; у начальной точки слоя нет; слой — под хореографом, не внутри другого слоя, с
+        /// путём, равным своей точке, без повторов, группы пути включены; слои под хореографом вне списка — ошибка (нет
+        /// точки или не нажат Sync); компоненты вне всякого слоя; время точки по слою.
         /// </summary>
-        private void CheckAxes(List<SelfCheckIssue> issues)
+        private void CheckLayers(List<SelfCheckIssue> issues)
         {
             var points = scheme.Points;
-            var readers = new bool[points.Count];
-            var dummies = new bool[points.Count];
-            var setters = new int[points.Count];
-            var seen = new HashSet<ChoreographyAxis>();
+            if (layers.Length != points.Count)
+                issues.Add(new SelfCheckIssue(nameof(layers), SelfCheckIssueKind.Error,
+                    $"слоёв в списке {layers.Length}, точек в словаре {points.Count} — нажать Sync."));
 
-            for (var i = 0; i < axes.Length; i++)
+            var listed = new HashSet<ChoreographyPoint>();
+            for (var p = 0; p < layers.Length; p++)
             {
-                var path = $"{nameof(axes)}[{i}]";
-                var axis = axes[i];
-                if (axis == null)
-                {
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error, "ось не задана."));
+                var layer = layers[p];
+                if (layer == null)
                     continue;
-                }
 
-                if (!seen.Add(axis))
-                {
+                var path = $"{nameof(layers)}[{p}]";
+                if (p == ChoreographyScheme.DefaultPointIndex)
                     issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                        $"ось «{axis.name}» повторяется в списке — этапы её точек засчитывались бы сразу."));
-                    continue;
-                }
-
-                var switcher = axis.Switcher;
-                if (switcher == null)
-                {
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error, $"у оси «{axis.name}» нет свитчера."));
-                    continue;
-                }
-
-                var states = switcher.States;
-                if (states.Length != points.Count)
+                        $"у начальной точки {ChoreographyScheme.DefaultPointName} не бывает слоя."));
+                if (!listed.Add(layer))
                     issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                        $"ось «{axis.name}»: состояний {states.Length}, точек в словаре {points.Count}."));
-
-                var count = Math.Min(states.Length, points.Count);
-                for (var p = 0; p < count; p++)
-                    if (!string.Equals(states[p].Name, points[p], StringComparison.Ordinal))
+                        $"слой «{layer.name}» стоит в списке дважды."));
+                var layerPath = LayerPath(layer.transform);
+                if (layerPath == null)
+                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
+                        $"слой «{layer.name}» — не под хореографом."));
+                else
+                {
+                    if (layer.transform.parent.GetComponentInParent<ChoreographyPoint>(true) is { } outer &&
+                        outer.transform.IsChildOf(transform))
                         issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                            $"ось «{axis.name}»: состояние {p} «{states[p].Name}», точка словаря «{points[p]}»."));
+                            $"слой «{layerPath}» внутри слоя «{outer.name}» — слои не вкладываются."));
+                    if (p < points.Count && !string.Equals(layerPath, points[p], StringComparison.Ordinal))
+                        issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
+                            $"слой «{layerPath}» стоит на точке «{points[p]}» — пути расходятся, нажать Sync."));
+                    for (var group = layer.transform.parent; group != transform; group = group.parent)
+                        if (!group.gameObject.activeSelf)
+                            issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
+                                $"группа «{group.name}» слоя «{layerPath}» выключена — слой не включится."));
+                }
 
-                if (states.Length > ChoreographyScheme.DefaultPointIndex
-                    && states[ChoreographyScheme.DefaultPointIndex].StateItems.Length > 0)
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                        $"ось «{axis.name}»: состояние {ChoreographyScheme.DefaultPointName} не пустое."));
-
-                for (var p = ChoreographyScheme.DefaultPointIndex + 1; p < count; p++)
-                    CheckAxisState(issues, path, axis, states[p], p, readers, dummies, setters);
+                CheckLayerTime(issues, path, layer);
             }
 
-            for (var p = ChoreographyScheme.DefaultPointIndex + 1; p < points.Count; p++)
+            // Слой без точки словаря — одна ошибка на слой (его компоненты отдельно не перечисляются)
+            var unlinked = new HashSet<ChoreographyPoint>();
+            var pointNames = new HashSet<string>(points, StringComparer.Ordinal);
+            foreach (var (layerPath, layer) in CollectLayers())
+                if (!listed.Contains(layer) && unlinked.Add(layer))
+                    issues.Add(new SelfCheckIssue(nameof(layers), SelfCheckIssueKind.Error,
+                        pointNames.Contains(layerPath)
+                            ? $"слой «{layerPath}» не стоит в списке слоёв — нажать Sync."
+                            : $"слой «{layerPath}» не связан с точкой словаря: точки «{layerPath}» в схеме нет — " +
+                              "слой никогда не включится. Добавить точку (кнопка «Связать несвязанные слои») или " +
+                              "переименовать слой."));
+
+            foreach (var item in GetComponentsInChildren<ChoreographyStageItem>(true))
             {
-                if (readers[p] && setters[p] == 0 && !dummies[p])
-                    issues.Add(new SelfCheckIssue(nameof(axes), SelfCheckIssueKind.Error,
-                        $"точка «{points[p]}»: есть чтец времени, нет сеттера и болванки."));
-                if (setters[p] > 1)
-                    issues.Add(new SelfCheckIssue(nameof(axes), SelfCheckIssueKind.Warning,
-                        $"точка «{points[p]}»: сеттеров времени {setters[p]} — в канале будет максимум."));
+                var layer = item.GetComponentInParent<ChoreographyPoint>(true);
+                if (item.GetComponentInParent<Choreographer>(true) == this && layer == null)
+                    issues.Add(new SelfCheckIssue(nameof(layers), SelfCheckIssueKind.Error,
+                        $"компонент {item.GetType().Name} на «{item.name}» вне слоя точки — он никогда не заработает."));
             }
         }
 
         /// <summary>
-        /// Состояние ненулевой точки: ровно одна связь, хозяин — эта ось; связь согласована (болванка ⇔ нет типа
-        /// соседа) и её сосед найден однозначно. Роли связи копятся по точкам.
+        /// Время точки по компонентам слоя (с выключенными дочерними объектами — без них: в точке они не участвуют):
+        /// читающий без объявляющего — ошибка; объявляющих больше одного — предупреждение (в канале будет максимум).
         /// </summary>
-        private static void CheckAxisState(List<SelfCheckIssue> issues, string path, ChoreographyAxis axis,
-            UIStateSwitcher.StateData state, int point, bool[] readers, bool[] dummies, int[] setters)
+        private static void CheckLayerTime(List<SelfCheckIssue> issues, string path, ChoreographyPoint layer)
         {
-            var where = $"ось «{axis.name}», состояние «{state.Name}»";
-            var links = 0;
-            foreach (var item in state.StateItems)
+            var readers = 0;
+            var setters = 0;
+            foreach (var item in layer.GetComponentsInChildren<ChoreographyStageItem>(true))
             {
-                if (item is not ChoreographyTimeLink link)
+                if (!item.enabled || !IsActiveUnder(item.transform, layer.transform))
                     continue;
-
-                links++;
-                if (link.Owner != axis)
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error, $"{where}: хозяин связи — не эта ось."));
-
-                var isDummy = link.Role == ChoreographyTimeLinkRole.Dummy;
-                if (isDummy != (link.NeighborType == null))
-                {
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                        $"{where}: связь {link.GetType().Name} — роль {link.Role} не согласована с типом соседа " +
-                        "(тип соседа пуст только у болванки)."));
-                    continue;
-                }
-
-                switch (link.Role)
-                {
-                    case ChoreographyTimeLinkRole.Reader:
-                        readers[point] = true;
-                        break;
-                    case ChoreographyTimeLinkRole.Setter:
-                        setters[point]++;
-                        break;
-                    case ChoreographyTimeLinkRole.Dummy:
-                        dummies[point] = true;
-                        break;
-                }
-
-                if (isDummy)
-                    continue;
-
-                var neighbors = 0;
-                foreach (var other in state.StateItems)
-                    if (!ReferenceEquals(other, link) && link.NeighborType.IsInstanceOfType(other))
-                        neighbors++;
-                if (neighbors != 1)
-                    issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                        $"{where}: соседей связи типа {link.NeighborType.Name} — {neighbors}, нужен ровно один."));
+                if (item.ReadsStageTime)
+                    readers++;
+                if (item.DeclaresStageTime)
+                    setters++;
             }
 
-            if (links != 1)
+            if (readers > 0 && setters == 0)
                 issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
-                    $"{where}: связей со временем {links}, нужна ровно одна."));
+                    $"слой «{layer.name}»: длительность берётся из канала времени, но время точки никто не объявляет."));
+            if (setters > 1)
+                issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Warning,
+                    $"слой «{layer.name}»: время объявляют {setters} компонента — в канале будет максимум."));
+        }
+
+        /// <summary>Объект включён сам и все его родители до слоя (сам слой не учитывается: он выключен вне точки).</summary>
+        private static bool IsActiveUnder(Transform item, Transform layer)
+        {
+            for (var t = item; t != null && t != layer; t = t.parent)
+                if (!t.gameObject.activeSelf)
+                    return false;
+            return true;
         }
 
         /// <summary>
-        /// Потребители шины в иерархии хореографа с прямой ссылкой на него (хэндлеры — компоненты; listener'ы
-        /// и условия — в <c>[SerializeReference]</c> любых компонентов): ключ из белого списка; у каждого ключа
-        /// списка есть потребитель.
+        /// Потребители шины в иерархии хореографа с прямой ссылкой на него (хэндлеры — компоненты; условия —
+        /// в <c>[SerializeReference]</c> любых компонентов): ключ из белого списка; у каждого ключа списка есть потребитель.
         /// </summary>
         private void CheckConsumers(List<SelfCheckIssue> issues)
         {
@@ -186,17 +162,9 @@ namespace Vortex.Sdk.Choreography.Handlers
                 {
                     if (property.propertyType != SerializedPropertyType.ManagedReference)
                         continue;
-                    switch (property.managedReferenceValue)
-                    {
-                        case ChoreographyEventListener listener:
-                            CheckConsumer(issues, usedKeys, listener.EditorChoreographer, listener.EditorKey,
-                                $"listener на «{behaviour.name}» ({property.propertyPath})");
-                            break;
-                        case ChoreographyEventCondition condition:
-                            CheckConsumer(issues, usedKeys, condition.EditorChoreographer, condition.EditorKey,
-                                $"условие на «{behaviour.name}» ({property.propertyPath})");
-                            break;
-                    }
+                    if (property.managedReferenceValue is ChoreographyEventCondition condition)
+                        CheckConsumer(issues, usedKeys, condition.EditorChoreographer, condition.EditorKey,
+                            $"условие на «{behaviour.name}» ({property.propertyPath})");
                 }
             }
 

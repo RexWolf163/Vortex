@@ -7,7 +7,7 @@ using Vortex.Unity.ConditionsLogic.Model;
 namespace Vortex.SpineExtensions.UIs
 {
     /// <summary>
-    /// Ветка цепочки <see cref="SpineAnimationSequenceSwitch"/> — данные: условия выбора, шаги и цикл последнего шага.
+    /// Ветка цепочки <see cref="SpineSequence"/> — данные: условия выбора, шаги и цикл последнего шага.
     /// <list type="bullet">
     /// <item>Ветки проверяются по порядку один раз при включении состояния, по исходному состоянию канала; играет первая,
     /// чьи условия выполнены.</item>
@@ -41,7 +41,7 @@ namespace Vortex.SpineExtensions.UIs
 
 #if UNITY_EDITOR
         /// <summary>Владелец — источник имён анимаций для выпадашек шагов. Назначается владельцем при отрисовке</summary>
-        internal SpineAnimationSequenceSwitch Owner;
+        internal ISpineAnimationNames Owner;
 
         private void BindSteps()
         {
