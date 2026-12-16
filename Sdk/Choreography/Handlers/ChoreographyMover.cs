@@ -12,7 +12,9 @@ namespace Vortex.Sdk.Choreography.Handlers
 {
     /// <summary>
     /// Исполнитель движения: двигает <see cref="target"/> (внутреннюю часть объекта; корень остаётся на месте)
-    /// к точке по кривой доли пути за игровое время. Одна команда за раз; состояние движения — только здесь.
+    /// к точке по кривой доли пути за игровое время — от текущего места или от заданной точки старта (мгновенный перенос
+    /// в неё). Одна команда за раз; состояние движения — только здесь. Режим «только высота» (<see cref="verticalOnly"/>)
+    /// меняет лишь локальный Y цели — для подъёма содержимого над контейнером, который ведёт другой исполнитель.
     /// </summary>
     /// <remarks>
     /// Каждый кадр точка читается в мировых координатах и переводится в локальные координаты родителя
@@ -28,6 +30,10 @@ namespace Vortex.Sdk.Choreography.Handlers
         [SerializeField, Required, Tooltip("Что двигаем — внутренняя часть объекта; корень остаётся на месте.")]
         [InfoBox("Двигает только исполнитель: аниматор или твин на позиции target будут его перебивать.")]
         private Transform target;
+
+        [SerializeField, Tooltip("Только высота: меняется локальный Y цели, X и Z остаются на месте — например, " +
+                                 "подъём содержимого над контейнером, который сам стоит на полу.")]
+        private bool verticalOnly;
 
         private IMoveTarget _point;
         private AnimationCurve _curve;
@@ -49,7 +55,10 @@ namespace Vortex.Sdk.Choreography.Handlers
         /// <param name="curve">Доля пути по доле времени (0..1).</param>
         /// <param name="seconds">Длительность, игровые секунды; 0 и меньше — сразу в точку (в ближайшей волне).</param>
         /// <param name="onArrived">Колбэк прибытия.</param>
-        public void Move(IMoveTarget point, AnimationCurve curve, float seconds, Action onArrived)
+        /// <param name="from">Точка старта: задана — объект сразу ставится в неё и движется оттуда; <c>null</c> — с
+        /// текущего места.</param>
+        public void Move(IMoveTarget point, AnimationCurve curve, float seconds, Action onArrived,
+            IMoveTarget from = null)
         {
             if (!enabled || !gameObject.activeInHierarchy)
             {
@@ -64,6 +73,9 @@ namespace Vortex.Sdk.Choreography.Handlers
             _curve = curve;
             _seconds = seconds;
             _onArrived = onArrived;
+            // Точка старта — мгновенный перенос в неё, движение оттуда
+            if (from != null)
+                Place(ToLocal(from.WorldPosition));
             _from = target.localPosition;
 
             if (seconds <= 0f)
@@ -95,7 +107,7 @@ namespace Vortex.Sdk.Choreography.Handlers
                 return;
 
             var progress = Mathf.Clamp01(_timer.Elapsed / _seconds);
-            target.localPosition = Vector3.LerpUnclamped(_from, ToLocal(_point.WorldPosition), _curve.Evaluate(progress));
+            Place(Vector3.LerpUnclamped(_from, ToLocal(_point.WorldPosition), _curve.Evaluate(progress)));
         }
 
         /// <summary>Прибытие: точно в точку, затем колбэк команды.</summary>
@@ -106,7 +118,7 @@ namespace Vortex.Sdk.Choreography.Handlers
             if (IsPointLost())
                 return;
 
-            target.localPosition = ToLocal(_point.WorldPosition);
+            Place(ToLocal(_point.WorldPosition));
             var onArrived = _onArrived;
             _point = null;
             _curve = null;
@@ -123,6 +135,18 @@ namespace Vortex.Sdk.Choreography.Handlers
             Log.Print(LogLevel.Error, $"[Choreography] исполнитель «{name}»: точка движения уничтожена — останов.", this);
             Stop();
             return true;
+        }
+
+        /// <summary>Поставить цель в локальную позицию; режим «только высота» — меняется лишь Y.</summary>
+        private void Place(Vector3 local)
+        {
+            if (verticalOnly)
+            {
+                var current = target.localPosition;
+                local = new Vector3(current.x, local.y, current.z);
+            }
+
+            target.localPosition = local;
         }
 
         private Vector3 ToLocal(Vector3 world)

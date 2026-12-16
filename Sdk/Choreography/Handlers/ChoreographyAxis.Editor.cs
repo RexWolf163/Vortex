@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEditor;
 using UnityEngine;
-using Vortex.Sdk.Choreography.Items;
 using Vortex.Sdk.Choreography.Model;
 using Vortex.Sdk.Choreography.TimeLinks;
 using Vortex.Unity.UI.StateSwitcher;
@@ -19,7 +18,7 @@ namespace Vortex.Sdk.Choreography.Handlers
     /// <remarks>
     /// «Настроить свитчер»: хореограф — в родителях; свитчер рядом (добавляется, если его нет); состояния
     /// приводятся к словарю точек по именам и порядку (недостающие — пустыми, лишние не удаляются — ошибка в лог);
-    /// <c>[Default]</c> не дополняется; в остальные состояния, где их нет, — клапан и связь выбранного типа
+    /// <c>[Default]</c> не дополняется; в остальные состояния, где её нет, — связь выбранного типа
     /// с хозяином-этой осью. Правка — через <see cref="SerializedObject"/> с записью в Undo; пакет свитчеров не меняется.
     /// </remarks>
     public partial class ChoreographyAxis
@@ -133,22 +132,14 @@ namespace Vortex.Sdk.Choreography.Handlers
             }
         }
 
-        /// <summary>Клапан и связь выбранного типа с хозяином-этой осью — если их в состоянии нет.</summary>
+        /// <summary>Связь выбранного типа с хозяином-этой осью — если её в состоянии нет.</summary>
         private void FillState(SerializedProperty items)
         {
-            var hasValve = false;
-            var hasLink = false;
             for (var i = 0; i < items.arraySize; i++)
-            {
-                var value = items.GetArrayElementAtIndex(i).managedReferenceValue;
-                hasValve |= value is StageValve;
-                hasLink |= value is ChoreographyTimeLink;
-            }
+                if (items.GetArrayElementAtIndex(i).managedReferenceValue is ChoreographyTimeLink)
+                    return;
 
-            if (!hasValve)
-                AddItem(items, new StageValve());
-            if (!hasLink)
-                AddItem(items, (StateItem)Activator.CreateInstance(LinkType));
+            AddItem(items, (StateItem)Activator.CreateInstance(LinkType));
         }
 
         private void AddItem(SerializedProperty items, StateItem item)

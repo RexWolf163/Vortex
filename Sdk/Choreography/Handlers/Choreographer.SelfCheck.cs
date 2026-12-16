@@ -14,7 +14,7 @@ namespace Vortex.Sdk.Choreography.Handlers
 {
     /// <summary>
     /// Самопроверка хореографа (только чтение): схема (вложенно), слот политики, оси и их свитчеры против словаря
-    /// (Inv-1, Inv-8), клапаны и связи со временем в состояниях (Inv-3, Inv-9, Д-6), время точек (чтец без сеттера,
+    /// (Inv-1, Inv-8), связи со временем в состояниях (Inv-9, Д-6), время точек (чтец без сеттера,
     /// два сеттера), белый список ключей и потребители шины в иерархии (Inv-5).
     /// </summary>
     /// <remarks>
@@ -41,7 +41,7 @@ namespace Vortex.Sdk.Choreography.Handlers
 
         /// <summary>
         /// Оси: заданы, у каждой свитчер; состояния = словарь по порядку и именам; <c>[Default]</c> пуст;
-        /// в остальных состояниях — ровно один клапан и ровно одна связь этой оси; время точек.
+        /// в остальных состояниях — ровно одна связь этой оси; время точек.
         /// </summary>
         private void CheckAxes(List<SelfCheckIssue> issues)
         {
@@ -107,24 +107,16 @@ namespace Vortex.Sdk.Choreography.Handlers
         }
 
         /// <summary>
-        /// Состояние ненулевой точки: ровно один клапан и ровно одна связь, хозяин — эта ось; связь согласована
-        /// (болванка ⇔ нет типа соседа) и её сосед найден однозначно. Роли связи копятся по точкам.
+        /// Состояние ненулевой точки: ровно одна связь, хозяин — эта ось; связь согласована (болванка ⇔ нет типа
+        /// соседа) и её сосед найден однозначно. Роли связи копятся по точкам.
         /// </summary>
         private static void CheckAxisState(List<SelfCheckIssue> issues, string path, ChoreographyAxis axis,
             UIStateSwitcher.StateData state, int point, bool[] readers, bool[] dummies, int[] setters)
         {
             var where = $"ось «{axis.name}», состояние «{state.Name}»";
-            var valves = 0;
             var links = 0;
             foreach (var item in state.StateItems)
             {
-                if (item is StageValve valve)
-                {
-                    valves++;
-                    if (valve.Owner != axis)
-                        issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error, $"{where}: хозяин клапана — не эта ось."));
-                }
-
                 if (item is not ChoreographyTimeLink link)
                     continue;
 
@@ -166,8 +158,6 @@ namespace Vortex.Sdk.Choreography.Handlers
                         $"{where}: соседей связи типа {link.NeighborType.Name} — {neighbors}, нужен ровно один."));
             }
 
-            if (valves != 1)
-                issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error, $"{where}: клапанов {valves}, нужен ровно один."));
             if (links != 1)
                 issues.Add(new SelfCheckIssue(path, SelfCheckIssueKind.Error,
                     $"{where}: связей со временем {links}, нужна ровно одна."));

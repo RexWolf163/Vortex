@@ -14,7 +14,8 @@ namespace Vortex.Sdk.Choreography.Items
 {
     /// <summary>
     /// Элемент состояния «двигаться к точке»: <c>Set</c> даёт команду исполнителю — точка, кривая, длительность
-    /// (своя или от чтеца времени); прибытие вызывает <see cref="onArrived"/>, пока состояние включено.
+    /// (своя или от чтеца времени), необязательная точка старта (<see cref="from"/>: мгновенный перенос в неё, затем
+    /// движение); прибытие вызывает <see cref="onArrived"/>, пока состояние включено.
     /// О канале времени не знает.
     /// </summary>
     /// <remarks>
@@ -35,6 +36,11 @@ namespace Vortex.Sdk.Choreography.Items
 
         [SerializeField, ClassFilter(typeof(IDataStorage)), Tooltip("Хранилище точки (IMoveTarget).")]
         private MonoBehaviour point;
+
+        [SerializeField, ClassFilter(typeof(IDataStorage))]
+        [Tooltip("Хранилище точки старта (IMoveTarget): задано — объект сразу переносится в неё и движется оттуда; " +
+                 "не задано — от текущего места.")]
+        private MonoBehaviour from;
 
         [SerializeField, Tooltip("Доля пути по доле времени: обе оси 0..1.")]
         private AnimationCurve curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
@@ -72,7 +78,7 @@ namespace Vortex.Sdk.Choreography.Items
 
         /// <summary>
         /// Переотдать команду с длительностью канала (чтец времени, после входа всех осей в точку): исполнитель начинает
-        /// с текущего места, прибытие прежней команды не сообщается.
+        /// с текущего места (с точкой старта — снова из неё), прибытие прежней команды не сообщается.
         /// </summary>
         /// <param name="duration">Длительность, игровые секунды.</param>
         internal void Retime(float duration) => Command(duration);
@@ -81,15 +87,17 @@ namespace Vortex.Sdk.Choreography.Items
         {
             var executor = ChoreographySourceLink.Resolve<ChoreographyMover>(mover, moverStorage);
             var target = point != null ? ((IDataStorage)point).GetData<IMoveTarget>() : null;
-            if (executor == null || target == null)
+            // Точка старта задана, но хранилище её не отдаёт — та же ошибка, что и без точки
+            var start = from != null ? ((IDataStorage)from).GetData<IMoveTarget>() : null;
+            if (executor == null || target == null || (from != null && start == null))
             {
-                Log.Print(LogLevel.Error,
-                    $"[Choreography] MoveToPointSwitch: не найден {(executor == null ? "исполнитель" : "точка")} — " +
-                    "команды нет.", null);
+                var missing = executor == null ? "исполнитель" : target == null ? "точка" : "точка старта";
+                Log.Print(LogLevel.Error, $"[Choreography] MoveToPointSwitch: не найден(а) {missing} — команды нет.",
+                    null);
                 return;
             }
 
-            executor.Move(target, curve, duration, OnArrived);
+            executor.Move(target, curve, duration, OnArrived, start);
         }
 
         private void OnArrived()
@@ -111,6 +119,7 @@ namespace Vortex.Sdk.Choreography.Items
             mover = mover,
             moverStorage = moverStorage,
             point = point,
+            from = from,
             curve = new AnimationCurve(curve.keys),
             seconds = seconds,
             onArrived = onArrived
