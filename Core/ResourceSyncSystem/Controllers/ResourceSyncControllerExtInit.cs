@@ -1,12 +1,9 @@
 #if USING_VORTEX_RESOURCE_SYNC
 using System;
-using Cysharp.Threading.Tasks;
 using Vortex.Core.NetworkSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Model;
 using Vortex.Core.SaveSystem.Bus;
-using Vortex.Core.System.Abstractions;
-using Vortex.Core.System.Enums;
 
 namespace Vortex.Core.ResourceSyncSystem.Controllers
 {
@@ -47,17 +44,13 @@ namespace Vortex.Core.ResourceSyncSystem.Controllers
             }
         }
 
-        private static void OnNetworkInit() => HandleNetworkInit().Forget();
-
-        // Кадр ожидания: рассылка готовности сети синхронна — к продолжению ядро уже взяло настройки (или бросило,
-        // и тогда подключение не отмечено завершённым — створка не открывается).
-        private static async UniTaskVoid HandleNetworkInit()
+        // Готовность сети — по её контракту: Network.OnInit наступает только после проверки и приёма настроек
+        // драйвера (настройки битые — сеть готовность не объявляет, створка не открывается). На стеке рассылки
+        // готовности сети: она подписчиков не изолирует — своё исключение пишем в лог.
+        private static void OnNetworkInit()
         {
-            await UniTask.Yield();
             try
             {
-                if (DriverInitRegistry.GetState(typeof(Network)) != DriverInitState.Completed)
-                    return;
                 ResourceSync.OpenNetworkGate();
                 TryStartup();
             }

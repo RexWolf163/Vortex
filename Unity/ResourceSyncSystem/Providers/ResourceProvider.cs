@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using Vortex.Core.NetworkSystem.Model;
+using Vortex.Core.NetworkSystem.Model.Enums;
 using Vortex.Core.ResourceSyncSystem.Model;
 using Vortex.Core.ResourceSyncSystem.Model.Enums;
 using Vortex.Core.ResourceSyncSystem.Providers;
@@ -88,6 +89,34 @@ namespace Vortex.Unity.ResourceSyncSystem.Providers
 
         /// <inheritdoc />
         public abstract ResourceParseResult Parse(Query completed, string data, string cached);
+
+        /// <summary>
+        /// Стандартный вердикт по итогу сети для <see cref="Parse"/>: <c>Success</c> — вердикт
+        /// <paramref name="onSuccess"/> по телу; <c>NotModified</c> (304) — прежняя запись <paramref name="cached"/>,
+        /// без неё — неудача; любой другой итог — неудача с его именем.
+        /// </summary>
+        /// <remarks>
+        /// Удача и 304 — по итогу сети, не по коду: итог «превышен размер» приходит с кодом 2xx и обрезанным телом.
+        /// Провайдер с другим правилом (например, 304 — отказ) пишет вердикт сам.
+        /// </remarks>
+        /// <param name="completed">Завершённый запрос.</param>
+        /// <param name="cached">Текущая запись кэша; <c>null</c> — записи нет.</param>
+        /// <param name="onSuccess">Вердикт по удачному запросу (тело, формат вида).</param>
+        protected static ResourceParseResult ParseByOutcome(Query completed, string cached,
+            Func<Query, ResourceParseResult> onSuccess)
+        {
+            switch (completed.Outcome.Value)
+            {
+                case QueryOutcome.Success:
+                    return onSuccess(completed);
+                case QueryOutcome.NotModified:
+                    return cached != null
+                        ? ResourceParseResult.Success(cached)
+                        : ResourceParseResult.Failed("Ответ 304 без прежней записи.");
+                default:
+                    return ResourceParseResult.Failed($"Итог сети: {completed.Outcome.Value}.");
+            }
+        }
 
 #if UNITY_EDITOR
         /// <summary>Подпись элемента в списке провайдеров инспектора: «тип: ключ».</summary>

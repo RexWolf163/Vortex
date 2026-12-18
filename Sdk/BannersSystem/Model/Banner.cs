@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using Vortex.Core.MaskSystem;
 
 namespace Vortex.Sdk.BannersSystem.Model
 {
@@ -10,9 +9,10 @@ namespace Vortex.Sdk.BannersSystem.Model
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>Годность ключа и ссылки проверяют <see cref="IsValidKey"/> и <see cref="IsValidLink"/> — единый источник
-    /// для конструктора, разбора записи и самопроверки пресета. Непроверенные данные (запись сервера) проверяются
-    /// этими предикатами до конструктора: исключение конструктора — ошибка программиста, а не путь отказа набору.</item>
+    /// <item>Годность ключа и ссылки — правила формата записи (<see cref="BannerEntryFormat.IsValidKey"/>,
+    /// <see cref="BannerEntryFormat.IsValidLink"/>), единые для конструктора, разбора записи и самопроверки пресета.
+    /// Непроверенные данные (запись сервера) проверяются ими до конструктора: исключение конструктора — ошибка
+    /// программиста, а не путь отказа набору.</item>
     /// <item>Картинка обязательна (ТЗ 1.1): без неё Unity молча рисует пустой прямоугольник, поэтому её отсутствие —
     /// fail-fast, а не проверка «на всякий случай».</item>
     /// <item><see cref="Hover"/> уже подставлен: нет картинки при наведении — основная.</item>
@@ -36,21 +36,21 @@ namespace Vortex.Sdk.BannersSystem.Model
         public string Link { get; }
 
         /// <summary>Создать баннер.</summary>
-        /// <param name="key">Ключ: годен по <see cref="IsValidKey"/>.</param>
+        /// <param name="key">Ключ: годен по <see cref="BannerEntryFormat.IsValidKey"/>.</param>
         /// <param name="image">Основная картинка: обязательна.</param>
         /// <param name="hover">Картинка при наведении: необязательна.</param>
-        /// <param name="link">Ссылка: годна по <see cref="IsValidLink"/>.</param>
+        /// <param name="link">Ссылка: годна по <see cref="BannerEntryFormat.IsValidLink"/>.</param>
         /// <exception cref="ArgumentException">Ключ или ссылка не годны.</exception>
         /// <exception cref="ArgumentNullException">Нет основной картинки.</exception>
         public Banner(string key, Sprite image, Sprite hover, string link)
         {
-            if (!IsValidKey(key))
+            if (!BannerEntryFormat.IsValidKey(key))
                 throw Fail(new ArgumentException(
                     $"[Banner] Ключ «{key}» не годен: нужен непустой ключ без «{BannerEntryFormat.OrderSeparator}».",
                     nameof(key)));
             if (image == null)
                 throw Fail(new ArgumentNullException(nameof(image), $"[Banner] «{key}»: нет основной картинки."));
-            if (!IsValidLink(link))
+            if (!BannerEntryFormat.IsValidLink(link))
                 throw Fail(new ArgumentException(
                     $"[Banner] «{key}»: ссылка «{link}» не годна — нужен абсолютный адрес http/https.",
                     nameof(link)));
@@ -59,18 +59,6 @@ namespace Vortex.Sdk.BannersSystem.Model
             Image = image;
             Hover = hover != null ? hover : image;
             Link = link;
-        }
-
-        /// <summary>Ключ годен: непустой и без разделителя порядка.</summary>
-        internal static bool IsValidKey(string key) =>
-            !string.IsNullOrEmpty(key) && key.IndexOf(BannerEntryFormat.OrderSeparator) < 0;
-
-        /// <summary>Ссылка годна: абсолютный адрес со схемой <c>http</c> или <c>https</c>.</summary>
-        internal static bool IsValidLink(string link)
-        {
-            if (string.IsNullOrEmpty(link) || !UrlController.TryParseInput(link, out var uri))
-                return false;
-            return uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
         }
 
         private static Exception Fail(Exception exception)

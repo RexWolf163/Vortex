@@ -1,0 +1,23 @@
+{
+    "name": "ru.vortex.battle.buffs.v2",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.battle.core.v2",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.database",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.extensions"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

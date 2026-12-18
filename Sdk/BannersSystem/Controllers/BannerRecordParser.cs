@@ -1,49 +1,77 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
-using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
 using Vortex.Sdk.BannersSystem.Model;
-using Vortex.Sdk.BannersSystem.Readers;
-using Object = UnityEngine.Object;
 
 namespace Vortex.Sdk.BannersSystem.Controllers
 {
     /// <summary>
-    /// Разбор и проверка записи вида <see cref="Model.Content.BannerSetContent"/> (ТЗ 1.3): словарь → баннеры
-    /// записи и порядок либо причина отказа всему набору.
+    /// Схема записи вида <see cref="Model.Content.BannerSetContent"/>: проверка строки записи и разбор до групп
+    /// баннеров, порядка и словаря. Две формы одной схемы — для показа (разрешённая копия: картинки — ссылки
+    /// <c>rsfile:</c>) и манифест (картинки — полные адреса). Отказ — причина отказа всей записи.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>Сначала проверки предикатами (ключи, обязательные поля, ссылки, <c>order</c>), затем чтение картинок —
-    /// дорогая работа только для записи, прошедшей проверки.</item>
-    /// <item>Картинки читаются у всех баннеров записи: сбой читателя на любом — отказ.</item>
-    /// <item>При отказе и исключении объекты, созданные этим вызовом, уничтожаются. При успехе текстуры и спрайты
-    /// баннеров принадлежат вызывающему.</item>
+    /// <item>Проверки (ключи, обязательные поля, ссылки, <c>order</c>) общие для обеих форм; манифест дополнительно
+    /// требует годные адреса картинок (<see cref="BannerEntryFormat.IsValidLink"/>): <c>.sprite</c> и <c>.hover</c>,
+    /// если поле есть.</item>
+    /// <item>Картинки не читаются и ключи файлов не строятся: это работа показа (<see cref="BannerRecordReader"/>) и
+    /// синхронизации (<see cref="BannerManifest"/>).</item>
     /// <item>Лог не пишет: причину отказа возвращает.</item>
     /// </list>
     /// </remarks>
     internal static class BannerRecordParser
     {
-        private sealed class Fields
+        /// <summary>Поля одного баннера записи в исходном виде.</summary>
+        internal sealed class Group
         {
-            internal string Sprite;
-            internal string Hover;
-            internal string Link;
+            /// <summary>Ключ баннера — всё до последнего разделителя поля.</summary>
+            internal string Key { get; }
+
+            /// <summary>Значение <c>.sprite</c>.</summary>
+            internal string Sprite { get; set; }
+
+            /// <summary>Значение <c>.hover</c>; <c>null</c> — поля нет.</summary>
+            internal string Hover { get; set; }
+
+            /// <summary>Значение <c>.link</c>.</summary>
+            internal string Link { get; set; }
+
+            /// <summary>Значение <c>.version</c>; нет поля — пустая строка.</summary>
+            internal string Version { get; set; } = string.Empty;
+
+            internal Group(string key) => Key = key;
         }
 
-        /// <summary>Разобрать запись.</summary>
-        /// <param name="entry">Строка записи кэша.</param>
-        /// <param name="reader">Читатель картинок вида.</param>
-        /// <param name="banners">Баннеры записи (порядок не задан); при отказе — <c>null</c>.</param>
-        /// <param name="order">Ключи <c>order</c>; <c>null</c> — поля нет.</param>
-        /// <param name="error">Причина отказа; при успехе — <c>null</c>.</param>
-        internal static bool TryParse(string entry, BannerImageReader reader, out IReadOnlyList<Banner> banners,
-            out IReadOnlyList<string> order, out string error)
+        /// <summary>Запись, прошедшая проверку схемы.</summary>
+        internal sealed class Record
         {
-            banners = null;
-            order = null;
+            /// <summary>Словарь записи как прочитан.</summary>
+            internal IReadOnlyDictionary<string, string> Fields { get; }
 
+            /// <summary>Группы баннеров в порядке словаря (не меньше одной).</summary>
+            internal IReadOnlyList<Group> Groups { get; }
+
+            /// <summary>Ключи <c>order</c>; <c>null</c> — поля нет.</summary>
+            internal IReadOnlyList<string> Order { get; }
+
+            internal Record(IReadOnlyDictionary<string, string> fields, IReadOnlyList<Group> groups,
+                IReadOnlyList<string> order)
+            {
+                Fields = fields;
+                Groups = groups;
+                Order = order;
+            }
+        }
+
+        /// <summary>Проверить строку записи по схеме и разобрать её.</summary>
+        /// <param name="entry">Строка записи.</param>
+        /// <param name="manifest">Форма манифеста: адреса картинок обязаны быть годными адресами.</param>
+        /// <param name="record">Разобранная запись; при отказе — <c>null</c>.</param>
+        /// <param name="error">Причина отказа; при успехе — <c>null</c>.</param>
+        internal static bool TryParse(string entry, bool manifest, out Record record, out string error)
+        {
+            record = null;
             var dictionary = entry.DeserializeProperties<Dictionary<string, string>>();
             if (dictionary == null)
             {
@@ -51,24 +79,27 @@ namespace Vortex.Sdk.BannersSystem.Controllers
                 return false;
             }
 
-            if (!TryGroup(dictionary, out var groups, out var orderValue, out error))
+            if (!TryGroup(dictionary, manifest, out var groups, out var orderValue, out error))
                 return false;
             if (groups.Count == 0)
             {
                 error = "в записи нет ни одного баннера";
                 return false;
             }
-            if (!TryCheckOrder(orderValue, groups, out order, out error))
+
+            if (!TryCheckOrder(orderValue, groups, out var order, out error))
                 return false;
 
-            return TryRead(groups, reader, out banners, out error);
+            record = new Record(dictionary, new List<Group>(groups.Values), order);
+            return true;
         }
 
-        // Группировка по последней «.»: ключи без «.», кроме order, и неизвестные поля — игнор.
-        private static bool TryGroup(Dictionary<string, string> dictionary, out Dictionary<string, Fields> groups,
-            out string orderValue, out string error)
+        // Группировка по последней «.»: ключи без «.», кроме order, и неизвестные поля — игнор. Манифест — ещё адреса
+        // картинок (.hover — если поле есть).
+        private static bool TryGroup(Dictionary<string, string> dictionary, bool manifest,
+            out Dictionary<string, Group> groups, out string orderValue, out string error)
         {
-            groups = new Dictionary<string, Fields>(StringComparer.Ordinal);
+            groups = new Dictionary<string, Group>(StringComparer.Ordinal);
             orderValue = null;
             error = null;
 
@@ -85,46 +116,66 @@ namespace Vortex.Sdk.BannersSystem.Controllers
                     continue;
 
                 var key = pair.Key.Substring(0, separator);
-                if (!groups.TryGetValue(key, out var fields))
-                    groups.Add(key, fields = new Fields());
+                if (!groups.TryGetValue(key, out var group))
+                    groups.Add(key, group = new Group(key));
 
                 switch (pair.Key.Substring(separator + 1))
                 {
                     case BannerEntryFormat.SpriteField:
-                        fields.Sprite = pair.Value;
+                        group.Sprite = pair.Value;
                         break;
                     case BannerEntryFormat.HoverField:
-                        fields.Hover = pair.Value;
+                        group.Hover = pair.Value;
                         break;
                     case BannerEntryFormat.LinkField:
-                        fields.Link = pair.Value;
+                        group.Link = pair.Value;
+                        break;
+                    case BannerEntryFormat.VersionField:
+                        group.Version = pair.Value ?? string.Empty;
                         break;
                 }
             }
 
-            foreach (var group in groups)
+            foreach (var group in groups.Values)
             {
-                if (!Banner.IsValidKey(group.Key))
+                if (!BannerEntryFormat.IsValidKey(group.Key))
                 {
                     error = $"ключ баннера «{group.Key}» пуст или содержит «{BannerEntryFormat.OrderSeparator}»";
                     return false;
                 }
 
-                if (group.Value.Sprite == null)
+                if (group.Sprite == null)
                 {
                     error = $"у баннера «{group.Key}» нет поля .{BannerEntryFormat.SpriteField}";
                     return false;
                 }
 
-                if (group.Value.Link == null)
+                if (group.Link == null)
                 {
                     error = $"у баннера «{group.Key}» нет поля .{BannerEntryFormat.LinkField}";
                     return false;
                 }
 
-                if (!Banner.IsValidLink(group.Value.Link))
+                if (!BannerEntryFormat.IsValidLink(group.Link))
                 {
-                    error = $"ссылка баннера «{group.Key}» «{group.Value.Link}» не абсолютный адрес http/https";
+                    error = $"ссылка баннера «{group.Key}» «{group.Link}» не абсолютный адрес http/https";
+                    return false;
+                }
+
+                if (!manifest)
+                    continue;
+
+                if (!BannerEntryFormat.IsValidLink(group.Sprite))
+                {
+                    error = $"адрес .{BannerEntryFormat.SpriteField} баннера «{group.Key}» «{group.Sprite}» " +
+                            "не абсолютный адрес http/https";
+                    return false;
+                }
+
+                if (group.Hover != null && !BannerEntryFormat.IsValidLink(group.Hover))
+                {
+                    error = $"адрес .{BannerEntryFormat.HoverField} баннера «{group.Key}» «{group.Hover}» " +
+                            "не абсолютный адрес http/https";
                     return false;
                 }
             }
@@ -133,7 +184,7 @@ namespace Vortex.Sdk.BannersSystem.Controllers
         }
 
         // order: ключи через «,» без обрезки; повтор и ключ вне баннеров записи — отказ.
-        private static bool TryCheckOrder(string orderValue, Dictionary<string, Fields> groups,
+        private static bool TryCheckOrder(string orderValue, Dictionary<string, Group> groups,
             out IReadOnlyList<string> order, out string error)
         {
             order = null;
@@ -159,61 +210,6 @@ namespace Vortex.Sdk.BannersSystem.Controllers
             }
 
             order = keys;
-            return true;
-        }
-
-        // Чтение картинок всех баннеров; сбой или исключение — уничтожить созданное этим вызовом.
-        private static bool TryRead(Dictionary<string, Fields> groups, BannerImageReader reader,
-            out IReadOnlyList<Banner> banners, out string error)
-        {
-            banners = null;
-            var created = new List<Object>();
-            var result = new List<Banner>(groups.Count);
-            var success = false;
-            try
-            {
-                foreach (var group in groups)
-                {
-                    if (!TryReadSprite(reader, group.Key, BannerEntryFormat.SpriteField, group.Value.Sprite, created,
-                            out var image, out error))
-                        return false;
-
-                    Sprite hover = null;
-                    if (group.Value.Hover != null && !TryReadSprite(reader, group.Key, BannerEntryFormat.HoverField,
-                            group.Value.Hover, created, out hover, out error))
-                        return false;
-
-                    result.Add(new Banner(group.Key, image, hover, group.Value.Link));
-                }
-
-                banners = result;
-                error = null;
-                success = true;
-                return true;
-            }
-            finally
-            {
-                if (!success)
-                    foreach (var obj in created)
-                        Object.Destroy(obj);
-            }
-        }
-
-        private static bool TryReadSprite(BannerImageReader reader, string key, string field, string value,
-            List<Object> created, out Sprite sprite, out string error)
-        {
-            sprite = null;
-            if (!reader.TryRead(value, out var texture, out var readError))
-            {
-                error = $"картинка .{field} баннера «{key}» не прочитана: {readError}";
-                return false;
-            }
-
-            // Текстура учтена до создания спрайта: исключение Sprite.Create не оставит её без владельца.
-            created.Add(texture);
-            sprite = texture.CreateSprite();
-            created.Add(sprite);
-            error = null;
             return true;
         }
     }

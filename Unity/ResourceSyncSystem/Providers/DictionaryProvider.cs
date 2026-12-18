@@ -55,20 +55,8 @@ namespace Vortex.Unity.ResourceSyncSystem.Providers
         }
 
         /// <inheritdoc />
-        public override ResourceParseResult Parse(Query completed, string data, string cached)
-        {
-            switch (completed.Outcome.Value)
-            {
-                case QueryOutcome.Success:
-                    return Read(completed);
-                case QueryOutcome.NotModified:
-                    return cached != null
-                        ? ResourceParseResult.Success(cached)
-                        : ResourceParseResult.Failed("Ответ 304 без прежней записи.");
-                default:
-                    return ResourceParseResult.Failed($"Итог сети: {completed.Outcome.Value}.");
-            }
-        }
+        public override ResourceParseResult Parse(Query completed, string data, string cached) =>
+            ParseByOutcome(completed, cached, Read);
 
         private ResourceParseResult Read(Query completed)
         {

@@ -51,7 +51,27 @@ namespace Vortex.Sdk.Choreography.Handlers
                 return;
             }
 
+            // Неуправляемая цепочка поставлена или идёт — команда отбрасывается до политики: штатный исход, не ошибка
+            if (IsUncontrolled)
+            {
+                Log.Print(LogLevel.Common, $"[Choreography] «{name}»: идёт неуправляемая цепочка — команда " +
+                                           $"«{command}» отброшена.", this);
+                return;
+            }
+
             commandPolicy.OnCommand(chainIndex);
+        }
+
+        /// <inheritdoc />
+        public bool IsUncontrolled =>
+            (_pendingChain >= 0 && scheme.Chains[_pendingChain].Uncontrolled) ||
+            (_run.ChainIndex >= 0 && scheme.Chains[_run.ChainIndex].Uncontrolled);
+
+        /// <inheritdoc />
+        public bool IsUncontrolledCommand(string command)
+        {
+            var chainIndex = FindChain(command);
+            return chainIndex >= 0 && scheme.Chains[chainIndex].Uncontrolled;
         }
 
         /// <inheritdoc />

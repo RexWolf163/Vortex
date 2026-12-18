@@ -38,8 +38,8 @@ Out of scope:
 - `ru.vortex.unity.CoreAssetsSystem` — `ICoreAsset`, asset creation
 - `ru.vortex.unity.ui.misc` — `UIComponent` in views
 - `ru.vortex.unity.editortools` — `AutoLink`, `ClassLabel`, dropdowns
-- `ru.vortex.localization`, `ru.vortex.unity.localization` — current language, key translation, `[LocalizationKey]` in `ResourceTextView`
-- `ru.vortex.app`, `ru.vortex.system` — application state: when to translate the key (as in `SetTextComponent`)
+- `ru.vortex.localization`, `ru.vortex.unity.localization` — current language, key translation, localization readiness (`Localization.OnInit`), `[LocalizationKey]` in `ResourceTextView`
+- `ru.vortex.system` — system controller base (localization readiness)
 - `ru.vortex.extensions` — the Vortex serializer (the "dictionary" kind format), extensions
 - `ru.vortex.unity.extensions` — extensions
 - Odin Inspector — error box and key drawer
@@ -102,23 +102,15 @@ public sealed class NewsProvider : ResourceProvider<TextContent>
         query.SetParameter("channel", channel).SetParameter("lang", data ?? "en");
     }
 
-    public override ResourceParseResult Parse(Query completed, string data, string cached)
-    {
-        switch (completed.Outcome.Value)
-        {
-            case QueryOutcome.Success:
-                return ResourceParseResult.Success(Encoding.UTF8.GetString(completed.Result.Bytes ?? new byte[0]));
-            case QueryOutcome.NotModified:
-                return cached != null
-                    ? ResourceParseResult.Success(cached)
-                    : ResourceParseResult.Failed("304 without an entry.");
-            default:                         // Cancelled included — refusal only
-                return ResourceParseResult.Failed($"Network outcome: {completed.Outcome.Value}.");
-        }
-    }
+    // Standard base verdict: Success — own body parsing; 304 — the previous entry (none — refusal);
+    // anything else, Cancelled included — refusal
+    public override ResourceParseResult Parse(Query completed, string data, string cached) =>
+        ParseByOutcome(completed, cached,
+            query => ResourceParseResult.Success(Encoding.UTF8.GetString(query.Result.Bytes ?? new byte[0])));
 }
 ```
 
+- `ParseByOutcome` is the standard verdict by network outcome; a provider with another rule (e.g. 304 is a refusal) writes its own `switch` on `completed.Outcome`.
 - Inherit only `ResourceProvider<TContent>`: the content kind is set by the type. A custom kind is a `ResourceContent` subclass.
 - Rename or move the class with `[MovedFrom]`, otherwise the asset element loses its type.
 - The instance lives in the asset: keep working state (queue, batching) out of serialized fields.
@@ -139,7 +131,7 @@ Add `ResourceTextView` or `ResourceSpriteView` to an object with `UIComponent`, 
 - No entry — the default key `defaultKey`: translated when the view's `useLocalization` is on, as in `SetTextComponent`.
 - An entry — the translation for the current language is set as is. The language is looked up case-insensitively.
 - No current language in the entry, or the entry did not parse — the default key right away and a log error. There is no fallback to another language.
-- The display is refreshed on language change, localization readiness and application start. Before the application starts no text is set: the localization index may not be ready.
+- The display is refreshed on language change and localization readiness (`Localization.OnInit`: the driver declares it after the index is loaded). No text is set before localization is ready.
 
 **`ResourceSpriteView`**: value (base64 or an `rsfile:` file link) → bytes → own texture → own sprite (`StringExtFile.TryGetTexture`, `CreateSprite`).
 
@@ -197,7 +189,9 @@ Self-start:
 BeforeSceneLoad (package enabled)
   ├── find the asset: exactly one, otherwise fail-fast
   ├── shared validation: errors → fail-fast with element index and key
-  └── ResourceSyncBootstrap.Initialize(providers, maxEntryLength) → core
+  ├── ResourceSyncBootstrap.Initialize(providers, maxEntryLength) → core
+  ├── StringExtFile.RegisterLinkSource("ResourceSync", provider entries)
+  └── OnReady → StringExtFile.CleanFiles() (cleanup by all link sources)
 ```
 
 ### Data delivery pipeline
@@ -298,7 +292,7 @@ The entry lives in the global save, which is rewritten entirely on every commit.
 Images in files (`storeInFile`, `storeImagesInFiles`):
 
 - A file is `persistentDataPath/ResourceFiles/<sha256 of the content>`; identical bytes share one file, the file of the current entry is never overwritten.
-- Cleanup is deferred: when the cache becomes ready at startup (before this run's provider responses), files not referenced by any entry of the asset's providers are deleted. A cleanup failure is an error log; work goes on.
+- Cleanup is deferred: when the cache becomes ready at startup (before this run's provider responses), files not referenced by any registered link source of the storage are deleted (`StringExtFile.RegisterLinkSource`, README `Unity/Extensions`). The entries of the asset's providers are one of the sources (registered by bootstrap); a package that keeps its own links (e.g. banners) registers its own. A delete failure is an error log; work goes on. A source failure is an error log naming the owner; this run's cleanup is skipped.
 - A missing file behind a link (deleted by hand) — the value is unreadable: a view shows the default, banners reject the set.
 - WebGL: after writes and deletes the storage is synced with IndexedDB (`FS.syncfs`).
 

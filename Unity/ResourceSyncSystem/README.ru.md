@@ -38,8 +38,8 @@ Unity-слой обновления ресурсов с сервера. Ядро
 - `ru.vortex.unity.CoreAssetsSystem` — `ICoreAsset`, создание ассета
 - `ru.vortex.unity.ui.misc` — `UIComponent` во вьюшках
 - `ru.vortex.unity.editortools` — `AutoLink`, `ClassLabel`, выпадающие списки
-- `ru.vortex.localization`, `ru.vortex.unity.localization` — текущий язык, перевод ключа, `[LocalizationKey]` в `ResourceTextView`
-- `ru.vortex.app`, `ru.vortex.system` — состояние приложения: когда переводить ключ (как у `SetTextComponent`)
+- `ru.vortex.localization`, `ru.vortex.unity.localization` — текущий язык, перевод ключа, готовность локализации (`Localization.OnInit`), `[LocalizationKey]` в `ResourceTextView`
+- `ru.vortex.system` — база системных контроллеров (готовность локализации)
 - `ru.vortex.extensions` — сериализатор Vortex (формат вида «словарь»), расширения
 - `ru.vortex.unity.extensions` — расширения
 - Odin Inspector — плашка и отрисовщик ключа
@@ -102,23 +102,15 @@ public sealed class NewsProvider : ResourceProvider<TextContent>
         query.SetParameter("channel", channel).SetParameter("lang", data ?? "en");
     }
 
-    public override ResourceParseResult Parse(Query completed, string data, string cached)
-    {
-        switch (completed.Outcome.Value)
-        {
-            case QueryOutcome.Success:
-                return ResourceParseResult.Success(Encoding.UTF8.GetString(completed.Result.Bytes ?? new byte[0]));
-            case QueryOutcome.NotModified:
-                return cached != null
-                    ? ResourceParseResult.Success(cached)
-                    : ResourceParseResult.Failed("304 без записи.");
-            default:                         // в том числе Cancelled — только отказ
-                return ResourceParseResult.Failed($"Итог сети: {completed.Outcome.Value}.");
-        }
-    }
+    // Стандартный вердикт базы: Success — свой разбор тела; 304 — прежняя запись (нет — отказ); прочее,
+    // в том числе Cancelled, — отказ
+    public override ResourceParseResult Parse(Query completed, string data, string cached) =>
+        ParseByOutcome(completed, cached,
+            query => ResourceParseResult.Success(Encoding.UTF8.GetString(query.Result.Bytes ?? new byte[0])));
 }
 ```
 
+- `ParseByOutcome` — стандартный вердикт по итогу сети; провайдер с другим правилом (например, 304 — отказ) пишет `switch` по `completed.Outcome` сам.
 - Наследовать только `ResourceProvider<TContent>`: вид содержимого задаётся типом. Свой вид — наследник `ResourceContent`.
 - Переименование или перенос класса — через `[MovedFrom]`, иначе элемент ассета потеряет тип.
 - Экземпляр живёт в ассете: рабочее состояние (очередь, объединение запросов) — не в сериализуемых полях.
@@ -139,7 +131,7 @@ public sealed class NewsProvider : ResourceProvider<TextContent>
 - Записи нет — ключ по умолчанию `defaultKey`: переводится, если включён `useLocalization` вьюшки, как у `SetTextComponent`.
 - Запись есть — перевод текущего языка ставится как есть. Язык ищется без учёта регистра.
 - В записи нет текущего языка или запись не разобралась — сразу ключ по умолчанию и ошибка в лог. Отката на другой язык нет.
-- Показ обновляется при смене языка, готовности локализации и старте приложения. До старта приложения текст не ставится: индекс локализации может быть не готов.
+- Показ обновляется при смене языка и готовности локализации (`Localization.OnInit`: драйвер объявляет её после загрузки индекса). До готовности локализации текст не ставится.
 
 **`ResourceSpriteView`**: значение (base64 или ссылка `rsfile:` на файл) → байты → своя текстура → свой спрайт (`StringExtFile.TryGetTexture`, `CreateSprite`).
 
@@ -197,7 +189,9 @@ ResourceSyncSystem/
 BeforeSceneLoad (пакет включён)
   ├── найти ассет: ровно один, иначе fast-fail
   ├── общая проверка: ошибки → fast-fail с номером и ключом элемента
-  └── ResourceSyncBootstrap.Initialize(providers, maxEntryLength) → ядро
+  ├── ResourceSyncBootstrap.Initialize(providers, maxEntryLength) → ядро
+  ├── StringExtFile.RegisterLinkSource("ResourceSync", записи провайдеров)
+  └── OnReady → StringExtFile.CleanFiles() (чистка по всем источникам ссылок)
 ```
 
 ### Пайплайн доставки данных
@@ -298,7 +292,7 @@ BeforeSceneLoad (пакет включён)
 Картинки в файлах (`storeInFile`, `storeImagesInFiles`):
 
 - Файл — `persistentDataPath/ResourceFiles/<sha256 содержимого>`; одинаковые байты — один файл, файл текущей записи не перезаписывается.
-- Чистка отложенная: при готовности кэша на старте (до ответов провайдеров этого запуска) удаляются файлы, на которые не ссылается ни одна запись провайдеров ассета. Сбой чистки — ошибка в лог, работа не прерывается.
+- Чистка отложенная: при готовности кэша на старте (до ответов провайдеров этого запуска) удаляются файлы, на которые не ссылается ни один зарегистрированный источник ссылок хранилища (`StringExtFile.RegisterLinkSource`, README `Unity/Extensions`). Записи провайдеров ассета — один из источников (регистрирует самозапуск); пакет, хранящий свои ссылки (например, баннеры), регистрирует свой. Сбой удаления — ошибка в лог, работа не прерывается; сбой источника — ошибка в лог с владельцем, чистка этого запуска не выполняется.
 - Нет файла по ссылке (удалён вручную) — значение не читается: вьюшка показывает значение по умолчанию, баннеры — отказ набору.
 - WebGL: после записи и удаления — синхронизация с IndexedDB (`FS.syncfs`).
 

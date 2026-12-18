@@ -1,6 +1,7 @@
 #if UNITY_EDITOR && USING_VORTEX_RESOURCE_SYNC
 using System.Collections.Generic;
 using UnityEditor;
+using Vortex.Unity.ResourceSyncSystem.Controllers;
 using Vortex.Unity.ResourceSyncSystem.Presets;
 
 namespace Vortex.Unity.ResourceSyncSystem.Editor
@@ -10,8 +11,9 @@ namespace Vortex.Unity.ResourceSyncSystem.Editor
     /// множество, которое попадёт в сборку. Ассеты в Editor-папках (варианты AssetSwap) не учитываются.
     /// </summary>
     /// <remarks>
-    /// Кэш на 1 с: поиск ассетов на каждое событие инспектора дорог, настройки меняются редко. Тот же отбор пути —
-    /// для загрузчика пакета в редакторе.
+    /// Кэш на 1 с: поиск ассетов на каждое событие инспектора дорог, настройки меняются редко. Тот же отбор пути
+    /// и поиск единственного ассета (<see cref="TryGetActive"/>) — для загрузчика пакета в редакторе, меню и
+    /// отрисовщика ключей.
     /// </remarks>
     internal static class ResourceSyncSettingsFinder
     {
@@ -38,6 +40,29 @@ namespace Vortex.Unity.ResourceSyncSystem.Editor
             _paths = paths.ToArray();
             _pathsTime = now;
             return _paths;
+        }
+
+        /// <summary>
+        /// Единственный действующий ассет настроек в редакторе. Ассетов не ровно один (текст — общий,
+        /// <see cref="ResourceSyncSettingsController.CountError"/>) или ассет не загрузился — <c>false</c> с причиной;
+        /// реагирует вызывающий.
+        /// </summary>
+        /// <param name="settings">Действующий ассет; при <c>false</c> — <c>null</c>.</param>
+        /// <param name="error">Причина отказа без префикса пакета; при <c>true</c> — <c>null</c>.</param>
+        internal static bool TryGetActive(out ResourceSyncSettings settings, out string error)
+        {
+            settings = null;
+            var paths = ActivePaths();
+            error = ResourceSyncSettingsController.CountError(paths);
+            if (error != null)
+                return false;
+
+            settings = AssetDatabase.LoadAssetAtPath<ResourceSyncSettings>(paths[0]);
+            if (settings != null)
+                return true;
+
+            error = $"ассет «{paths[0]}» не загрузился.";
+            return false;
         }
 
         // Внутри Resources и не внутри папки Editor на любой глубине (предикат папки — как у SdkSettings).

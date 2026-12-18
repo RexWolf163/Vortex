@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using Spine;
 using Spine.Unity;
@@ -9,46 +11,68 @@ using Vortex.Unity.EditorTools.Attributes;
 namespace Vortex.SpineExtensions.UIs
 {
     /// <summary>
-    /// Управление костью скелета Spine (<see cref="SkeletonGraphic"/>): пока компонент включён, кость <see cref="bone"/>
-    /// каждый кадр ставится в мировую точку из хранилища <see cref="point"/> (<see cref="IMoveTarget"/>) — например,
-    /// кость цели эффектов совмещается с пешкой врага.
+    /// Управление костями скелета Spine (<see cref="SkeletonGraphic"/>): пока компонент включён, каждая кость списка
+    /// <see cref="bindings"/> каждый кадр ставится в мировую точку из своего хранилища (<see cref="IMoveTarget"/>) —
+    /// например, кости целей эффектов совмещаются с пешками врагов, кость пола — с землёй под персонажем.
     /// <list type="bullet">
-    /// <item>Точка считается в основном потоке (<c>LateUpdate</c>) и переводится в пространство скелета; кость
-    /// переставляется после применения анимации (<c>UpdateLocal</c> скелета), до расчёта мировых трансформов — дочерние
-    /// кости и вложения идут за ней. Анимация позиции этой кости перекрывается; поворот и масштаб — от анимации.</item>
+    /// <item>Точки считаются в основном потоке (<c>LateUpdate</c>) и переводятся в пространство скелета; кости
+    /// переставляются после применения анимации (<c>UpdateLocal</c> скелета), до расчёта мировых трансформов — дочерние
+    /// кости и вложения идут за ними. Анимация позиции такой кости перекрывается; поворот и масштаб — от анимации.</item>
+    /// <item>Кости ставятся по порядку списка: родительскую кость ставить раньше дочерней.</item>
     /// <item>Хранилище точку не отдаёт (<c>null</c>) — кость в этом кадре не трогается, стоит в позе анимации.</item>
     /// <item>Точка запаздывает на кадр (считается после обновления скелета в этом кадре).</item>
-    /// <item>Кости нет в скелете, хранилище не задано — ошибка в лог один раз.</item>
+    /// <item>Кости нет в скелете, хранилище не задано — ошибка в лог один раз на привязку; остальные привязки
+    /// работают.</item>
     /// </list>
     /// </summary>
-    [TypeInfoBox("Пока компонент включён — кость скелета каждый кадр ставится в точку из хранилища (IMoveTarget). " +
-                 "Точки нет — кость в позе анимации.")]
+    [TypeInfoBox("Пока компонент включён — каждая кость списка каждый кадр ставится в точку из своего хранилища " +
+                 "(IMoveTarget). Точки нет — кость в позе анимации.")]
     public class SpineBonePointFollower : MonoBehaviour
     {
         private const string LogTag = "[SpineBonePointFollower]";
 
+        /// <summary>
+        /// Привязка кости к хранилищу точки
+        /// </summary>
+        [Serializable]
+        public sealed class Binding
+        {
+            [SerializeField, SpineBone(dataField: "spine"), HorizontalGroup, HideLabel, Tooltip("Управляемая кость.")]
+            private string bone = string.Empty;
+
+            [SerializeField, ClassFilter(typeof(IDataStorage)), HorizontalGroup, HideLabel,
+             Tooltip("Хранилище точки (IMoveTarget).")]
+            private MonoBehaviour point;
+
+            /// <summary>Кость текущего скелета; пересчитывается при смене скелета</summary>
+            internal Bone Found;
+
+            /// <summary>Скелет, в котором найдена <see cref="Found"/></summary>
+            internal Skeleton FoundIn;
+
+            /// <summary>Точка в пространстве скелета есть</summary>
+            internal bool Has;
+
+            /// <summary>Точка в пространстве скелета</summary>
+            internal Vector2 Target;
+
+            /// <summary>Ошибка настройки уже в логе</summary>
+            internal bool Logged;
+
+            /// <summary>Имя управляемой кости</summary>
+            public string Bone => bone;
+
+            /// <summary>Хранилище точки</summary>
+            public MonoBehaviour Point => point;
+        }
+
         [SerializeField, Required] private SkeletonGraphic spine;
 
-        [SerializeField, SpineBone(dataField: nameof(spine)), Tooltip("Управляемая кость.")]
-        private string bone;
+        [SerializeField, ListDrawerSettings(DraggableItems = true), Tooltip("Кости и хранилища их точек.")]
+        private List<Binding> bindings = new List<Binding>();
 
-        [SerializeField, Required, ClassFilter(typeof(IDataStorage)), Tooltip("Хранилище точки (IMoveTarget).")]
-        private MonoBehaviour point;
-
-        /// <summary>Кость текущего скелета; пересчитывается при смене скелета</summary>
-        private Bone _bone;
-
-        /// <summary>Скелет, в котором найдена <see cref="_bone"/></summary>
-        private Skeleton _boneSkeleton;
-
-        /// <summary>Точка в пространстве скелета есть</summary>
-        private bool _has;
-
-        /// <summary>Точка в пространстве скелета</summary>
-        private Vector2 _target;
-
-        /// <summary>Ошибка настройки уже в логе</summary>
-        private bool _logged;
+        /// <summary>Привязки костей — по порядку постановки</summary>
+        public IReadOnlyList<Binding> Bindings => bindings;
 
         private void OnEnable()
         {
@@ -59,71 +83,76 @@ namespace Vortex.SpineExtensions.UIs
         private void OnDisable()
         {
             spine.UpdateLocal -= OnUpdateLocal;
-            _has = false;
+            foreach (var binding in bindings)
+                binding.Has = false;
         }
 
         private void LateUpdate() => Capture();
 
-        /// <summary>Точка из хранилища — в пространство скелета (вершины SkeletonGraphic: скелет × масштаб + сдвиг)</summary>
+        /// <summary>Точки из хранилищ — в пространство скелета (вершины SkeletonGraphic: скелет × масштаб + сдвиг)</summary>
         private void Capture()
         {
-            _has = false;
-            if (point is not IDataStorage storage)
-            {
-                LogOnce("хранилище точки не задано или не IDataStorage");
-                return;
-            }
-
-            var target = storage.GetData<IMoveTarget>();
-            if (target == null)
-                return;
-
-            var local = (Vector2)spine.transform.InverseTransformPoint(target.WorldPosition);
             var scale = spine.MeshScale;
-            if (Mathf.Approximately(scale, 0f))
-                return;
-            _target = (local - spine.MeshOffset) / scale;
-            _has = true;
+            foreach (var binding in bindings)
+            {
+                binding.Has = false;
+                if (binding.Point is not IDataStorage storage)
+                {
+                    LogOnce(binding, "хранилище точки не задано или не IDataStorage");
+                    continue;
+                }
+
+                var target = storage.GetData<IMoveTarget>();
+                if (target == null || Mathf.Approximately(scale, 0f))
+                    continue;
+
+                var local = (Vector2)spine.transform.InverseTransformPoint(target.WorldPosition);
+                binding.Target = (local - spine.MeshOffset) / scale;
+                binding.Has = true;
+            }
         }
 
         /// <summary>
-        /// После применения анимации: позиция кости — точка, переведённая в пространство родителя. Только данные скелета —
-        /// без обращений к Unity
+        /// После применения анимации: позиции костей — точки, переведённые в пространство родителя. Только данные
+        /// скелета — без обращений к Unity
         /// </summary>
         private void OnUpdateLocal(ISkeletonRenderer renderer)
         {
-            if (!_has)
-                return;
-            var found = FindBone();
-            if (found == null)
-                return;
+            foreach (var binding in bindings)
+            {
+                if (!binding.Has)
+                    continue;
+                var found = FindBone(binding);
+                if (found == null)
+                    continue;
 
-            var pose = found.Pose;
-            pose.WorldToParent(_target.x, _target.y, out var x, out var y);
-            pose.X = x;
-            pose.Y = y;
+                var pose = found.Pose;
+                pose.WorldToParent(binding.Target.x, binding.Target.y, out var x, out var y);
+                pose.X = x;
+                pose.Y = y;
+            }
         }
 
-        private Bone FindBone()
+        private Bone FindBone(Binding binding)
         {
             var skeleton = spine.Skeleton;
             if (skeleton == null)
                 return null;
-            if (_bone != null && ReferenceEquals(_boneSkeleton, skeleton))
-                return _bone;
+            if (binding.Found != null && ReferenceEquals(binding.FoundIn, skeleton))
+                return binding.Found;
 
-            _boneSkeleton = skeleton;
-            _bone = string.IsNullOrEmpty(bone) ? null : skeleton.FindBone(bone);
-            if (_bone == null)
-                LogOnce($"кости «{bone}» нет в скелете");
-            return _bone;
+            binding.FoundIn = skeleton;
+            binding.Found = string.IsNullOrEmpty(binding.Bone) ? null : skeleton.FindBone(binding.Bone);
+            if (binding.Found == null)
+                LogOnce(binding, $"кости «{binding.Bone}» нет в скелете");
+            return binding.Found;
         }
 
-        private void LogOnce(string reason)
+        private void LogOnce(Binding binding, string reason)
         {
-            if (_logged)
+            if (binding.Logged)
                 return;
-            _logged = true;
+            binding.Logged = true;
             Debug.LogError($"{LogTag} «{name}»: {reason}.", this);
         }
     }

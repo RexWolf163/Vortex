@@ -2,7 +2,6 @@
 using UnityEditor;
 using UnityEngine;
 using Vortex.Unity.Extensions.Editor;
-using Vortex.Unity.ResourceSyncSystem.Controllers;
 using Vortex.Unity.ResourceSyncSystem.Presets;
 
 namespace Vortex.Unity.ResourceSyncSystem.Editor
@@ -17,15 +16,13 @@ namespace Vortex.Unity.ResourceSyncSystem.Editor
         [MenuItem("Tools/Vortex/Configs/ResourceSync Settings")]
         private static void FindResourceSyncSettings()
         {
-            var paths = ResourceSyncSettingsFinder.ActivePaths();
-            var error = ResourceSyncSettingsController.CountError(paths);
-            if (error != null)
+            if (!ResourceSyncSettingsFinder.TryGetActive(out var settings, out var error))
             {
                 Debug.LogError($"[ResourceSync] {error}");
                 return;
             }
 
-            MenuConfigSearchController.FindAsset(AssetDatabase.LoadAssetAtPath<ResourceSyncSettings>(paths[0]));
+            MenuConfigSearchController.FindAsset(settings);
         }
     }
 }

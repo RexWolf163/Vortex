@@ -2,13 +2,11 @@ using System;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEngine;
-using Vortex.Core.AppSystem.Bus;
 using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
 using Vortex.Core.LocalizationSystem;
 using Vortex.Core.LocalizationSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Model;
-using Vortex.Core.System.Enums;
 using Vortex.Unity.EditorTools.Attributes;
 using Vortex.Unity.LocalizationSystem;
 using Vortex.Unity.ResourceSyncSystem.Attributes;
@@ -32,8 +30,9 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
     /// компонентам в вёрстке.
     /// </para>
     /// <para>
-    /// Показ обновляется при готовности кэша, удаче своего ключа, смене языка, готовности локализации и старте
-    /// приложения. Неудача запуска ничего не меняет. При выключенном пакете — ключ по умолчанию.
+    /// Показ обновляется при готовности кэша, удаче своего ключа, смене языка и готовности локализации
+    /// (<c>Localization.OnInit</c>; до неё текст не ставится). Неудача запуска ничего не меняет. При выключенном
+    /// пакете — ключ по умолчанию.
     /// </para>
     /// <para>
     /// Записи нет — ключ по умолчанию без ошибки. Запись не разобралась или в ней нет текущего языка — ключ
@@ -77,7 +76,6 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
             ResourceSync.OnReady += OnCacheReady;
             Localization.OnLocalizationChanged += Refresh;
             Localization.OnInit += Refresh;
-            App.OnStart += Refresh;
         }
 
         private void OnDisable()
@@ -86,7 +84,6 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
             ResourceSync.OnResult -= HandleResult;
             Localization.OnLocalizationChanged -= Refresh;
             Localization.OnInit -= Refresh;
-            App.OnStart -= Refresh;
         }
 
         // Подписка — до первого показа: сбой показа не должен оставить вьюшку без обновлений
@@ -145,7 +142,8 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
         {
             try
             {
-                if (!IsLocalizationReady())
+                // Готовность локализации — по её контракту: драйвер объявляет её после загрузки индекса
+                if (!Localization.IsInit)
                     return;
                 Apply(Resolve());
             }
@@ -169,13 +167,6 @@ namespace Vortex.Unity.ResourceSyncSystem.Views
             }
 
             return useLocalization ? defaultKey.Translate() : defaultKey;
-        }
-
-        // Как у SetTextComponent: до старта приложения индекс локализации может быть не готов
-        private static bool IsLocalizationReady()
-        {
-            var state = App.GetState();
-            return state >= AppStates.Running || state == AppStates.Unfocused;
         }
 
         private void Apply(string text)

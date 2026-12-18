@@ -1,0 +1,20 @@
+{
+    "name": "ru.vortex.battle.core.v2",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.CoreAssetsSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

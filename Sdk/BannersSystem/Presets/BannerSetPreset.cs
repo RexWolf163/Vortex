@@ -9,8 +9,8 @@ using Vortex.Unity.ResourceSyncSystem.Attributes;
 namespace Vortex.Sdk.BannersSystem.Presets
 {
     /// <summary>
-    /// Настройки набора баннеров проекта: ключ записи ResourceSync, режим слияния записи с дефолтным набором,
-    /// дефолтный набор и читатель картинок записи.
+    /// Настройки набора баннеров проекта: ключ записи ResourceSync, ключ провайдера файлов ResourceSync, режим
+    /// слияния записи с дефолтным набором, дефолтный набор и читатель картинок записи.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -31,6 +31,11 @@ namespace Vortex.Sdk.BannersSystem.Presets
         [Tooltip("Ключ записи ResourceSync вида «набор баннеров». Пусто — всегда дефолтный набор.")]
         private string resourceKey;
 
+        [SerializeField, ResourceKey(typeof(BannerFileContent))]
+        [Tooltip("Ключ провайдера ResourceSync вида «файл баннера»: скачивает картинки манифеста. Обязателен, если " +
+                 "задан ключ записи: пусто — синхронизация выключена (ошибка самопроверки и одна ошибка в лог при старте).")]
+        private string fileResourceKey;
+
         [SerializeField, Tooltip("Как запись сервера соединяется с дефолтным набором.")]
         private BannerMergeMode mode;
 
@@ -42,6 +47,17 @@ namespace Vortex.Sdk.BannersSystem.Presets
 
         /// <summary>Ключ записи ResourceSync; пусто — запись не используется.</summary>
         internal string ResourceKey => resourceKey;
+
+        /// <summary>
+        /// Ключ провайдера файлов ResourceSync; пусто при заданном ключе записи — синхронизация выключена.
+        /// </summary>
+        internal string FileResourceKey => fileResourceKey;
+
+        /// <summary>
+        /// Ключ записи задан, а ключ провайдера файлов пуст (П3): синхронизация выключена. Единое правило для
+        /// самопроверки и запуска синхронизации.
+        /// </summary>
+        internal bool IsFileKeyMissing => !string.IsNullOrEmpty(resourceKey) && string.IsNullOrEmpty(fileResourceKey);
 
         /// <summary>Режим слияния записи с дефолтным набором.</summary>
         internal BannerMergeMode Mode => mode;

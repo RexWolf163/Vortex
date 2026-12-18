@@ -120,15 +120,20 @@ A single point for data stored as strings (ResourceSync cache, banner records, s
 | `bytes.TryGetTexture(out texture, out error, markNonReadable = true)` | PNG/JPG bytes → a new texture; on failure the created one is destroyed |
 | `texture.CreateSprite()` | Sprite over the whole texture: center, 100 pixels per unit, `FullRect`; texture wrap mode `Clamp` |
 | `bytes.PutFile()` | Put bytes into the storage → an `rsfile:<sha256>` link |
-| `StringExtFile.CleanFiles(values)` | Delete files no value refers to; returns the number deleted |
+| `StringExtFile.RegisterLinkSource(owner, source)` | Register a link source: a function that returns all live values of the owner at cleanup time. A repeated owner is an error log and an exception |
+| `StringExtFile.CleanFiles()` | Delete files no registered source refers to; returns the number deleted. A source failure is an error log naming the owner, no cleanup, 0 |
+| `StringExtFile.CleanFiles(values)` | Delete files none of the given values refers to (the registry is ignored); returns the number deleted |
 | `value.IsFileLink()` | The value is a file link (by scheme) |
 
 #### Rules
 
-- An expected failure (empty, not base64, no file, not PNG/JPG) is `false` with a reason; the methods do not log.
+- An expected failure (empty, not base64, no file, not PNG/JPG) is `false` with a reason. Read and write methods do not log; only `RegisterLinkSource` (repeated owner) and `CleanFiles()` (source failure) write to the log.
 - The texture and sprite belong to the caller: destroy the sprite, then the texture. `markNonReadable = true` saves memory but the texture cannot be re-encoded (`TextureToBase64`).
 - `PutFile`: the name is the SHA-256 of the content, identical bytes share one file; an existing file is never overwritten; writes go through `<hash>.tmp`. A write failure is an exception to the caller.
-- `CleanFiles` looks for links inside strings (including serialized dictionaries) and deletes everything else in the folder, including leftover `.tmp`. Call it when all live values are known: ResourceSync does it at startup.
+- **File lifetime is defined by link sources.** A file lives while at least one registered source refers to it. Whoever puts files via `PutFile` and keeps links to them must register a source — otherwise cleanup deletes their files. Current sources: ResourceSync (provider entries), the banners package (manifest files).
+- Register in `BeforeSceneLoad` (not `SubsystemRegistration`: the registry is reset there) and before the first cleanup. A source only reads: do not call storage methods from it (`CleanFiles()` from a source is infinite recursion).
+- `CleanFiles()` enumerates each source fully inside its own `try`: an exception or `null` instead of a set means no cleanup. Precondition — the data of all sources is readable; ResourceSync runs it when the cache is ready at startup. An empty registry deletes everything.
+- `CleanFiles(values)` looks for links inside strings (including serialized dictionaries) and deletes everything else in the folder, including leftover `.tmp` — bypassing the registry, including other owners' files.
 - A link with an invalid name is never turned into a path: files outside the storage folder are not read.
 - WebGL: after writes and deletes — `FS.syncfs` (`CoreExt/Plugins/WebGL/VortexFilesSync.jslib`); reads are synchronous from the mounted `persistentDataPath`.
 - Synchronous, main thread.
@@ -142,6 +147,9 @@ else
     Debug.LogWarning(error);
 
 var link = bytes.PutFile();               // "rsfile:<sha256>" — into the entry instead of base64
+
+// The link owner — in bootstrap, before the first cleanup
+StringExtFile.RegisterLinkSource("MyPackage", () => CollectMyLinks());
 ```
 
 ### TextureEncodingRules

@@ -7,8 +7,6 @@ using UnityEditor;
 using UnityEngine;
 using Vortex.Unity.EditorTools.Elements;
 using Vortex.Unity.ResourceSyncSystem.Attributes;
-using Vortex.Unity.ResourceSyncSystem.Controllers;
-using Vortex.Unity.ResourceSyncSystem.Presets;
 
 namespace Vortex.Unity.ResourceSyncSystem.Editor
 {
@@ -92,18 +90,17 @@ namespace Vortex.Unity.ResourceSyncSystem.Editor
             if (_entries != null && now - _entriesTime <= CacheTtlSeconds)
                 return _entries;
 
-            var paths = ResourceSyncSettingsFinder.ActivePaths();
-            if (paths.Count > 1)
-            {
-                var text = $"[ResourceSync] {ResourceSyncSettingsController.CountError(paths)}";
-                Debug.LogError(text);
-                throw new InvalidOperationException(text);
-            }
-
+            // Ассетов нет — список пуст; иначе действующий ассет обязан быть ровно один
             var entries = new List<(string Key, Type Kind)>();
-            if (paths.Count == 1)
+            if (ResourceSyncSettingsFinder.ActivePaths().Count > 0)
             {
-                var settings = AssetDatabase.LoadAssetAtPath<ResourceSyncSettings>(paths[0]);
+                if (!ResourceSyncSettingsFinder.TryGetActive(out var settings, out var error))
+                {
+                    var text = $"[ResourceSync] {error}";
+                    Debug.LogError(text);
+                    throw new InvalidOperationException(text);
+                }
+
                 foreach (var provider in settings.Providers)
                     if (provider != null && !string.IsNullOrEmpty(provider.Key))
                         entries.Add((provider.Key, provider.ContentKind));

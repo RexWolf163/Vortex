@@ -97,7 +97,7 @@ namespace Vortex.Sdk.BannersSystem.Controllers
             order = null;
             if (entry == null)
                 return null;
-            if (BannerRecordParser.TryParse(entry, preset.ImageReader, out var banners, out order, out var error))
+            if (BannerRecordReader.TryRead(entry, preset.ImageReader, out var banners, out order, out var error))
                 return banners;
 
             Debug.LogError($"{LogTag} запись «{preset.ResourceKey}» отвергнута: {error}.", preset);

@@ -16,15 +16,13 @@ namespace Vortex.Sdk.BannersSystem.Editor
         [MenuItem("Tools/Vortex/Configs/Banners Settings")]
         private static void FindBannerSetPreset()
         {
-            var paths = BannerSetPresetFinder.ActivePaths();
-            var error = BannerSetPresetErrors.CountError(paths);
-            if (error != null)
+            if (!BannerSetPresetFinder.TryGetActive(out var preset, out var error))
             {
                 Debug.LogError($"[Banners] {error}");
                 return;
             }
 
-            MenuConfigSearchController.FindAsset(AssetDatabase.LoadAssetAtPath<BannerSetPreset>(paths[0]));
+            MenuConfigSearchController.FindAsset(preset);
         }
     }
 }

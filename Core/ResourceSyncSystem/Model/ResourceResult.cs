@@ -1,21 +1,23 @@
 using System;
 using Vortex.Core.NetworkSystem.Model;
+using Vortex.Core.NetworkSystem.Model.Enums;
 
 namespace Vortex.Core.ResourceSyncSystem.Model
 {
     /// <summary>
-    /// Итог одного запуска провайдера для подписчиков: ключ, аргумент запуска, запрос сетевого ядра (если он
+    /// Итог одного запуска провайдера для подписчиков: ключ, аргумент запуска, сетевой итог (если запрос
     /// отправлялся) и ровно одно из двух — значение, уже записанное в кэш в памяти, либо текст неудачи от
     /// пакета или провайдера.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Удача — <see cref="Value"/> не <c>null</c>; пустая строка — тоже удача. Сетевой итог (исход, код,
-    /// сообщение) отдельно не перечисляется: он в <see cref="Query"/>.
+    /// Удача — <see cref="Value"/> не <c>null</c>; пустая строка — тоже удача. Сетевой итог — снимок для чтения:
+    /// исход (<see cref="Outcome"/>) и ответ сервера (<see cref="Response"/>: код, заголовки, сообщение). Сам
+    /// запрос сетевого ядра подписчикам не выдаётся: отправкой, ожиданием и освобождением владеет пакет.
     /// </para>
     /// <para>
-    /// Неизменяемость неглубокая: <see cref="Query"/> — объект сетевого ядра, не копия. Запрос уже изъят из
-    /// реестра ядра: подписчик его только читает — не отправляет и не освобождает.
+    /// Неизменяемость неглубокая: <see cref="Response"/> — объект сетевого ядра без операций изменения, его
+    /// массив тела не копируется — не изменять.
     /// </para>
     /// <para>Создаётся только пакетом, фабриками; нарушение их условий — fast-fail.</para>
     /// </remarks>
@@ -27,8 +29,14 @@ namespace Vortex.Core.ResourceSyncSystem.Model
         /// <summary>Аргумент запуска; <c>null</c> — запуск при старте приложения.</summary>
         public string Data { get; }
 
-        /// <summary>Завершённый запрос, изъятый из реестра ядра; <c>null</c> — запрос не отправлялся.</summary>
-        public Query Query { get; }
+        /// <summary>Исход завершённого запроса; <c>null</c> — запрос не отправлялся.</summary>
+        public QueryOutcome? Outcome { get; }
+
+        /// <summary>
+        /// Ответ сервера (код, заголовки, тело, сообщение сети); <c>null</c> — запрос не отправлялся или ответа
+        /// нет.
+        /// </summary>
+        public Result Response { get; }
 
         /// <summary>Строка при удаче (может быть пустой), уже записанная в кэш в памяти; <c>null</c> — неудача.</summary>
         public string Value { get; }
@@ -44,7 +52,8 @@ namespace Vortex.Core.ResourceSyncSystem.Model
 
             Key = key;
             Data = data;
-            Query = query;
+            Outcome = query?.Outcome.Value;
+            Response = query?.Result;
             Value = value;
             Error = error;
         }

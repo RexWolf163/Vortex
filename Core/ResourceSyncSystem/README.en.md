@@ -36,7 +36,7 @@ Out of scope:
 - `ru.vortex.core.networksystem` — `Network`, `Query`
 - `ru.vortex.save` — `GlobalSaveController`, cache module `IGlobalData`
 - `ru.vortex.core.statevalve` — readiness valves
-- `ru.vortex.system` — `DriverInitRegistry` (network readiness)
+- `ru.vortex.system` — system controller base: network readiness (`Network.OnInit`)
 - `ru.vortex.logger`, `ru.vortex.settings`, `ru.vortex.extensions` — log, verbose log toggle, extensions
 - UniTask — waiting for the query and deferred result delivery
 
@@ -140,7 +140,7 @@ With the package disabled: `TryGet` → `false`; `OnReady` runs immediately; `Re
 ### Readiness
 
 - **Cache** — the global save is read, settings are validated, stale entries are removed. The cache is shown offline too.
-- **Network** — the network core has its driver and settings. Before that `Request` gives a "network not ready" failure, without an exception. "On start" providers wait for this readiness.
+- **Network** — the network core has its driver and settings: by network readiness (`Network.OnInit`), which the network declares after checking the driver settings. Before that `Request` gives a "network not ready" failure, without an exception. "On start" providers wait for this readiness.
 - Each readiness only opens during a launch.
 - No network or save driver — the package does not crash: the corresponding readiness simply never comes.
 - Self-start failed (settings asset error) — `OnReady` never comes.
@@ -170,9 +170,10 @@ Rules for implementations:
 | Field | Meaning |
 |---|---|
 | `Key`, `Data` | Whose result and with which argument; for a startup run `Data = null` |
-| `Query` | The query taken from the network registry: outcome, code, message. `null` — not sent |
+| `Outcome` | The network query outcome (`QueryOutcome`). `null` — not sent |
+| `Response` | The server response (network `Result`: code, headers, body, message) — read-only. `null` — not sent or no response. The query itself is not given to subscribers: sending and release are owned by the package |
 | `Value` | The string on success (may be empty), already written to the in-memory cache. `null` — failure |
-| `Error` | Failure reason outside the network: not ready, package disabled, exception, parse refusal, limit, invalid characters. Network reasons are in `Query.Outcome` and `Query.Result` |
+| `Error` | Failure reason outside the network: not ready, package disabled, exception, parse refusal, limit, invalid characters. Network reasons are in `Outcome` and `Response` |
 
 ### Cache
 
@@ -208,7 +209,7 @@ Rules for implementations:
 |---|---|
 | Offline, 5xx, parse refusal | Failure with a reason, cache unchanged |
 | Exit during a query | The core cancels the query (`Cancelled`) → failure, cache unchanged |
-| Network disabled (`Network.IsEnabled = false`) | `NetworkDisabled` outcome in `Query`, cache unchanged |
+| Network disabled (`Network.IsEnabled = false`) | `NetworkDisabled` in `Outcome`, cache unchanged |
 | Exception in `CreateQuery` / `Parse` | Failure, log error; other providers keep working |
 | Provider sent or released the query itself | Contract error in the log, failure |
 | `OnResult` subscriber exception | Logged; the write and notification of others are not broken |

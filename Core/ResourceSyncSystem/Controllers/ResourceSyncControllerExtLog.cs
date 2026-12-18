@@ -44,9 +44,8 @@ namespace Vortex.Core.ResourceSyncSystem.Controllers
             {
                 if (!IsVerbose)
                     return;
-                var query = result.Query;
-                var outcome = query == null ? "не отправлен" : query.Outcome.Value.ToString();
-                var code = query?.Result == null ? "-" : query.Result.StatusCode.ToString();
+                var outcome = result.Outcome?.ToString() ?? "не отправлен";
+                var code = result.Response == null ? "-" : result.Response.StatusCode.ToString();
                 var length = result.Value == null ? "-" : result.Value.Length.ToString();
                 Print(LogLevel.Common,
                     $"[ResourceSync] «{result.Key}» data=«{result.Data}»: {outcome}, код {code}, длина {length}, " +

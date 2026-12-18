@@ -48,23 +48,7 @@ namespace Vortex.Sdk.BannersSystem.Handlers
         private IEnumerable<string> PresetKeys() => BannerSetPresetFinder.Keys();
 
         /// <summary>Самопроверка: ключ есть в пресете (ТЗ 1.6); пресета нет — проверить не по чему.</summary>
-        public IReadOnlyList<SelfCheckIssue> SelfCheck()
-        {
-            var issues = new List<SelfCheckIssue>();
-            if (BannerSetPresetFinder.ActivePaths().Count == 0)
-            {
-                issues.Add(new SelfCheckIssue(nameof(key), SelfCheckIssueKind.NoContext,
-                    "пресет баннеров не найден — ключ проверить не по чему."));
-                return issues;
-            }
-
-            foreach (var presetKey in BannerSetPresetFinder.Keys())
-                if (string.Equals(presetKey, key, StringComparison.Ordinal))
-                    return issues;
-
-            issues.Add(new SelfCheckIssue(nameof(key), SelfCheckIssueKind.Error, $"ключа «{key}» нет в пресете баннеров."));
-            return issues;
-        }
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => BannerSetPresetFinder.CheckKey(key, nameof(key));
 #endif
     }
 }

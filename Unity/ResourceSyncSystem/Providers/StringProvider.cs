@@ -2,7 +2,6 @@
 using System;
 using System.Text;
 using Vortex.Core.NetworkSystem.Model;
-using Vortex.Core.NetworkSystem.Model.Enums;
 using Vortex.Core.ResourceSyncSystem.Model;
 using Vortex.Unity.ResourceSyncSystem.Model.Content;
 
@@ -28,20 +27,8 @@ namespace Vortex.Unity.ResourceSyncSystem.Providers
         }
 
         /// <inheritdoc />
-        public override ResourceParseResult Parse(Query completed, string data, string cached)
-        {
-            switch (completed.Outcome.Value)
-            {
-                case QueryOutcome.Success:
-                    return Decode(completed.Result.Bytes);
-                case QueryOutcome.NotModified:
-                    return cached != null
-                        ? ResourceParseResult.Success(cached)
-                        : ResourceParseResult.Failed("Ответ 304 без прежней записи.");
-                default:
-                    return ResourceParseResult.Failed($"Итог сети: {completed.Outcome.Value}.");
-            }
-        }
+        public override ResourceParseResult Parse(Query completed, string data, string cached) =>
+            ParseByOutcome(completed, cached, query => Decode(query.Result.Bytes));
 
         private static ResourceParseResult Decode(byte[] bytes)
         {

@@ -1,10 +1,13 @@
 ﻿using System;
 using Sirenix.OdinInspector;
 using UnityEngine;
+using Vortex.Core.DatabaseSystem;
+using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.System.Abstractions;
 using Vortex.Sdk.Core.GameCore;
 using Vortex.Unity.AppSystem.System.TimeSystem;
 using Vortex.Unity.DatabaseSystem.Attributes;
+using Vortex.Unity.DatabaseSystem.Presets;
 using Vortex.Unity.EditorTools.DataModelSystem;
 
 namespace Vortex.Sdk.Quests.Handlers
@@ -12,7 +15,7 @@ namespace Vortex.Sdk.Quests.Handlers
     public class QuestDataStorage : MonoBehaviour, IDataStorage
 
     {
-        [SerializeField, DbRecord(typeof(QuestModel))]
+        [SerializeField, DbRecord(typeof(QuestModel)), OnValueChanged(nameof(RenameToQuest))]
         private string questGuid;
 
         public event Action OnUpdateLink;
@@ -60,5 +63,19 @@ namespace Vortex.Sdk.Quests.Handlers
         }
 
         private void OnNewGame() => TimeController.Call(() => OnUpdateLink?.Invoke(), this);
+
+#if UNITY_EDITOR
+        /// <summary>Переименовать объект в имя выбранного квеста</summary>
+        private void RenameToQuest()
+        {
+            if (string.IsNullOrEmpty(questGuid))
+                return;
+            if ((Database.GetDriver() as IDriverEditor)?.GetPresetForRecord(questGuid) is not IRecordPreset preset)
+                return;
+
+            UnityEditor.Undo.RecordObject(gameObject, "Rename to quest");
+            gameObject.name = preset.Name;
+        }
+#endif
     }
 }

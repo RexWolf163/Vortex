@@ -6,19 +6,20 @@ using Vortex.Unity.ResourceSyncSystem.Providers;
 namespace Vortex.Sdk.BannersSystem.Providers
 {
     /// <summary>
-    /// Провайдер ResourceSync вида «набор баннеров»: тело ответа — словарь записи баннеров (схема —
+    /// Провайдер ResourceSync вида «набор баннеров» (манифест): тело ответа — словарь записи баннеров (схема —
     /// <see cref="BannerSetContent"/>), запись — строка в формате сериализатора Vortex.
     /// </summary>
     /// <remarks>
-    /// Картинки баннеров (base64 PNG/JPG) по умолчанию выносятся в файлы хранилища, в записи — ссылки
-    /// <c>rsfile:&lt;sha256&gt;</c>: сохранение не растёт от картинок, читатель баннеров понимает ссылку сам. Схему
-    /// записи провайдер не проверяет — её проверяет разбор при показе (отказ набору).
+    /// Картинки в манифесте — полные адреса; файлы скачивает пакет баннеров. Вынос base64-картинок в файлы
+    /// (<c>storeImagesInFiles</c>) по умолчанию выключен: адреса не base64. Схему записи провайдер не проверяет — её
+    /// проверяет разбор манифеста (отказ манифесту). Запускать в режиме «при старте и по запросу»: синхронизация
+    /// начинается по итогу манифеста.
     /// </remarks>
     [Serializable]
     public sealed class BannerSetProvider : DictionaryProvider<BannerSetContent>
     {
-        /// <summary>Создать провайдер: картинки — в файлы.</summary>
-        public BannerSetProvider() : base(true)
+        /// <summary>Создать провайдер: значения — как есть.</summary>
+        public BannerSetProvider() : base(false)
         {
         }
     }

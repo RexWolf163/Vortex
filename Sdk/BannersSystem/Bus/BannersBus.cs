@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using Vortex.Core.MaskSystem;
-using Vortex.Core.ResourceSyncSystem.Bus;
+using Vortex.Core.ResourceSyncSystem.Model;
+using Vortex.Core.SaveSystem.Bus;
+using Vortex.Core.System.ProcessInfo;
 using Vortex.Sdk.BannersSystem.Controllers;
 using Vortex.Sdk.BannersSystem.Model;
 using Vortex.Sdk.BannersSystem.Presets;
@@ -12,12 +16,14 @@ namespace Vortex.Sdk.BannersSystem.Bus
 {
     /// <summary>
     /// Шина пакета баннеров: событие клика по баннеру; для вьюшек пакета — доступ к основной логике
-    /// с получением записи кэша.
+    /// с получением подтверждённого манифеста; прогресс и ожидание синхронизации манифеста.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>Состояние (пресет, готовность кэша, контроллер) пишет только самозапуск пакета; признак готовности
-    /// только открывается.</item>
+    /// <item>Состояние (пресет, контроллеры) пишет только самозапуск пакета. Прогресс и завершение синхронизации
+    /// пишет только оркестратор синхронизации.</item>
+    /// <item>Готовность данных показа — готовность их владельца: глобальное сохранение прочитано
+    /// (<c>GlobalSaveController.IsInit</c>).</item>
     /// <item>Статика сбрасывается при каждом входе в игру (<c>SubsystemRegistration</c>) — и без перезагрузки
     /// домена.</item>
     /// </list>
@@ -35,11 +41,20 @@ namespace Vortex.Sdk.BannersSystem.Bus
         /// <summary>Пресет пакета.</summary>
         internal static BannerSetPreset Preset { get; private set; }
 
-        /// <summary>Готов ли кэш ResourceSync.</summary>
-        internal static bool IsCacheReady { get; private set; }
-
         /// <summary>Контроллер основной логики; вьюшки обращаются к нему только через фасады шины.</summary>
         private static IBannerSetController Controller { get; set; }
+
+        /// <summary>Оркестратор синхронизации манифеста; входы — только через фасады шины.</summary>
+        private static IBannerSyncController SyncController { get; set; }
+
+        /// <summary>
+        /// Прогресс синхронизации этого запуска: <c>Size</c> — файлов к загрузке, <c>Progress</c> — завершено любым
+        /// итогом. Поля открыты (форма <see cref="ProcessData"/>), но читателям — только чтение; пишет оркестратор
+        /// через <see cref="BeginSyncProgress"/> и <see cref="StepSyncProgress"/>.
+        /// </summary>
+        internal static ProcessData SyncProgress { get; } = new("Banners");
+
+        private static UniTaskCompletionSource _syncDone = new();
 
         /// <summary>Поднять событие клика: каждый подписчик изолирован, его исключение — ошибка в лог.</summary>
         internal static void RaiseClick(string key)
@@ -81,22 +96,60 @@ namespace Vortex.Sdk.BannersSystem.Bus
         /// <summary>Контроллер основной логики — пишет самозапуск.</summary>
         internal static void BindController(IBannerSetController controller) => Controller = controller;
 
-        /// <summary>Кэш ResourceSync готов — признак только открывается.</summary>
-        internal static void MarkCacheReady() => IsCacheReady = true;
+        /// <summary>Оркестратор синхронизации — пишет самозапуск.</summary>
+        internal static void BindSyncController(IBannerSyncController controller) => SyncController = controller;
 
-        // Получение записи (ТЗ 2.1 п.1): кэш не готов, ключ записи пуст или записи нет — null («данных нет»).
-        private static string ReadEntry() =>
-            IsCacheReady && !string.IsNullOrEmpty(Preset.ResourceKey) && ResourceSync.TryGet(Preset.ResourceKey, out var entry)
-                ? entry
-                : null;
+        /// <summary>Запустить синхронизацию (<see cref="IBannerSyncController.Start"/>).</summary>
+        internal static bool StartSync() => SyncController.Start(Preset);
+
+        /// <summary>Итог запуска провайдера ResourceSync (<see cref="IBannerSyncController.HandleResult"/>).</summary>
+        internal static void HandleResourceResult(ResourceResult result) => SyncController.HandleResult(Preset, result);
+
+        /// <summary>Начать отсчёт прогресса синхронизации: файлов к загрузке — пишет оркестратор.</summary>
+        internal static void BeginSyncProgress(int size)
+        {
+            SyncProgress.Size = size;
+            SyncProgress.Progress = 0;
+        }
+
+        /// <summary>Один файл завершён любым итогом — пишет оркестратор.</summary>
+        internal static void StepSyncProgress() => SyncProgress.Progress++;
+
+        /// <summary>
+        /// Синхронизация этого запуска завершена — пишет оркестратор последним действием шага; повтор безвреден.
+        /// </summary>
+        internal static void CompleteSync() => _syncDone.TrySetResult();
+
+        /// <summary>
+        /// Ожидание «синхронизация этого запуска завершена»: итог манифеста обработан и докачка (если была) закончена,
+        /// либо синхронизации нет. После завершения возвращается сразу.
+        /// </summary>
+        /// <param name="token">Отмена ожидания — <see cref="OperationCanceledException"/> ждущему.</param>
+        /// <remarks>Если самозапуск ResourceSync не прошёл (готовность кэша не наступит), ожидание не завершится.</remarks>
+        internal static UniTask WaitSyncAsync(CancellationToken token) =>
+            _syncDone.Task.AttachExternalCancellation(token);
+
+        // Запись для показа (ТЗ 2.1 п.1, v2): сохранение не прочитано, ключ записи пуст или подтверждённого манифеста
+        // нет — null («данных нет»).
+        private static string ReadEntry()
+        {
+            if (!GlobalSaveController.IsInit || string.IsNullOrEmpty(Preset.ResourceKey))
+                return null;
+            var confirmed = BannersSyncDataController.Data.Confirmed;
+            return string.IsNullOrEmpty(confirmed) ? null : confirmed;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetState()
         {
             OnClick = null;
             Preset = null;
-            IsCacheReady = false;
             Controller = null;
+            SyncController = null;
+            SyncProgress.Size = 0;
+            SyncProgress.Progress = 0;
+            _syncDone?.TrySetCanceled();
+            _syncDone = new UniTaskCompletionSource();
         }
     }
 }

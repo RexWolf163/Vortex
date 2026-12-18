@@ -8,7 +8,6 @@ using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Unity.ResourceSyncSystem.Controllers;
 using Vortex.Unity.ResourceSyncSystem.Presets;
 #if UNITY_EDITOR
-using UnityEditor;
 using Vortex.Unity.ResourceSyncSystem.Editor;
 #endif
 
@@ -40,21 +39,28 @@ namespace Vortex.Unity.ResourceSyncSystem.Bootstrap
             var keys = new string[settings.Providers.Count];
             for (var i = 0; i < keys.Length; i++)
                 keys[i] = settings.Providers[i].Key;
-            ResourceSync.OnReady += () => CleanFiles(keys);
+            StringExtFile.RegisterLinkSource(nameof(ResourceSync), () => CollectValues(keys));
+            ResourceSync.OnReady += CleanFiles;
         }
 
-        // Отложенная чистка хранилища файлов: при готовности кэша на старте — до ответов провайдеров этого запуска —
-        // удаляются файлы, на которые не ссылается ни одна запись. Сбой чистки не мешает работе пакета.
-        private static void CleanFiles(IReadOnlyList<string> keys)
+        // Источник ссылок ResourceSync: значения записей кэша провайдеров ассета
+        private static List<string> CollectValues(IReadOnlyList<string> keys)
         {
             var values = new List<string>(keys.Count);
             foreach (var key in keys)
                 if (ResourceSync.TryGet(key, out var value))
                     values.Add(value);
+            return values;
+        }
 
+        // Отложенная чистка хранилища файлов: при готовности кэша на старте — до ответов провайдеров этого запуска —
+        // удаляются файлы, на которые не ссылается ни один зарегистрированный источник ссылок. Сбой удаления не
+        // мешает работе пакета; сбой источника обрабатывает хранилище.
+        private static void CleanFiles()
+        {
             try
             {
-                StringExtFile.CleanFiles(values);
+                StringExtFile.CleanFiles();
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
@@ -65,13 +71,8 @@ namespace Vortex.Unity.ResourceSyncSystem.Bootstrap
         private static ResourceSyncSettings FindSettings()
         {
 #if UNITY_EDITOR
-            var paths = ResourceSyncSettingsFinder.ActivePaths();
-            var error = ResourceSyncSettingsController.CountError(paths);
-            if (error != null)
+            if (!ResourceSyncSettingsFinder.TryGetActive(out var settings, out var error))
                 throw Fail(error, null);
-            var settings = AssetDatabase.LoadAssetAtPath<ResourceSyncSettings>(paths[0]);
-            if (settings == null)
-                throw Fail($"ассет «{paths[0]}» не загрузился.", null);
             return settings;
 #else
             var found = Resources.LoadAll<ResourceSyncSettings>(string.Empty);

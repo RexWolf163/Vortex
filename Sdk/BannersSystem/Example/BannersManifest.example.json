@@ -1,0 +1,15 @@
+{
+  "summer_sale.sprite": "https://cdn.example.com/banners/summer_sale.png",
+  "summer_sale.hover": "https://cdn.example.com/banners/summer_sale_hover.png",
+  "summer_sale.link": "https://example.com/shop/summer",
+  "summer_sale.version": "2026-06-01",
+
+  "new_chapter.sprite": "https://cdn.example.com/banners/new_chapter.jpg",
+  "new_chapter.link": "https://example.com/news/chapter-3",
+  "new_chapter.version": "3",
+
+  "community.sprite": "https://cdn.example.com/banners/community.png",
+  "community.link": "https://discord.example.com/invite",
+
+  "order": "new_chapter,summer_sale,community"
+}

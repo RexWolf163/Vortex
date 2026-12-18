@@ -22,17 +22,22 @@ namespace Vortex.Core.Extensions.LogicExtensions
     /// <item>Формы значения: base64 байтов или ссылка на файл <c>rsfile:&lt;sha256&gt;</c> (64 строчные шестнадцатеричные
     /// цифры). Ссылка не совпадает с base64: в алфавите base64 нет «:».</item>
     /// <item>Файлы лежат в <c>persistentDataPath/ResourceFiles/</c>, имя — SHA-256 содержимого: одинаковые байты —
-    /// один файл, файл с данным именем не перезаписывается другим содержимым. Чистка — <see cref="CleanFiles"/>.</item>
+    /// один файл, файл с данным именем не перезаписывается другим содержимым. Чистка — <see cref="CleanFiles()"/>:
+    /// файл живёт, пока на него ссылается хотя бы один зарегистрированный источник ссылок.</item>
+    /// <item>Состояние класса — реестр источников ссылок (<see cref="RegisterLinkSource"/>), сбрасывается при каждом
+    /// входе в игру. Кто кладёт файлы через <see cref="PutFile"/> и хранит ссылки на них, обязан зарегистрировать
+    /// источник ссылок — иначе его файлы удалит чистка.</item>
     /// <item>WebGL: после записи и удаления хранилище синхронизируется с IndexedDB (<c>FS.syncfs</c>); чтение —
     /// синхронно из смонтированной папки.</item>
-    /// <item>Ожидаемый отказ (пусто, не base64, нет файла, не PNG/JPG) — <c>false</c> с причиной для лога; методы не
-    /// логируют.</item>
+    /// <item>Ожидаемый отказ (пусто, не base64, нет файла, не PNG/JPG) — <c>false</c> с причиной для лога. Методы
+    /// выдачи и записи не логируют; в лог пишут только <see cref="RegisterLinkSource"/> (повтор владельца) и
+    /// <see cref="CleanFiles()"/> (сбой источника).</item>
     /// <item>Созданные текстура и спрайт принадлежат вызывающему: он их и уничтожает (спрайт, затем текстура).
     /// При отказе созданное уничтожается здесь.</item>
     /// <item>Синхронно, главный поток.</item>
     /// </list>
     /// </remarks>
-    public static class StringExtFile
+    public static partial class StringExtFile
     {
         /// <summary>Схема ссылки на файл хранилища.</summary>
         public const string FileLinkScheme = "rsfile:";
@@ -95,6 +100,11 @@ namespace Vortex.Core.Extensions.LogicExtensions
         /// </summary>
         /// <param name="values">Все действующие значения; <c>null</c> среди них пропускается.</param>
         /// <returns>Сколько файлов удалено.</returns>
+        /// <remarks>
+        /// Реестр источников ссылок не учитывается: удаляется всё, на что не ссылаются переданные значения, — в том
+        /// числе файлы других владельцев. Чистка по всем зарегистрированным источникам — <see cref="CleanFiles()"/>.
+        /// </remarks>
+        /// <exception cref="IOException">Сбой удаления — пробрасывается вызывающему.</exception>
         public static int CleanFiles(IEnumerable<string> values)
         {
             if (!Directory.Exists(FilesFolder))
