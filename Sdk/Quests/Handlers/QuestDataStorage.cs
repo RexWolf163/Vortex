@@ -1,14 +1,16 @@
 ﻿using System;
 using Sirenix.OdinInspector;
 using UnityEngine;
-using Vortex.Core.DatabaseSystem;
-using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.System.Abstractions;
 using Vortex.Sdk.Core.GameCore;
 using Vortex.Unity.AppSystem.System.TimeSystem;
 using Vortex.Unity.DatabaseSystem.Attributes;
-using Vortex.Unity.DatabaseSystem.Presets;
 using Vortex.Unity.EditorTools.DataModelSystem;
+#if UNITY_EDITOR
+using Vortex.Core.DatabaseSystem;
+using Vortex.Core.DatabaseSystem.Bus;
+using Vortex.Unity.DatabaseSystem.Presets;
+#endif
 
 namespace Vortex.Sdk.Quests.Handlers
 {
@@ -64,10 +66,13 @@ namespace Vortex.Sdk.Quests.Handlers
 
         private void OnNewGame() => TimeController.Call(() => OnUpdateLink?.Invoke(), this);
 
-#if UNITY_EDITOR
-        /// <summary>Переименовать объект в имя выбранного квеста</summary>
+        /// <summary>
+        /// Переименовать объект в имя выбранного квеста — только в редакторе. Метод есть и в сборке (пустой): на него
+        /// ссылается атрибут поля
+        /// </summary>
         private void RenameToQuest()
         {
+#if UNITY_EDITOR
             if (string.IsNullOrEmpty(questGuid))
                 return;
             if ((Database.GetDriver() as IDriverEditor)?.GetPresetForRecord(questGuid) is not IRecordPreset preset)
@@ -75,7 +80,7 @@ namespace Vortex.Sdk.Quests.Handlers
 
             UnityEditor.Undo.RecordObject(gameObject, "Rename to quest");
             gameObject.name = preset.Name;
-        }
 #endif
+        }
     }
 }
