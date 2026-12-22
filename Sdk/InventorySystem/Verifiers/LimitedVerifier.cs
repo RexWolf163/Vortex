@@ -1,5 +1,6 @@
 #if USING_VORTEX_ITEMS
 using System;
+using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using Vortex.Sdk.InventorySystem.Controllers;
 using Vortex.Sdk.InventorySystem.Model;
@@ -32,6 +33,31 @@ namespace Vortex.Sdk.InventorySystem.Verifiers
             var current = inventory.CountOf(item.GuidPreset);
             var incoming = item.CountOf();
             return current + incoming <= limited.Limit;
+        }
+
+        /// <summary>
+        /// Совместная проверка: входящие одного типа суммируются, и сумма вместе с уже лежащими
+        /// сверяется с лимитом типа. Типы без лимита не ограничиваются.
+        /// </summary>
+        public override bool CanPlaceAll(Inventory inventory, IReadOnlyList<ItemModel> items)
+        {
+            var incoming = new Dictionary<string, long>();
+            foreach (var item in items)
+            {
+                if (item.GetProperty<ILimitedProperty>() == null)
+                    continue;
+                incoming.TryGetValue(item.GuidPreset, out var sum);
+                incoming[item.GuidPreset] = sum + item.CountOf();
+            }
+
+            foreach (var item in items)
+            {
+                var limited = item.GetProperty<ILimitedProperty>();
+                if (limited != null && inventory.CountOf(item.GuidPreset) + incoming[item.GuidPreset] > limited.Limit)
+                    return false;
+            }
+
+            return true;
         }
 
         public override long GetMax(Inventory inventory) => 0;

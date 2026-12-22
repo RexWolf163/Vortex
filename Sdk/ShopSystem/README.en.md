@@ -6,12 +6,14 @@ Vortex framework Sdk package: transactional purchase engine. Order → payment �
 
 - Running a purchase as a state machine, recording every transition into the journal
 - Polymorphic payment and delivery logics (`[SerializeReference]`) — both sides of the deal are defined by the project
+- Optional intent-confirmation logic before the order (UI dialog, server ack)
 - Post-payment policy (`AfterpayMode`), global per game: auto-delivery with rollback, hold for retry, or wait for player confirmation
 - Restoring unfinished purchases on save load by folding the journal
 - Cancelling an in-flight purchase: interrupting the process via token and refunding the payment
 - Runtime indexes for queries: open / ready-to-claim / stuck purchases, history per purchase and per item
 - Built-in payment logics: `FreeLogic` (zero price)
 - Built-in delivery logics: `BundleDelivery` (several goods per purchase)
+- Built-in confirmation logics: `UIConfirmation` (a `UIProvider` window, see [UI bridge](#ui-bridge))
 
 Out of scope:
 
@@ -32,6 +34,9 @@ Out of scope:
 | `ru.vortex.unity.editortools` | `[ToggleButton]` in the `SdkSettings` toggle |
 | `ru.vortex.unity.CoreAssetsSystem` | `ICoreAsset` — settings asset auto-creation |
 | `ru.vortex.sdk.game.core` | `GameController`, `GameModel.IGameData`, `PlayTime` / `AppTime` |
+| `ru.vortex.apploader` | `Loader` — the catalog is filled as a loader stage (`RunAsync`) |
+| `ru.vortex.uiprovider` | `UIProvider` — the `UIConfirmation` window |
+| `ru.vortex.sdk.itemssystem`, `ru.vortex.sdk.inventorysystem` | Inventory bridge (behind `USING_VORTEX_ITEMS`) |
 | UniTask | Asynchronous payment and delivery logics |
 | Sirenix Odin Inspector | `[SerializeReference]` picker, `[InfoBox]`, `[HideReferenceObjectPicker]` |
 
@@ -51,7 +56,7 @@ In the `DriverConfig` asset: **Reload** → pick `ShopController` as the driver 
 
 Implement `PaymentLogic` and `DeliveryLogic` subclasses (see API Reference) and mark the classes `[Serializable]` — otherwise they will not appear in the `[SerializeReference]` picker.
 
-Item: `Assets → Create → Database → ShopItem`. Set both logics in the preset and `hiddenInShowcase` if needed. The preset is registered in `Database` like any other record.
+Item: `Assets → Create → Database → ShopItem`. Set both logics in the preset and, if needed, a confirmation logic (`ConfirmationLogic`; empty — no confirmation) and `hiddenInShowcase`. The preset is registered in `Database` like any other record.
 
 ### 4. Purchase
 
@@ -93,7 +98,7 @@ private void OnStateChanged(PurchaseState state) => view.Apply(state);
 
 ### 6. Unfinished purchases
 
-Restoration of open purchases starts automatically on load. The UI presents whatever stopped at equilibrium:
+Restoration of open purchases starts automatically on load: `Ordered` and `Paid` are run to completion, `Pending` gets one delivery attempt (under the `AfterpayMode` policy), `Ready` is left alone. The UI presents whatever stopped at equilibrium:
 
 ```csharp
 foreach (var operation in ShopOperationsBus.GetReady())
@@ -120,6 +125,7 @@ Interrupts the process if it is running for this purchase, waits for it to unwin
 ShopItemPreset (ScriptableObject)             ← designer config
    ├─ [SerializeReference] PaymentLogic       ← charge / refund
    ├─ [SerializeReference] DeliveryLogic      ← delivery
+   ├─ [SerializeReference] ConfirmationLogic  ← intent confirmation (optional)
    └─ hiddenInShowcase
             │  CopyFrom when the record is built (RecordTypes.Singleton)
             ▼
@@ -158,6 +164,9 @@ The journal `Events` is the source of truth. All three indexes are derived from 
 ### State machine
 
 ```
+Buy: CanPay → CanDelivery → Confirm (if set) ──refused──► NotStarted (not journaled)
+   │ all passed
+   ▼
 Ordered ──payment ok──► Paid ──┬─ AfterpayMode.Ready ───────► Ready ──ConfirmDelivery──► Delivered
    │                           │
    │ payment refused           ├─ delivery succeeded ───────► Delivered
@@ -168,7 +177,7 @@ Cancelled                      └─ delivery unavailable/failed:
                                      Ready    → state unchanged
 ```
 
-`Ordered` and `Paid` are advanced automatically. `Ready` and `Pending` are equilibrium states: the automatic run stops there, and only an explicit call moves them further.
+`Ordered` and `Paid` are advanced automatically. `Ready` and `Pending` are equilibrium states: the automatic run stops there. `Ready` is moved only by `ConfirmDelivery`. `Pending` is moved by `RetryDelivery`, and also by restoration on load — with one delivery attempt. `CancelWithRefund` sends both to a refund.
 
 ## Key concepts
 
@@ -177,7 +186,9 @@ Cancelled                      └─ delivery unavailable/failed:
 | Item (`ShopItemModel`) | Immutable catalog record with two logics. Built from `ShopItemPreset`, record type is `Singleton` |
 | Payment logic (`PaymentLogic`) | Charge and refund. Mandatory; a free item uses `FreeLogic`, not `null` |
 | Delivery logic (`DeliveryLogic`) | Handing the item to the player. Mandatory; several goods per purchase — `BundleDelivery` |
+| Confirmation logic (`ConfirmationLogic`) | Intent confirmation before the order. Optional: `null` — no confirmation; refusal → `NotStarted`. Called only on the purchase path, never by the storefront |
 | Operation (`ShopOperation`) | Runtime purchase model with a reactive `State` (`EnumData<PurchaseState>`) |
+| Reference values (`PayValue` / `BuyValue`) | At order time — the logics' `GetCount()`, i.e. the per-pack value (`FreeLogic` gives 1). A logic may overwrite them on payment or delivery: the built-in inventory logics write the deal total (× pack count); in a bundle `BuyValue` keeps the value of the last element that writes it. So events of one purchase may carry different values |
 | Event (`ShopTransactionEvent`) | Immutable journal record: state, deal values, three time axes |
 | Journal (`Events`) | Append-only event list with a continuous `Sequence`. Source of truth, part of the save |
 | Policy (`AfterpayMode`) | What to do after payment if delivery did not happen. Global per game |
@@ -186,7 +197,7 @@ Cancelled                      └─ delivery unavailable/failed:
 
 | State | Meaning | Terminal |
 |-------|---------|----------|
-| `Ordered` | Order created, pre-checks passed, payment not attempted | — |
+| `Ordered` | Order created, pre-checks and confirmation passed, payment not attempted | — |
 | `Paid` | Payment confirmed | — |
 | `Ready` | Paid, delivery awaits player confirmation | — (equilibrium) |
 | `Pending` | Delivery failed, purchase held for retry | — (equilibrium) |
@@ -194,11 +205,11 @@ Cancelled                      └─ delivery unavailable/failed:
 | `Refunded` | Payment returned | yes |
 | `Cancelled` | Payment did not go through, nothing charged | yes |
 | `Failed` | Neither deliverable nor refundable: item has no logics, or the refund was refused | yes |
-| `NotStarted` | Aborted at pre-checks. **Not written to the journal** | — |
+| `NotStarted` | Aborted at pre-checks or confirmation refused. **Not written to the journal** | — |
 
 ## AfterpayMode policy
 
-Applies only to automatic delivery from `Paid`. Explicit `ConfirmDelivery` and `RetryDelivery` are not subject to the policy.
+Applies to automatic delivery from `Paid`, to `RetryDelivery`, and to the delivery attempt for `Pending` on restoration: under `Rollback` a failed retry refunds the payment, under `Pending` and `Ready` the purchase stays `Pending`. Only `ConfirmDelivery` is not subject to the policy: on failure the purchase stays `Ready`.
 
 | Mode | Behaviour |
 |------|-----------|
@@ -211,7 +222,7 @@ Applies only to automatic delivery from `Paid`. Explicit `ConfirmDelivery` and `
 1. **Both logics are mandatory.** An item without `PaymentLogic` or `DeliveryLogic` is non-functional: the purchase is closed as `Failed` before any charge. A free item is built with a dedicated logic (`FreeLogic`), not a `null` reference.
 2. **Delivery from `Ready` is initiated by the player only.** Restoration and the automatic run never advance `Ready` — otherwise confirmation would be bypassed on reload.
 3. **Every step must either change the state or end in equilibrium.** A logic returning `false` without a following transition would loop the automatic run. That is why the refund always terminalizes: success → `Refunded`, refusal → `Failed`.
-4. **One active interactive process.** `Buy` / `BuyForget` / `ConfirmDelivery` / `RetryDelivery` are rejected while a previous one is running. Pre-check with `ShopBus.IsBusy`.
+4. **One active interactive process.** `Buy` / `BuyForget` / `ConfirmDelivery` / `RetryDelivery` are rejected while a previous one is running. Pre-check with `ShopBus.IsBusy`. Restoration after load is not covered by this flag (see "Limitations").
 5. **Cancellation does not cancel the refund.** The cancellation token is passed to `CanPay` / `MakePay` / `CanDelivery` / `MakeDelivery`, but **not** to `MakeRefund`: a compensating action must run to completion.
 6. **For non-network payments keep the `Ordered → Paid` transition synchronous.** Network logic must be able to reconcile by `PurchaseGuid` after an interruption or restart.
 
@@ -237,8 +248,8 @@ Applies only to automatic delivery from `Paid`. Explicit `ConfirmDelivery` and `
 - An event is self-contained: purchase and item guids, state, deal values, and three time axes (UTC seconds, `PlayTime`, `AppTime`)
 - The journal is locked with an owner key: mutation is possible only from within the package controller
 - Indexes are fully rebuilt from the journal on every load; a break in the continuous numbering is reported to the log
-- The automatic run always terminates: on a terminal state, on equilibrium (`Ready` / `Pending`), or on cancellation
-- An exception from a logic does not break the process: it is logged, the purchase stays in its current state and appears in `GetOpen`
+- The automatic run terminates on a terminal state, on equilibrium (`Ready` / `Pending`), or on cancellation. The exception is a logic exception in delivery or refund from `Paid` (see "Limitations")
+- A logic exception in the other steps does not break the process: it is logged, the purchase stays in its current state. In a pre-check or confirmation — the purchase does not start and is not journaled (the returned operation stays in its initial `Ordered`); in payment — the purchase stays `Ordered` and appears in `GetOpen`; in delivery from `Pending` / `Ready` — it stays in its equilibrium
 - Cancellation leaves no intermediate states: the process unwinds to a state boundary, and only then the refund decision is made
 
 ### Limitations
@@ -247,9 +258,10 @@ Applies only to automatic delivery from `Paid`. Explicit `ConfirmDelivery` and `
 - **`NotStarted` is not journaled.** A purchase rejected by pre-checks does not enter any index.
 - **The policy is not snapshotted.** An open purchase finishes under the current `AfterpayMode` value, not the one in effect when it was ordered.
 - **One payment logic per item.** Rule combinations are assembled inside a single logic.
-- **A bundle is not atomic.** Delivery logics have no rollback: if a `BundleDelivery` element refuses after payment, the elements already delivered stay with the player.
+- **An exception in delivery or refund from `Paid` is a deliberate fail-fast.** Under the `Rollback` and `Pending` policies the purchase stays `Paid` and the automatic run repeats the step with no exit: with synchronous logics the main thread hangs and the error repeats in the log. This way a post-payment delivery failure cannot pass silently in testing. If such a purchase made it into a save (asynchronous payment), the hang repeats on load. Under the `Ready` policy no logic is called from `Paid`.
+- **A bundle is not atomic.** Delivery logics have no rollback: if a `BundleDelivery` element refuses after payment, the elements already delivered stay with the player. A joint pre-check comes only from logics that override the reservation-aware check (see [Bundle](#bundle-bundledelivery)).
 - **`ShopBus` statics are not guarded against a missing driver** (except `IsBusy`): access before registration throws `NullReferenceException`.
-- **Restoration is not cancellable.** It runs on a local token and is not affected by `CancelWithRefund`.
+- **Restoration is not cancellable and does not take `IsBusy`.** It runs on a local token, is not affected by `CancelWithRefund`, and does not block interactive calls. With the built-in synchronous logics it finishes inside the load; with asynchronous ones it may run in parallel with an interactive process.
 
 ## API Reference
 
@@ -301,9 +313,10 @@ public class GoldPayment : PaymentLogic
     public override UniTask<bool> MakePay(ShopOperation operation, CancellationToken ct)
         => UniTask.FromResult(Wallet.TrySpend(price * operation.RequestedCount));
 
-    // No cancellation token: the refund must run to completion
+    // No cancellation token: the refund must run to completion. The amount comes from the logic's own
+    // price, as in PayWithItemsPayment: a logic may overwrite PayValue with the deal total (see "Reference values")
     public override UniTask<bool> MakeRefund(ShopOperation operation)
-        => UniTask.FromResult(Wallet.Refund(operation.PayValue * operation.RequestedCount));
+        => UniTask.FromResult(Wallet.Refund(price * operation.RequestedCount));
 }
 
 // ── Delivery logic (implemented in the project) ──────────────────────────
@@ -319,6 +332,18 @@ public class ItemDelivery : DeliveryLogic
 
     public override UniTask<bool> MakeDelivery(ShopOperation operation, CancellationToken ct)
         => UniTask.FromResult(Inventory.Give(itemId, amount * operation.RequestedCount));
+
+    // Optional: the check inside a bundle together with other elements sharing the same resource
+    public override UniTask<bool> CanDelivery(string guid, int count, DeliveryReservation reservation,
+        CancellationToken ct)
+    {
+        var claimed = reservation.Claims<List<int>>(Inventory);   // slots claimed before this element
+        var mine = amount * count;
+        if (!Inventory.HasSlots(claimed.Sum() + mine))
+            return UniTask.FromResult(false);
+        claimed.Add(mine);
+        return UniTask.FromResult(true);
+    }
 }
 ```
 
@@ -328,13 +353,14 @@ public class ItemDelivery : DeliveryLogic
 |-----------|-----------|
 | `ShopSettings` asset missing | Exception when the driver connects (fail-fast at startup) |
 | Driver not assigned in `DriverConfig` | `SetDriver` returns `false`; `ShopBus` static calls → `NullReferenceException` |
-| Two presets with the same guid | Exception in `Init`: the catalog is filled partially, `OnReady` never opens |
+| Two presets with the same guid | Exception while filling the catalog (`RunAsync`, a loader stage): the catalog is filled partially, `OnReady` never opens |
 | Unknown `itemGuid` in `Buy` | Error logged, returns `null` |
 | Item without payment or delivery logic | Purchase is immediately closed as `Failed` with a journal record, nothing charged |
 | Repeated call while a process is active | Warning logged; `Buy` / `BuyForget` → `null`, `Confirm` / `Retry` → no action |
 | Pre-check rejected the purchase | `NotStarted`, not journaled, absent from the indexes |
-| A logic threw an exception | Logged; the purchase stays in its current state and is visible in `GetOpen` |
+| A logic threw an exception | Logged; the purchase stays in its current state (details — "Guarantees"). In delivery or refund from `Paid` under `Rollback` / `Pending` — the step repeats with no exit (fail-fast, see "Limitations") |
 | Cancellation during payment | The logic receives `OperationCanceledException`; depending on the state — refund or `Cancelled` |
+| Cancellation before the order is recorded (`BuyForget`, pre-checks or confirmation running) | The process is interrupted, `Cancelled` is journaled without a preceding `Ordered` |
 | Refund refused by the logic | The purchase is closed as `Failed` and appears in `GetStuck` |
 | Item missing/broken at restoration time | Error logged, the purchase is not advanced and stays in its current state |
 | Journal numbering continuity broken | Error logged once, folding continues |
@@ -342,7 +368,7 @@ public class ItemDelivery : DeliveryLogic
 | Huge price × pack count | Reference values and all bridge multiplications are computed in `long` (`PayValue`/`BuyValue`, inventory aggregate ops). `int` overflow into negative (and the free purchase it would cause) is ruled out |
 | `BundleDelivery` is empty or has an empty element (type lost) | Error logged, `CanDelivery` → `false`: the purchase does not start |
 | A `BundleDelivery` element refused after payment | Error with the element index; the elements already delivered stay; the purchase follows `AfterpayMode`. `RetryDelivery` in the same session delivers only the remaining elements; after a restart — all of them again |
-| Delivered goods do not fit the inventory | `CanDelivery` rejects the purchase **before payment** (`CanAdd` — a silent probe, no item creation, via the verifiers). Standard "no room". When paying from the same inventory, the unspent currency counts as occupying space at check time — free space first, then buy. `AddCount` is additionally atomic (rollback), so there is no duplication even on the rare post-payment rejection path |
+| Delivered goods do not fit the inventory | `CanDelivery` rejects the purchase **before payment** (`CanAdd` — a silent probe, no item creation, via the verifiers). Standard "no room". When paying from the same inventory, the unspent currency counts as occupying space at check time — free space first, then buy. `AddCount` is additionally atomic (rollback), so there is no duplication even on the rare post-payment rejection path. In a bundle, `AddToInventoryDelivery` elements are checked together: batches into one inventory share the same room (see [Bundle](#bundle-bundledelivery)) |
 
 ## Bundle (`BundleDelivery`)
 
@@ -350,13 +376,21 @@ One purchase hands out several goods. The bundle is a delivery logic holding a l
 
 | Step | Behaviour |
 |------|-----------|
-| `CanDelivery` (before payment) | Every element is checked; one refusal — the purchase does not start |
+| `CanDelivery` (before payment) | Joint check: all elements, nested bundles included, are checked with one reservation (`DeliveryReservation`); one refusal — the purchase does not start |
 | `MakeDelivery` | Elements are delivered in list order; on the first refusal — Error with the index and `false` |
 | Repeated delivery (`RetryDelivery`) | Elements already delivered for this `PurchaseGuid` are skipped. The memory lives until the end of the session and is cleared on full delivery |
 | `GetCount()` | `1` — the bundle is one pack; each element's quantity is set by its own logic |
 | `GetItemGuid()` | `null` — the logic is not item-bound; the contents for UI are `Items` |
 
 Delivery logics have no rollback, so a refusal in the middle of a bundle leaves the elements already delivered with the player. The pre-check of all elements before payment makes this path rare; the delivered-element memory is therefore not saved, and after a restart `RetryDelivery` delivers the whole bundle again.
+
+**Joint check.** Bundle elements may share one resource: inventory room, a per-item limit. Checked separately, they would pass the pre-check but not fit together: the first would be delivered, the second would refuse after payment, and under `Rollback` the player would get both the refund and the delivered goods. That is why the bundle checks its elements with a shared reservation:
+
+- `DeliveryReservation` — claims of the elements that already passed the check. Stored per "resource + claim type" pair; what the resource is, only the logic writing the claim knows. The reservation lives for one check and books nothing for real.
+- `DeliveryLogic.CanDelivery(guid, count, reservation, ct)` — the reservation-aware check. By default it calls the plain `CanDelivery`: the logic shares no resource. A logic that shares a resource overrides it: checks itself together with the claims and, on success, appends its own.
+- `AddToInventoryDelivery` overrides it: batches into one trading inventory are checked together through the inventory's `CanAddAll`. The joint math is done by the inventory verifiers (`CanPlaceAll`).
+
+A custom delivery logic sharing a resource with other elements must override the reservation-aware check too; otherwise inside a bundle it is checked on its own.
 
 ## Inventory bridge
 
@@ -365,10 +399,21 @@ Optional integration with the inventory package — the `InventoryBridge/` folde
 | Unit | Role |
 |------|------|
 | `TradingInventory` | Static event `OnRequested` — "which inventory is trading now." The shop does not know where the player inventory lives; a subscriber in L4 answers (from its own `IGameData` module, the active character, etc.). The controller's single active process makes the answer unambiguous |
-| `AddToInventoryDelivery : DeliveryLogic` | Delivers the bought item (`[DbRecord]`) into the trading inventory via `AddCount` |
+| `AddToInventoryDelivery : DeliveryLogic` | Delivers the bought item (`[DbRecord]`) into the trading inventory via `AddCount`. In a bundle it is checked together with the other batches into the same inventory (`CanAddAll`) |
 | `PayWithItemsPayment : PaymentLogic` | Payment with currency-items (`[DbRecord]`, any item — coins, keys): removal `RemoveCount` and refund `AddCount` go through stacks |
 
 L4 answers the event however it likes — no inventory identity is introduced (no guid, no markers): systemic inventories are addressed by the `IGameData` module type, embedded ones by reference through the host.
+
+## UI bridge
+
+The `UIBridge/` folder — a ready confirmation logic through a `UIProvider` window.
+
+| Unit | Role |
+|------|------|
+| `UIConfirmation : ConfirmationLogic` | Opens the given window (`[DbRecord]` on `UserInterfaceData`) and waits for the verdict; the window closes on the answer or on process cancellation. One pending wait per shop — the controller has one active process |
+| `UIConfirmationHandler` | Window component: `Approve` / `Decline` are wired to buttons and pass the verdict. As `IDataStorage` it provides the `ShopItemModel` being confirmed to the window views |
+
+The verdict comes only through `Approve` / `Decline`. A window closed any other way (for example, by the generic `CallUIClose` button) does not end the wait: the shop stays busy (`IsBusy`) until the process is cancelled. Wire the confirmation window's close action to `Decline`.
 
 ## File structure
 
@@ -393,9 +438,19 @@ ShopSystem/
 │   └── Logics/
 │       ├── PaymentLogic.cs               # abstract: charge / refund
 │       ├── DeliveryLogic.cs              # abstract: delivery
+│       ├── ConfirmationLogic.cs          # abstract: intent confirmation
+│       ├── DeliveryReservation.cs        # joint delivery-check reservation
 │       ├── BundleDelivery.cs             # bundle: several goods per purchase
 │       └── Payments/
 │           └── FreeLogic.cs              # zero price
+├── InventoryBridge/                      # behind USING_VORTEX_ITEMS
+│   ├── TradingInventory.cs               # "which inventory is trading" event
+│   ├── InventoryRequest.cs               # inventory request packet
+│   ├── AddToInventoryDelivery.cs         # item delivery into the inventory
+│   └── PayWithItemsPayment.cs            # payment with currency-items
+├── UIBridge/
+│   ├── UIConfirmation.cs                 # confirmation through a UIProvider window
+│   └── UIConfirmationHandler.cs          # buttons and data of the confirmation window
 ├── Presets/
 │   ├── ShopItemPreset.cs                 # item preset
 │   └── ShopSettings.cs                   # ICoreAsset: AfterpayMode

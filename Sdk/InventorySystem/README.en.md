@@ -84,15 +84,18 @@ The event fires after the contents are removed — it is for cleanup, not for sa
 
 ### Verifiers
 
-Constraints are a set of rules in the inventory's authoring. The base rule declares three methods, all taking the inventory as a parameter (they hold no reference to it):
+Constraints are a set of rules in the inventory's authoring. The base rule declares four methods, all taking the inventory as a parameter (they hold no reference to it):
 
 | Method | Returns |
 |--------|---------|
 | `CanPlace` | whether to place the item |
+| `CanPlaceAll` | whether to place several items at once — accounting for the sum of the incoming ones. By default — each through `CanPlace` |
 | `GetMax` | limit of the measured quantity (filters return 0) |
 | `GetCurrent` | current value over the composition (filters return 0) |
 
 The generic `QuantityVerifier` implements "sum of a measured quantity against a limit" — computed on demand, without a cache, so it is always current (including decay). The mass and volume rules add only how to measure a single item. Filters (`CategoryFilter`, `Require/ForbidProperty<T>`) derive from the base directly and return zero on both read methods — they measure nothing.
+
+The joint check (`CanPlaceAll`) is needed when several items are placed by one operation (for example, a shop bundle): checked separately, each fits, but together they do not. Filters are fine with the default implementation: their verdict depends only on the item itself. A rule that accumulates a quantity over the composition must override `CanPlaceAll` and account for the sum of the incoming items — as `QuantityVerifier` (sum against the limit) and `LimitedVerifier` (per-type sum against the limit) do. Without the override, the joint check of such a rule degrades to a per-item one.
 
 Limit and sum are a wide integer (`long`): ten thousand items with large unit values exceed 32 bits, and overflow would mean negative occupancy with unlimited capacity.
 
@@ -164,6 +167,7 @@ Three events on the inventory give reactivity without polling: `OnItemAdded`/`On
 | Member | Description |
 |--------|-------------|
 | `CanPlace(item)` | Structural cycle check + verifier set poll |
+| `CanPlaceAll(items)` | The same for several items at once: the rules account for the sum of the incoming ones (the verifiers' `CanPlaceAll`) |
 | `Add(item)` | Add honouring the stack policy |
 | `Take(item)` | Take the whole item, return it |
 | `TakeAmount(item, n)` | Split `n` off a stack into a new instance |
@@ -171,6 +175,7 @@ Three events on the inventory give reactivity without polling: `OnItemAdded`/`On
 | `Move(from, to)` | Move between inventories |
 | `CountOf(presetGuid)` | Total units of a given item type, across stacks |
 | `CanAdd(presetGuid, n)` | Whether `n` units fit — via a silent probe (no item creation or event) against the verifiers |
+| `CanAddAll(batches)` | Whether several "type + unit count" batches fit at once — via silent probes, jointly (`CanPlaceAll`) |
 | `RemoveCount(presetGuid, n)` | Remove `n` units across stacks; all-or-nothing |
 | `AddCount(presetGuid, n)` | Add `n` units, chunked into stacks no larger than `Max`; all-or-nothing (rollback on shortfall) |
 

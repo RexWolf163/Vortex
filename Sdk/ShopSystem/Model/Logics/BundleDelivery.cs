@@ -12,9 +12,14 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
     /// Набор: одна покупка выдаёт несколько товаров. Каждый элемент — самостоятельная
     /// <see cref="DeliveryLogic"/> со своими настройками; наборы можно вкладывать друг в друга.
     ///
-    /// Проверка до оплаты (<see cref="CanDelivery"/>) — все элементы сразу: если не помещается хоть один,
-    /// покупка не начинается. Выдача — по порядку списка. Отката у логик выдачи нет, поэтому при отказе
-    /// элемента уже выданные остаются у игрока, а покупка уходит по политике <c>AfterpayMode</c>. Чтобы
+    /// Проверка до оплаты — совместная: все элементы, включая вложенные наборы, проверяются с одним
+    /// резервом (<see cref="DeliveryReservation"/>), поэтому элементы, делящие ресурс (место в
+    /// инвентаре, лимит), проверяются вместе. Совместность обеспечивает сама логика элемента, если
+    /// она переопределяет проверку с резервом; логика без такого переопределения проверяется сама по
+    /// себе. Отказ хоть одного элемента — покупка не начинается. Выдача — по порядку списка.
+    ///
+    /// Отката у логик выдачи нет, поэтому при отказе элемента уже выданные остаются у игрока, а покупка
+    /// уходит по политике <c>AfterpayMode</c>. Чтобы
     /// повторная выдача (<c>RetryDelivery</c>) не задвоила их, выданные элементы запоминаются по
     /// <see cref="ShopOperation.PurchaseGuid"/> до конца сеанса; после перезапуска память пуста — такой
     /// отказ после успешной предпроверки редок, поэтому её не сохраняем.
@@ -38,13 +43,22 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
         /// <summary>Набор — одна пачка; количество каждого товара задаёт его собственная логика.</summary>
         public override int GetCount() => 1;
 
-        public override async UniTask<bool> CanDelivery(string guid, int count, CancellationToken ct)
+        /// <summary>Совместная проверка набора с новым резервом.</summary>
+        public override UniTask<bool> CanDelivery(string guid, int count, CancellationToken ct) =>
+            CanDelivery(guid, count, new DeliveryReservation(), ct);
+
+        /// <summary>
+        /// Совместная проверка: каждый элемент проверяется с общим резервом и видит заявки предыдущих.
+        /// Вложенный набор получает тот же резерв.
+        /// </summary>
+        public override async UniTask<bool> CanDelivery(string guid, int count, DeliveryReservation reservation,
+            CancellationToken ct)
         {
             if (!IsConfigured(guid))
                 return false;
 
             foreach (var item in items)
-                if (!await item.CanDelivery(guid, count, ct))
+                if (!await item.CanDelivery(guid, count, reservation, ct))
                     return false;
 
             return true;

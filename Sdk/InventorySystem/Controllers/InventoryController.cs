@@ -28,18 +28,44 @@ namespace Vortex.Sdk.InventorySystem.Controllers
         /// </summary>
         public static bool CanPlace(this Inventory inventory, ItemModel item)
         {
-            if (CreatesCycle(inventory, item))
-            {
-                Log.Print(LogLevel.Error,
-                    $"[Inventory] Rejected placing container into itself or its descendant: preset {item.GuidPreset}",
-                    null);
+            if (RejectsCycle(inventory, item))
                 return false;
-            }
 
             foreach (var verifier in inventory.Verifiers)
                 if (!verifier.CanPlace(inventory, item))
                     return false;
 
+            return true;
+        }
+
+        /// <summary>
+        /// Пустит ли инвентарь все предметы разом — совместная проверка: правила учитывают сумму
+        /// входящих, а не каждый предмет по отдельности (<see cref="Verifiers.InventoryVerifier.CanPlaceAll"/>).
+        /// Сперва структурная проверка цикла по каждому предмету, затем опрос набора правил с
+        /// остановкой на первом отказе.
+        /// </summary>
+        public static bool CanPlaceAll(this Inventory inventory, IReadOnlyList<ItemModel> items)
+        {
+            foreach (var item in items)
+                if (RejectsCycle(inventory, item))
+                    return false;
+
+            foreach (var verifier in inventory.Verifiers)
+                if (!verifier.CanPlaceAll(inventory, items))
+                    return false;
+
+            return true;
+        }
+
+        // Структурный отказ: предмет-контейнер замкнул бы петлю вложенности — ошибка в лог.
+        private static bool RejectsCycle(Inventory inventory, ItemModel item)
+        {
+            if (!CreatesCycle(inventory, item))
+                return false;
+
+            Log.Print(LogLevel.Error,
+                $"[Inventory] Rejected placing container into itself or its descendant: preset {item.GuidPreset}",
+                null);
             return true;
         }
 
@@ -294,6 +320,29 @@ namespace Vortex.Sdk.InventorySystem.Controllers
             // нереальны (это миллиарды экземпляров), поэтому пробе достаточно int-представления.
             probe.SetCountSilent((int)Math.Min(amount, int.MaxValue));
             return inventory.CanPlace(probe);
+        }
+
+        /// <summary>
+        /// Влезут ли разом несколько партий «тип предмета + число единиц» — совместная тихая проба: на
+        /// каждую партию строится проба, как в <see cref="CanAdd"/>, и все пробы проверяются вместе
+        /// (<see cref="CanPlaceAll"/>), так что партии делят одно место, а не проверяются каждая против
+        /// пустого остатка. Партии с количеством не больше нуля пропускаются. Точность — как у
+        /// <see cref="CanAdd"/>.
+        /// </summary>
+        public static bool CanAddAll(this Inventory inventory, IReadOnlyList<(string PresetGuid, long Amount)> batches)
+        {
+            var probes = new List<ItemModel>();
+            foreach (var (presetGuid, amount) in batches)
+            {
+                if (amount <= 0)
+                    continue;
+
+                var probe = ItemsBus.BuildProbe(presetGuid);
+                probe.SetCountSilent((int)Math.Min(amount, int.MaxValue));
+                probes.Add(probe);
+            }
+
+            return probes.Count == 0 || inventory.CanPlaceAll(probes);
         }
 
         /// <summary>

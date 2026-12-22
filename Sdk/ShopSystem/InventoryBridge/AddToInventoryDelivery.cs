@@ -1,5 +1,6 @@
 #if USING_VORTEX_ITEMS && USING_VORTEX_SHOP
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Sirenix.OdinInspector;
@@ -45,6 +46,27 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
         {
             var inventory = TradingInventory.GetInventory();
             return UniTask.FromResult(inventory != null && inventory.CanAdd(itemGuid, (long)amount * count));
+        }
+
+        /// <summary>
+        /// Совместная проверка в наборе: партии, уже заявленные в тот же торгующий инвентарь другими
+        /// элементами, проверяются вместе с этой (<c>CanAddAll</c>) — элементы делят одно место, а не
+        /// проверяются каждый против нетронутого инвентаря. При успехе своя партия дописывается в резерв.
+        /// </summary>
+        public override UniTask<bool> CanDelivery(string guid, int count, DeliveryReservation reservation,
+            CancellationToken ct)
+        {
+            var inventory = TradingInventory.GetInventory();
+            if (inventory == null)
+                return UniTask.FromResult(false);
+
+            var claimed = reservation.Claims<List<(string PresetGuid, long Amount)>>(inventory);
+            var batches = new List<(string PresetGuid, long Amount)>(claimed) { (itemGuid, (long)amount * count) };
+            if (!inventory.CanAddAll(batches))
+                return UniTask.FromResult(false);
+
+            claimed.Add((itemGuid, (long)amount * count));
+            return UniTask.FromResult(true);
         }
 
         public override UniTask<bool> MakeDelivery(ShopOperation operation, CancellationToken ct)

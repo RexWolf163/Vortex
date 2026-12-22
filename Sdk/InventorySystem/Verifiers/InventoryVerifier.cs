@@ -1,5 +1,6 @@
 #if USING_VORTEX_ITEMS
 using System;
+using System.Collections.Generic;
 using Vortex.Sdk.InventorySystem.Model;
 using Vortex.Sdk.ItemsSystem.Model;
 using Vortex.Unity.EditorTools.Attributes;
@@ -24,6 +25,21 @@ namespace Vortex.Sdk.InventorySystem.Verifiers
 
         /// <summary>Пустить ли предмет. Инвентарь опрашивает набор и останавливается на первом отказе.</summary>
         public abstract bool CanPlace(Inventory inventory, ItemModel item);
+
+        /// <summary>
+        /// Пустить ли все предметы разом — совместная проверка: каждый следующий проверяется с учётом
+        /// предыдущих. По умолчанию — каждый по отдельности через <see cref="CanPlace"/>: это верно для
+        /// фильтров, чей вердикт зависит только от самого предмета. Правило, которое копит величину по
+        /// составу (сумма, лимит по типу), обязано переопределить метод и учесть сумму входящих — иначе
+        /// совместная проверка вырождается в поэлементную.
+        /// </summary>
+        public virtual bool CanPlaceAll(Inventory inventory, IReadOnlyList<ItemModel> items)
+        {
+            foreach (var item in items)
+                if (!CanPlace(inventory, item))
+                    return false;
+            return true;
+        }
 
         /// <summary>
         /// Предел измеряемой величины для интерфейса. Правила-фильтры, ничего не измеряющие,

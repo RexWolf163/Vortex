@@ -1,5 +1,6 @@
 #if USING_VORTEX_ITEMS
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Vortex.Sdk.InventorySystem.Model;
 using Vortex.Sdk.ItemsSystem.Model;
@@ -39,6 +40,15 @@ namespace Vortex.Sdk.InventorySystem.Verifiers
 
         public override bool CanPlace(Inventory inventory, ItemModel item) =>
             GetCurrent(inventory) + Measure(item) <= max;
+
+        /// <summary>Совместная проверка: текущая сумма плюс сумма всех входящих — против предела.</summary>
+        public override bool CanPlaceAll(Inventory inventory, IReadOnlyList<ItemModel> items)
+        {
+            var sum = GetCurrent(inventory);
+            foreach (var item in items)
+                sum += Measure(item);
+            return sum <= max;
+        }
     }
 }
 #endif
