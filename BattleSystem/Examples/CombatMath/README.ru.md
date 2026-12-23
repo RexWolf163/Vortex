@@ -1,7 +1,7 @@
 # Combat math (BattleSystem Examples)
 
-**Пространство имён:** `Vortex.BattleSystem.Examples.CombatMath` (`.Bus`, `.Model`, `.Abstractions`, `.Logics`, `.Settings`; редактор — `.Editor.DataTests`)
-**Сборка:** `ru.vortex.battle.examples.combatmath` + редакторская `ru.vortex.battle.examples.combatmath.editor`
+**Пространство имён:** `Vortex.BattleSystem.Examples.CombatMath` (`.Bus`, `.Model`, `.Abstractions`, `.Logics`, `.Settings`)
+**Сборка:** `ru.vortex.battle.examples.combatmath`
 **Платформа:** Unity (образец слоя проекта)
 **Статус:** образец
 
@@ -44,11 +44,10 @@
 - `ru.vortex.battle.impactrules` — параметры, сбор модификаторов, журнал кадра, фиксированная точка
 - `ru.vortex.core.impactwave` — значение поля в кадре, признак пробы
 - `ru.vortex.unity.datatests.selfcheck` — самопроверка (только редактор)
-- Редакторская сборка: `ru.vortex.unity.datatests`
 
-Сборки компилируются только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` и `USING_VORTEX_BATTLE_IMPACTS`.
+Сборка компилируется только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` и `USING_VORTEX_BATTLE_IMPACTS`.
 
-**Обязательная настройка:** в ассете настроек боя `Resources/Settings/BattleSystemBattleSettings` добавить в список **Extensions** элемент «Математика боя» (`CombatMathSettings`). Новый элемент сразу рабочий: тип урона `kinetic`, множитель крита 150 % и четыре комплектных правила. Без него бой стартует, но первый расчёт даёт исключение — заранее это показывает проверка данных **Battle Combat Math Settings**.
+**Обязательная настройка:** в ассете настроек боя `Resources/Settings/BattleSystemBattleSettings` добавить в список **Extensions** элемент «Математика боя» (`CombatMathSettings`). Новый элемент сразу рабочий: тип урона `kinetic`, множитель крита 150 % и четыре комплектных правила. Без него бой стартует, но первый расчёт даёт исключение — заранее это показывает проверка данных **Battle** ([DataTests](../DataTests/README.ru.md)).
 
 ---
 
@@ -162,7 +161,6 @@ Logics                                 — комплектные правила
                                          DefaultCritChanceFormula, DefaultChanceCheck
 Settings (internal)                    — элемент «Математика боя»: типы урона, множитель крита и четыре слота
 Controllers (internal)                 — расчёты, сбор модификаторов, проверка настроек
-Editor/DataTests                       — CombatMathSettingsCheck
 ```
 
 Правила только считают: числа с пешек собирает операция и передаёт готовым входом, бросок приходит в проверку шанса аргументом. Кость бросает только `RollChance`, и только в бою; в журнал кадра пишут `RollChance` и `WriteChanceEvent`, и только в пробе. Остальными операциями пользуются и удар, и прогноз.
@@ -266,7 +264,7 @@ Editor/DataTests                       — CombatMathSettingsCheck
 | Где | Что проверяется | Находка |
 |---|---|---|
 | самопроверка ассета настроек боя | список типов, слоты, класс и параметры правил | ошибка |
-| Data Tests **Battle Combat Math Settings** | элемент «Математика боя» есть в настройках боя | нет ассета или элемента — ошибка |
+| Data Tests **Battle** ([DataTests](../DataTests/README.ru.md)) | элемент «Математика боя» есть в настройках боя | нет ассета или элемента — ошибка |
 | инспектор `DamageType` | выбранный тип есть в списке настроек | ошибка под полем |
 
 ---

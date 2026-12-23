@@ -63,8 +63,7 @@
 | **TurnFlow** | `turnflow` | очередь ходов по отсчёту | [README](Examples/TurnFlow/README.ru.md) |
 | **Combat math** | `combatmath` | урон, лечение, сопротивления, шансы | [README](Examples/CombatMath/README.ru.md) |
 | **Ability logics** | `abilitylogics` | логики способностей — цена, цели, удар, поддержка — и предрасчёт способностей в начале хода и после каждого действия | — |
-
-У Logic base, Combat math и Ability logics есть ещё редакторская сборка с суффиксом `.editor`.
+| **DataTests** | `datatests` (только редактор) | проверка данных боя **Battle** для Data Tests: способности, баффы, реакции и настройки | [README](Examples/DataTests/README.ru.md) |
 
 ---
 
@@ -152,6 +151,7 @@ BattleSystem/
     ├── AbilityLogics/            (логики способностей и предрасчёт)
     ├── Battle/                   (бой: стороны, жизненный цикл, броски, снимок)
     ├── CombatMath/               (математика боя)
+    ├── DataTests/                (проверка данных боя, только редактор)
     ├── DefineSettings/           (тумблер образца — в сборку SdkSettings)
     ├── LogicBase/                (базы логик)
     ├── Pawn/                     (пешка)

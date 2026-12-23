@@ -1,7 +1,7 @@
 # Logic base (BattleSystem Examples)
 
-**Пространство имён:** `Vortex.BattleSystem.Examples.LogicBase` (`.Logics`, `.Model`, `.Settings`; редактор — `.Editor.DataTests`)
-**Сборка:** `ru.vortex.battle.examples.logicbase` + редакторская `ru.vortex.battle.examples.logicbase.editor`
+**Пространство имён:** `Vortex.BattleSystem.Examples.LogicBase` (`.Logics`, `.Model`, `.Settings`)
+**Сборка:** `ru.vortex.battle.examples.logicbase`
 **Платформа:** Unity (образец слоя проекта)
 **Статус:** образец
 
@@ -21,13 +21,13 @@
 - **Флаг строгости** — нарушение контракта лимита на тестах даёт яркий сбой, в билде — ошибку в лог; вариант для сборки подставляет AssetSwap
 - **Общие данные** — `BuffData` (сила и пешка-источник наложенного баффа) и `PriceInfluence` (влияние черты на цену способности): ими обмениваются пакеты, которые друг о друге не знают
 - **Самопроверки** — приоритет реакции семейства не меньше 1
-- **Проверки данных** (Data Tests) — логики стоят в своих списках пресетов черт; валидатор Logic base стоит в слоте основы
 
 Вне пакета:
 
 - Конкретные реакции и стратегии — Ability logics, Buff logics
 - Округление «целых» параметров — каждая формула Combat math для своего итога
 - Решение, отвечать ли на мёртвый или обезличенный источник (Наблюдатель), — каждый наследник
+- Проверки данных: логики стоят в своих списках пресетов черт, валидатор Logic base — в слоте основы — пакет [DataTests](../DataTests/README.ru.md)
 
 ---
 
@@ -40,11 +40,10 @@
 - `ru.vortex.unity.CoreAssetsSystem` — автосоздание ассета настроек
 - `ru.vortex.unity.datatests.selfcheck` — самопроверка (только редактор)
 - `ru.vortex.logger`, `ru.vortex.system` — лог
-- Редакторская сборка: `ru.vortex.unity.datatests`, `ru.vortex.unity.database`, `ru.vortex.unity.extensions`
 
-Сборки компилируются только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` и `USING_VORTEX_BATTLE_IMPACTS`.
+Сборка компилируется только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` и `USING_VORTEX_BATTLE_IMPACTS`.
 
-**Обязательная настройка:** в ассете настроек основы `Resources/Settings/BattleSystemImpactRulesSettings` поставить в слот **Validator** логику `ResourceLimitValidator` с приоритетом 0. Пустой слот выключает правило лимита ресурса молча — его показывает проверка данных **Battle Validator Slot**.
+**Обязательная настройка:** в ассете настроек основы `Resources/Settings/BattleSystemImpactRulesSettings` поставить в слот **Validator** логику `ResourceLimitValidator` с приоритетом 0. Пустой слот выключает правило лимита ресурса молча — его показывает проверка данных **Battle** ([DataTests](../DataTests/README.ru.md)).
 
 Настройки пакета — ассет `Resources/Settings/BattleSystemLogicBaseSettings`; редактор создаёт его сам (меню **Vortex/Settings/Battle Logic Base**).
 
@@ -114,7 +113,6 @@ ResourceLimitValidator (internal) — итог кадра по лимиту ре
 BuffData, PriceInfluence        — данные баффа для корня наложения; влияние на цену для журнала предрасчёта
 BattleSystemLogicBaseSettings   — ассет настроек: флаг строгости
 Controllers (internal)          — доступ к ассету настроек
-Editor/DataTests                — ReactionPlacementCheck, ValidatorSlotCheck
 ```
 
 Отбор кадров закрыт: наследник его не переопределяет. Логики без состояния; валидатор ничего не хранит между кадрами.
@@ -171,8 +169,8 @@ Editor/DataTests                — ReactionPlacementCheck, ValidatorSlotCheck
 | Где | Что проверяется | Находка |
 |---|---|---|
 | самопроверка логики | приоритет реакции семейства ≥ 1 | ошибка |
-| Data Tests **Battle Reaction Placement** | список реакций пресета черты — только игровые реакции; список сверки баффа — только стратегии совмещения | ошибка на чужую логику |
-| Data Tests **Battle Validator Slot** | в слоте валидатора основы — `ResourceLimitValidator` | пустой слот / нет ассета — ошибка; другой валидатор — предупреждение |
+| Data Tests **Battle** ([DataTests](../DataTests/README.ru.md)) | список реакций пресета черты — только игровые реакции; список сверки баффа — только стратегии совмещения | ошибка на чужую логику |
+| Data Tests **Battle** | в слоте валидатора основы — `ResourceLimitValidator` | пустой слот / нет ассета — ошибка; другой валидатор — предупреждение |
 
 ---
 

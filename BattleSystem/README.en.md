@@ -63,8 +63,7 @@ Sample packages, bottom up:
 | **TurnFlow** | `turnflow` | the countdown turn queue | [README](Examples/TurnFlow/README.en.md) |
 | **Combat math** | `combatmath` | damage, healing, resistances, chances | [README](Examples/CombatMath/README.en.md) |
 | **Ability logics** | `abilitylogics` | ability logics — price, targets, hit, support — and the ability forecast at the turn start and after every act | — |
-
-Logic base, Combat math and Ability logics also have an editor assembly with the `.editor` suffix.
+| **DataTests** | `datatests` (editor only) | the **Battle** data check for Data Tests: abilities, buffs, reactions and settings | [README](Examples/DataTests/README.en.md) |
 
 ---
 
@@ -152,6 +151,7 @@ BattleSystem/
     ├── AbilityLogics/            (ability logics and the forecast)
     ├── Battle/                   (battle: sides, lifecycle, rolls, snapshot)
     ├── CombatMath/               (combat math)
+    ├── DataTests/                (battle data check, editor only)
     ├── DefineSettings/           (sample toggle — into the SdkSettings assembly)
     ├── LogicBase/                (logic bases)
     ├── Pawn/                     (the pawn)

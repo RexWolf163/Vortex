@@ -61,7 +61,7 @@ protected override void ExecuteReaction(in ReactionContext context)
 
 - Key values are stored in presets and logic data: do not change them. Sample packages add new keys and markers.
 - Keys are compared ordinally (`Ordinal`). The roster phase is opaque to the base (`object`) — compare with `Equals`, not `==`.
-- Every kind in `ExampleCallKinds` must be a row in the base settings kind catalogue — logic presets pick kinds from there. Every tag in `ExampleJournalTags` must be a row in the tag catalogue of the same settings. The **Battle Vocabulary Catalog** data check shows whether both catalogues are complete; the catalogues are not read in battle.
+- Every kind in `ExampleCallKinds` must be a row in the base settings kind catalogue — logic presets pick kinds from there. Every tag in `ExampleJournalTags` must be a row in the tag catalogue of the same settings. The **Battle** data check ([DataTests](../DataTests/README.en.md)) shows whether both catalogues are complete; the catalogues are not read in battle.
 - Priorities required by the tags: price shifts and bans are written by a reaction strictly above 400; hit damage may be changed strictly above 200, `hit.dealt` is read strictly below. Hit outcomes and contributions are written only by the ability itself.
 - Flag modifier keys do not match parameter keys — otherwise the flag becomes a contribution to the parameter.
 - `IImpersonalSource` is implemented by the battle's service pawn — the Observer. Impersonality is a property of the source, not of the frame: the marker is visible in any frame where this pawn is the source, child frames included. A logic does not apply source actions to such a source: hitting, healing, predicates and casting to the fighting pawn type.

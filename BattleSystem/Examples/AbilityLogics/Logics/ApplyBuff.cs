@@ -146,7 +146,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Чем негодна запись баффа; null — годна</summary>
         /// <remarks>
         /// Ищет в базе, загруженной в память. Вне игры она может отстать от ассетов: самопроверка её не перечитывает, а
-        /// проверка данных «Battle Ability Composition» перечитывает перед обходом — ответ о только что созданном или
+        /// проверка данных «Battle» перечитывает перед обходом — ответ о только что созданном или
         /// удалённом баффе зависит от того, шла ли она раньше
         /// </remarks>
         private static string CheckBuff(string id)

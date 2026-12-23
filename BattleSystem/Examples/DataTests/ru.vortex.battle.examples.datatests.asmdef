@@ -1,12 +1,21 @@
 {
-    "name": "ru.vortex.battle.examples.logicbase.editor",
-    "rootNamespace": "Vortex.BattleSystem.Examples.LogicBase.Editor",
+    "name": "ru.vortex.battle.examples.datatests",
+    "rootNamespace": "Vortex.BattleSystem.Examples.DataTests",
     "references": [
+        "ru.vortex.battle.examples.abilitylogics",
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.combatmath",
         "ru.vortex.battle.examples.logicbase",
-        "ru.vortex.battle.traits",
+        "ru.vortex.battle.examples.pawn",
+        "ru.vortex.battle.examples.vocabulary",
         "ru.vortex.battle.impactrules",
-        "ru.vortex.unity.datatests",
+        "ru.vortex.battle.traits",
+        "ru.vortex.core.impactwave",
+        "ru.vortex.database",
+        "ru.vortex.system",
         "ru.vortex.unity.database",
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.datatests.selfcheck",
         "ru.vortex.unity.extensions"
     ],
     "includePlatforms": [

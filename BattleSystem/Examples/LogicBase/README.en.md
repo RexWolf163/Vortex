@@ -1,7 +1,7 @@
 # Logic base (BattleSystem Examples)
 
-**Namespace:** `Vortex.BattleSystem.Examples.LogicBase` (`.Logics`, `.Model`, `.Settings`; editor — `.Editor.DataTests`)
-**Assembly:** `ru.vortex.battle.examples.logicbase` + editor `ru.vortex.battle.examples.logicbase.editor`
+**Namespace:** `Vortex.BattleSystem.Examples.LogicBase` (`.Logics`, `.Model`, `.Settings`)
+**Assembly:** `ru.vortex.battle.examples.logicbase`
 **Platform:** Unity (project layer sample)
 **Status:** sample
 
@@ -21,13 +21,13 @@ Features:
 - **Strict flag** — a broken limit contract is a loud failure in tests and an error in the log in a build; the build variant is set by AssetSwap
 - **Shared data** — `BuffData` (strength and source pawn of an applied buff) and `PriceInfluence` (a trait's influence on an ability price): exchanged by packages that do not know each other
 - **Self-checks** — a family reaction priority is at least 1
-- **Data checks** (Data Tests) — logics stay in their trait preset lists; the Logic base validator is in the base slot
 
 Outside the package:
 
 - Concrete reactions and strategies — Ability logics, Buff logics
 - Rounding of whole-unit parameters — each Combat math formula for its own result
 - Whether to answer a dead or impersonal source (the Observer) — each heir
+- Data checks: logics stay in their trait preset lists, the Logic base validator is in the base slot — the [DataTests](../DataTests/README.en.md) package
 
 ---
 
@@ -40,11 +40,10 @@ Outside the package:
 - `ru.vortex.unity.CoreAssetsSystem` — settings asset auto-creation
 - `ru.vortex.unity.datatests.selfcheck` — self-check (editor only)
 - `ru.vortex.logger`, `ru.vortex.system` — log
-- Editor assembly: `ru.vortex.unity.datatests`, `ru.vortex.unity.database`, `ru.vortex.unity.extensions`
 
-The assemblies compile only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
+The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
-**Required setup:** in the base settings asset `Resources/Settings/BattleSystemImpactRulesSettings`, put the `ResourceLimitValidator` logic into the **Validator** slot with priority 0. An empty slot silently turns the resource limit rule off — the **Battle Validator Slot** data check reports it.
+**Required setup:** in the base settings asset `Resources/Settings/BattleSystemImpactRulesSettings`, put the `ResourceLimitValidator` logic into the **Validator** slot with priority 0. An empty slot silently turns the resource limit rule off — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports it.
 
 Package settings — the `Resources/Settings/BattleSystemLogicBaseSettings` asset; the editor creates it by itself (menu **Vortex/Settings/Battle Logic Base**).
 
@@ -114,7 +113,6 @@ ResourceLimitValidator (internal) — frame result by resource limit; base valid
 BuffData, PriceInfluence        — buff data for the apply root; price influence for the forecast journal
 BattleSystemLogicBaseSettings   — settings asset: strict flag
 Controllers (internal)          — settings asset access
-Editor/DataTests                — ReactionPlacementCheck, ValidatorSlotCheck
 ```
 
 The frame filter is sealed: an heir does not override it. Logics are stateless; the validator keeps nothing between frames.
@@ -171,8 +169,8 @@ No asset — an error in the log and an exception on the first violation, regard
 | Where | What is checked | Finding |
 |---|---|---|
 | logic self-check | family reaction priority ≥ 1 | error |
-| Data Tests **Battle Reaction Placement** | trait preset reaction list — game reactions only; buff newcomer-check list — stacking strategies only | error on a foreign logic |
-| Data Tests **Battle Validator Slot** | the base validator slot holds `ResourceLimitValidator` | empty slot / no asset — error; another validator — warning |
+| Data Tests **Battle** ([DataTests](../DataTests/README.en.md)) | trait preset reaction list — game reactions only; buff newcomer-check list — stacking strategies only | error on a foreign logic |
+| Data Tests **Battle** | the base validator slot holds `ResourceLimitValidator` | empty slot / no asset — error; another validator — warning |
 
 ---
 

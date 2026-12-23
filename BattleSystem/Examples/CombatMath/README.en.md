@@ -1,7 +1,7 @@
 # Combat math (BattleSystem Examples)
 
-**Namespace:** `Vortex.BattleSystem.Examples.CombatMath` (`.Bus`, `.Model`, `.Abstractions`, `.Logics`, `.Settings`; editor — `.Editor.DataTests`)
-**Assembly:** `ru.vortex.battle.examples.combatmath` + editor `ru.vortex.battle.examples.combatmath.editor`
+**Namespace:** `Vortex.BattleSystem.Examples.CombatMath` (`.Bus`, `.Model`, `.Abstractions`, `.Logics`, `.Settings`)
+**Assembly:** `ru.vortex.battle.examples.combatmath`
 **Platform:** Unity (project layer sample)
 **Status:** sample
 
@@ -44,11 +44,10 @@ Outside the package:
 - `ru.vortex.battle.impactrules` — parameters, modifier collection, frame journal, fixed point
 - `ru.vortex.core.impactwave` — in-frame field value, the probe flag
 - `ru.vortex.unity.datatests.selfcheck` — self-check (editor only)
-- Editor assembly: `ru.vortex.unity.datatests`
 
-The assemblies compile only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
+The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
-**Required setup:** in the battle settings asset `Resources/Settings/BattleSystemBattleSettings`, add the combat math element (`CombatMathSettings`) to the **Extensions** list. A new element works right away: the `kinetic` damage type, a 150% crit multiplier and four bundled rules. Without it the battle starts, but the first calculation throws — the **Battle Combat Math Settings** data check reports this in advance.
+**Required setup:** in the battle settings asset `Resources/Settings/BattleSystemBattleSettings`, add the combat math element (`CombatMathSettings`) to the **Extensions** list. A new element works right away: the `kinetic` damage type, a 150% crit multiplier and four bundled rules. Without it the battle starts, but the first calculation throws — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports this in advance.
 
 ---
 
@@ -162,7 +161,6 @@ Logics                                 — bundled rules: DefaultDamageFormula, 
                                          DefaultCritChanceFormula, DefaultChanceCheck
 Settings (internal)                    — the combat math element: damage types, crit multiplier and four slots
 Controllers (internal)                 — calculations, modifier collection, settings check
-Editor/DataTests                       — CombatMathSettingsCheck
 ```
 
 Rules only calculate: the operation collects numbers from pawns and passes them as a ready input; the roll comes into the chance check as an argument. Only `RollChance` rolls, and only in battle; `RollChance` and `WriteChanceEvent` write to the frame journal, and only in a probe. Both a hit and a forecast use the other operations.
@@ -266,7 +264,7 @@ Settings are checked before the first calculation of a session. On a violation e
 | Where | What is checked | Finding |
 |---|---|---|
 | battle settings asset self-check | type list, slots, rule classes and parameters | error |
-| Data Tests **Battle Combat Math Settings** | the combat math element is in the battle settings | no asset or element — error |
+| Data Tests **Battle** ([DataTests](../DataTests/README.en.md)) | the combat math element is in the battle settings | no asset or element — error |
 | `DamageType` inspector | the picked type is in the settings list | error under the field |
 
 ---
