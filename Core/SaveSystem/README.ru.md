@@ -15,12 +15,13 @@
 
 Возможности слотов:
 
-- `SaveController` — шина: `Save()`, `Load()`, `Remove()`, `GetIndex()`
+- `SaveController` — шина: `Save()`, `Load()`, `Remove()`, `GetIndex()`, `TryGetSummary()`, `ReleaseSummaries()`
+- Сводки читаются отдельно от тела сейва: все сразу или по одной, после работы отпускаются
 - Очередь операций: `Save`/`Load`/`Remove` исполняются строго по одной, со слиянием однотипных операций одного GUID
 - `ISaveable` — интерфейс для модулей, данные которых подлежат сохранению
 - Асинхронный сбор данных при `Save`, асинхронная раздача при `Load` (UniTask)
 - `SaveProcessData` — двухуровневый прогресс (глобальный + модульный)
-- События: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnLoadStart`, `OnLoadComplete`, `OnRemove`
+- События: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnSaved`, `OnLoadStart`, `OnLoaded`, `OnLoadComplete`, `OnRemove`
 - `SaveSummary` — сводка сохранения (имя, дата, версия приложения, необязательные метаблоки, XML-сериализуемая)
 - Метаблоки сводки (`SaveController.AddMeta`) — превью, маркеры и прочие данные от независимых контроллеров, без правки имени сейва
 - `SaveReactor` — блок коррекции устаревшего сейва: правка сырой строки до разбора в окне версий
@@ -100,12 +101,48 @@ await SaveController.Load(guid);
 var saves = SaveController.GetIndex();
 foreach (var (guid, summary) in saves)
     Debug.Log($"{summary.Name} — {summary.Date}");
+SaveController.ReleaseSummaries();   // сводки больше не нужны
 
 // Удаление
 SaveController.Remove(guid).Forget();
 ```
 
 Ждать операцию не обязательно: `Forget()` оставляет её в очереди, порядок исполнения от этого не меняется.
+
+О результате операций, в том числе чужих, сообщают события:
+
+| Событие | Когда |
+|---------|-------|
+| `OnSaveComplete` | Сохранение завершено, в том числе со сбоем |
+| `OnSaved(string guid)` | Сейв записан: только при успехе, сразу после `OnSaveComplete`. Сейв, который к этому моменту уже поставлен на удаление (в том числе обработчиком `OnSaveComplete`), записанным не считается — события нет |
+| `OnLoaded(string guid, bool success)` | Результат загрузки: при любом исходе, прямо перед `OnLoadComplete`. Успех — драйвер прочитал сейв и ни один `ISaveable` не бросил исключение; корректность своих данных проверяет сам модуль |
+| `OnLoadComplete` | Загрузка завершена, в том числе со сбоем |
+
+### Чтение сводок
+
+Сводка может быть тяжёлой (превью в метаблоке), поэтому драйвер вправе не держать сводки в памяти, а читать их по запросу.
+
+| Вызов | Что читает |
+|-------|------------|
+| `GetIndex()` | Все недостающие сводки сразу, в текущем кадре |
+| `GetIndex(true)` | Ничего: только ключи, сводки в словаре пустые |
+| `TryGetSummary(guid, out summary)` | Одну сводку; `false` — сейва нет или сводка не прочитана |
+| `ReleaseSummaries()` | Отпускает прочитанные сводки, ключи остаются |
+
+Когда сейвов много, сводки читаются по одной с паузами между кадрами:
+
+```csharp
+foreach (var guid in SaveController.GetIndex(true).Keys)
+{
+    if (SaveController.TryGetSummary(guid, out var summary))
+        Show(guid, summary);
+    await UniTask.Yield(token);
+}
+
+SaveController.ReleaseSummaries();
+```
+
+`ReleaseSummaries` вызывает каждый, кто просил сводки, когда закончил с ними. Вызов безопасен в любой момент: полученные сводки и словари остаются пригодными, недостающие прочитаются снова. `GetIndex` каждый раз возвращает новый словарь.
 
 ### Метаданные сводки
 
@@ -166,7 +203,9 @@ SaveController : SystemController<SaveController, IDriver>
   │    └── очередь пуста → State = Idle; событие завершения; результат ожидающим
   │
   ├── GetData(id) → Dictionary<string, string>
-  ├── GetIndex() → Driver.GetIndex()
+  ├── GetIndex(keysOnly = false) → Driver.GetIndex(keysOnly)
+  ├── TryGetSummary(guid, out summary) → Driver.TryGetSummary
+  ├── ReleaseSummaries() → Driver.ReleaseSummaries()
   ├── AddMeta(key, metadata) → метаданные запроса (в OnSaveRequest) или Driver.AddMeta
   ├── Register(ISaveable) / UnRegister(ISaveable)
   └── GetProcessData() → SaveProcessData
@@ -178,11 +217,13 @@ ISaveable
   └── OnLoad(CancellationToken) → UniTask
 
 IDriver : ISystemDriver
-  ├── Save(name, guid)
-  ├── Load(guid)
-  ├── Remove(guid)
+  ├── Save(name, guid) → bool             ← false — запись не удалась
+  ├── Load(guid) → bool                   ← false — сейв не прочитан
+  ├── Remove(guid)                        ← исключение — сейв не удалён
   ├── SetIndexLink(Dictionary<string, Dictionary<string, string>>)
-  ├── GetIndex() → Dictionary<string, SaveSummary>
+  ├── GetIndex(keysOnly = false) → Dictionary<string, SaveSummary>   ← копия; keysOnly — без чтения сводок
+  ├── TryGetSummary(guid, out SaveSummary) → bool                    ← false — сводки нет
+  ├── ReleaseSummaries()                  ← пусто, если драйвер читает сводки только на старте
   ├── GetNumberLastSave() → int
   ├── BeginSummary()                      ← необязательный (пустая реализация по умолчанию)
   └── AddMeta(key, metadata)              ← необязательный (пустая реализация по умолчанию)
@@ -228,16 +269,16 @@ SaveDataIndex: Dictionary<string, Dictionary<string, string>>
 6. `SaveDataIndex.Clear()`
 7. Для каждого `ISaveable` — `await GetSaveData(token)` → добавление в `SaveDataIndex`
 8. Генерация GUID если не передан
-9. `Driver.Save(name, guid)` — физическое сохранение вместе со сводкой цикла
-10. Очередь пуста → `State = Idle`; `OnSaveComplete`; результат (GUID, при сбое — `null`) ожидающим
+9. `Driver.Save(name, guid)` — физическое сохранение вместе со сводкой цикла; `false` — ошибка в лог, сохранение не удалось
+10. Очередь пуста → `State = Idle`; `OnSaveComplete`; при успехе — `OnSaved`; результат (GUID, при сбое — `null`) ожидающим
 
 ### Жизненный цикл Load
 
 1. Запрос: слияние с хвостом очереди или постановка
 2. Исполнение: `State = Loading`, `OnLoadStart`
-3. `Driver.Load(guid)` — драйвер читает тело сейва, прогоняет реакторы коррекции (см. ниже) и заполняет `SaveDataIndex`
-4. Для каждого `ISaveable` — `await OnLoad(token)` (модуль читает из `SaveController.GetData()`)
-5. Очередь пуста → `State = Idle`; `OnLoadComplete`
+3. `Driver.Load(guid)` — драйвер читает тело сейва, прогоняет реакторы коррекции (см. ниже) и заполняет `SaveDataIndex`; `false` — сейв не прочитан
+4. Для каждого `ISaveable` — `await OnLoad(token)` (модуль читает из `SaveController.GetData()`), в том числе когда сейв не прочитан: данных нет, решает сам модуль
+5. Очередь пуста → `State = Idle`; `OnLoaded` с результатом, затем `OnLoadComplete`
 
 ### Жизненный цикл Remove
 
@@ -276,18 +317,20 @@ SaveDataIndex: Dictionary<string, Dictionary<string, string>>
 ### Выход
 
 - `GetData(id)` — данные модуля после загрузки
-- `GetIndex()` — все существующие сохранения (`Dictionary<string, SaveSummary>`)
-- События: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnLoadStart`, `OnLoadComplete`, `OnRemove`
+- `GetIndex()` — все существующие сохранения (`Dictionary<string, SaveSummary>`); `TryGetSummary()` — сводка одного
+- События: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnSaved`, `OnLoadStart`, `OnLoaded`, `OnLoadComplete`, `OnRemove`
 
 ### API
 
 | Метод | Описание |
 |-------|----------|
 | `SaveController.Save(name, guid?)` | Сохранение в очередь, `UniTask<string>`: GUID записанного сейва; `null` — отклонено (загрузка в очереди или исполняется), отменено удалением этого сейва или не удалось |
-| `SaveController.Load(guid)` | Загрузка в очередь, `UniTask` — завершается после загрузки |
+| `SaveController.Load(guid)` | Загрузка в очередь, `UniTask` — завершается после загрузки. Результат — в `OnLoaded` |
 | `SaveController.Remove(guid)` | Удаление в очередь, `UniTask` — завершается после удаления |
 | `SaveController.GetData(id)` | Данные модуля по `SaveId` |
-| `SaveController.GetIndex()` | Все сохранения |
+| `SaveController.GetIndex(keysOnly = false)` | Все сохранения со сводками; `true` — только ключи, без чтения |
+| `SaveController.TryGetSummary(guid, out summary)` | Сводка одного сохранения; `false` — сейва нет или сводка не прочитана |
+| `SaveController.ReleaseSummaries()` | Отпустить прочитанные сводки |
 | `SaveController.AddMeta(key, metadata)` | Метаблок: в `OnSaveRequest` — в метаданные запроса, в `OnSaveStart` — в сводку исполняемого сохранения |
 | `SaveController.Register(ISaveable)` | Регистрация модуля |
 | `SaveController.UnRegister(ISaveable)` | Отмена регистрации |
@@ -315,14 +358,18 @@ SaveDataIndex: Dictionary<string, Dictionary<string, string>>
 | `Save` во время сохранения | Встаёт в очередь; ожидающий `Save` того же GUID — слияние |
 | `Save` во время загрузки или при ожидающей загрузке | Отклоняется: `null`, предупреждение в лог, `OnSaveRequest` не поднимается |
 | `Load` во время загрузки | Встаёт в очередь; тот же GUID в хвосте очереди — слияние |
-| `Load` после ожидающего `Remove` того же GUID | Исполняется после удаления — драйвер не найдёт сейв (ошибка в лог), `OnLoadComplete` вызывается |
+| `Load` после ожидающего `Remove` того же GUID | Исполняется после удаления — драйвер не найдёт сейв (ошибка в лог); `OnLoaded` приходит с `false`, затем `OnLoadComplete` |
+| Драйвер не прочитал сейв (`IDriver.Load` вернул `false`) | `OnLoad` модулей вызывается, `OnLoaded` приходит с `false`, затем `OnLoadComplete` |
+| Драйвер не удалил сейв (исключение в `IDriver.Remove`) | Ошибка в лог, `OnRemove` не приходит |
+| Сейв удалён, пока сводки читаются по одной | `TryGetSummary` → `false`; уже прочитанную сводку вызывающий сверяет с `GetIndex(true)` сам |
 | `Remove` при ожидающем `Save` того же GUID | `Save` отменяется (результат `null`), затем удаление |
 | `Save` из обработчика `OnSaveRequest` | Отклоняется с ошибкой в лог |
 | Исключение в обработчике события | Ошибка в лог с именем обработчика; остальные подписчики и очередь продолжают |
 | `GetData` с несуществующим `id` | `Log.Print(Error)`, возвращает пустой `Dictionary` |
 | GUID не передан в `Save` | Генерируется `Crypto.GetNewGuid()` |
-| Исключение в `GetSaveData` / `OnLoad` | `Log.Print(Error)`, событие Complete вызывается; `Save` возвращает `null` |
-| Сбой записи, проглоченный драйвером | `Save` возвращает GUID: Core о сбое не узнаёт — обработка ошибок на стороне драйвера |
+| Исключение в `GetSaveData` / `OnLoad` | `Log.Print(Error)`, событие Complete вызывается; `Save` возвращает `null`, загрузка сообщает `false` в `OnLoaded` |
+| Драйвер не записал сейв (`IDriver.Save` вернул `false`) | Ошибка в лог, `OnSaveComplete` приходит, `OnSaved` — нет; `Save` возвращает `null` |
+| Сейв поставлен на удаление до завершения записи | Запись доходит до конца, `Save` возвращает GUID, `OnSaved` не приходит |
 | `ISaveable` не зарегистрирован | Данные не собираются/не раздаются |
 | `SaveSummary` — XML-сериализация | `Date` как `UnixTimestamp` (long), `DateTime.FromFileTimeUtc` |
 | Сводка без `<Meta>` (старый сейв, драйвер без метаданных) | `Meta == null`, `GetMeta` возвращает `null` |
@@ -396,6 +443,7 @@ GlobalSaveController : SystemController<GlobalSaveController, IGlobalSaveDriver>
   ├── запись: полная сериализация
   │    └── ошибка → поблочно: сбойный модуль откатывается, остальные пишутся (до первого чистого цикла)
   ├── OnChanged(IReadOnlyList<Type>)          ← одно уведомление на запись (с откатанными модулями)
+  ├── OnWritten(IReadOnlyList<Type>)          ← следом, только при удачной записи (без откатанных модулей)
   └── Stopping → запись незаписанного + резервная копия (одна за запуск)
 
 IGlobalData  [POCO]
@@ -433,7 +481,7 @@ IGlobalSaveDriver : ISystemDriver
 3. Сбойный модуль — ошибка в лог (ключ, тип, причина) и откат в том же экземпляре: значения по умолчанию, затем заливка прежнего варианта, как при загрузке. Прежнего варианта нет — остаются значения по умолчанию.
 4. Контейнер собирается из годных данных и записывается: остальные модули пишутся как обычно.
 5. Поднимается флаг ошибки: следующие записи идут сразу поблочно, до первого цикла без сбоев.
-6. Откатанные модули попадают в `OnChanged` этой записи — подписчики перечитывают данные. Откат при резервной копии (`Stopping`) — отдельным `OnChanged`.
+6. Откатанные модули попадают в `OnChanged` этой записи — подписчики перечитывают данные. В `OnWritten` их нет: изменения не записаны. Откат при резервной копии (`Stopping`) — отдельным `OnChanged`.
 
 Источник прежнего варианта — настройка `GlobalSaveRollbackFromMemory`:
 
@@ -465,6 +513,7 @@ Fail-fast: загрузка останавливается (`App.Exit()`), шл�
 | `ResetAll()` | То же для всех модулей |
 | `OnInit` / `IsInit` | Шлюз и признак готовности (хранилище прочитано) |
 | `OnChanged` | Записаны изменения: типы модулей, включая откатанные. Приходит независимо от успеха записи |
+| `OnWritten` | Изменения попали в хранилище: типы модулей, без откатанных. Только при удачной записи, после `OnChanged`. Модуль, чья прежняя запись сорвалась, попадает в список первой удачной |
 | `Modules` | Модули по ключу — для инструментов |
 
 ### Модуль данных: инструкция для авторов
@@ -535,5 +584,5 @@ GlobalSaveController.OnChanged += types =>
 | Данные модуля не ложатся в контейнер | Ошибка в лог, модуль откатывается к прежнему варианту, остальные записываются; тип модуля — в `OnChanged` |
 | Сбой при каждой записи (источник снова и снова присылает плохую строку) | Каждая запись — ошибка в лог и откат; хранилище пишется, лог показывает виновника |
 | Модуль не ложится в контейнер и со значениями по умолчанию | Ошибка в лог; модуль в контейнер не попадает, его данные в файле при этой записи пропадают |
-| Ошибка записи драйвера или упаковки контейнера | Ошибка в лог; данные в памяти, следующая фиксация повторит запись; `OnChanged` всё равно приходит |
+| Ошибка записи драйвера или упаковки контейнера | Ошибка в лог; данные в памяти, следующая фиксация повторит запись; `OnChanged` всё равно приходит, `OnWritten` — нет |
 | Рестарт без выгрузки домена | Экземпляры модулей те же, значения сбрасываются к умолчанию перед чтением |

@@ -1,0 +1,26 @@
+{
+    "name": "ru.vortex.battle.examples.pawn",
+    "rootNamespace": "Vortex.BattleSystem.Examples.Pawn",
+    "references": [
+        "ru.vortex.core.impactwave",
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.battle.traits",
+        "ru.vortex.battle.examples.vocabulary",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.database"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

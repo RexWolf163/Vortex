@@ -1,0 +1,23 @@
+{
+    "name": "ru.vortex.battle.examples.combatmath.editor",
+    "rootNamespace": "Vortex.BattleSystem.Examples.CombatMath.Editor",
+    "references": [
+        "ru.vortex.battle.examples.combatmath",
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.unity.datatests"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

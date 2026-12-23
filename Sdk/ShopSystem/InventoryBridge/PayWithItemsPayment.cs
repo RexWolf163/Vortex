@@ -1,7 +1,5 @@
 #if USING_VORTEX_ITEMS && USING_VORTEX_SHOP
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Core.DatabaseSystem.Model.Enums;
@@ -31,21 +29,21 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
 
         public override string GetItemGuid() => currencyGuid;
 
-        public override UniTask<bool> CanPay(string guid, int count, CancellationToken ct)
+        public override bool CanPay(string guid, int count)
         {
             var inventory = TradingInventory.GetInventory();
-            return UniTask.FromResult(inventory != null && inventory.CountOf(currencyGuid) >= (long)price * count);
+            return inventory != null && inventory.CountOf(currencyGuid) >= (long)price * count;
         }
 
-        public override UniTask<bool> MakePay(ShopOperation operation, CancellationToken ct)
+        public override bool MakePay(ShopOperation operation)
         {
             var inventory = TradingInventory.GetInventory(operation);
             if (inventory == null)
-                return UniTask.FromResult(false);
+                return false;
 
             var total = (long)price * operation.RequestedCount;
             operation.PayValue = total;
-            return UniTask.FromResult(inventory.RemoveCount(currencyGuid, total));
+            return inventory.RemoveCount(currencyGuid, total);
         }
 
         /// <summary>
@@ -55,13 +53,11 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
         /// не принял (переполнен), возвращаем <c>false</c> — покупка честно уйдёт в Failed на ручной
         /// разбор, а не «потеряет» валюту молчаливым успехом.
         /// </summary>
-        public override UniTask<bool> MakeRefund(ShopOperation operation)
+        public override bool MakeRefund(ShopOperation operation)
         {
             var inventory = TradingInventory.GetInventory(operation);
-            if (inventory == null)
-                return UniTask.FromResult(false);
-
-            return UniTask.FromResult(inventory.AddCount(currencyGuid, (long)price * operation.RequestedCount));
+            return inventory != null &&
+                   inventory.AddCount(currencyGuid, (long)price * operation.RequestedCount);
         }
     }
 }

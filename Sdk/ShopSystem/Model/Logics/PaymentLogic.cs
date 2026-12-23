@@ -1,7 +1,5 @@
 #if USING_VORTEX_SHOP
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 using Sirenix.OdinInspector;
 
 namespace Vortex.Sdk.ShopSystem.Model.Logics
@@ -10,6 +8,8 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
     /// Абстрактная логика оплаты товара — сторона списания/возврата в сделке. Полиморфна (задаётся
     /// через [SerializeReference] в пресете товара). Обязательна для каждого товара; бесплатный товар —
     /// отдельная реализация с нулевой ценой.
+    ///
+    /// Логика синхронная: списание и возврат завершаются внутри вызова.
     /// </summary>
     [Serializable]
     public abstract class PaymentLogic
@@ -34,28 +34,23 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
         /// </summary>
         /// <param name="guid">GUID товара</param>
         /// <param name="count"></param>
-        /// <param name="ct">Токен отмены. Отмена прерывает проверку.</param>
         /// <returns></returns>
-        public abstract UniTask<bool> CanPay(string guid, int count, CancellationToken ct);
+        public abstract bool CanPay(string guid, int count);
 
         /// <summary>
-        /// Попытка оплаты по торговой операции.
-        /// При отмене должна пробросить <see cref="OperationCanceledException"/> (для сетевой логики —
-        /// сверить факт списания на L4 по PurchaseGuid).
+        /// Попытка оплаты по торговой операции. <c>false</c> — ничего не списано.
         /// </summary>
         /// <param name="operation"></param>
-        /// <param name="ct">Токен отмены идущего процесса.</param>
         /// <returns></returns>
-        public abstract UniTask<bool> MakePay(ShopOperation operation, CancellationToken ct);
+        public abstract bool MakePay(ShopOperation operation);
 
         /// <summary>
-        /// Попытка рефанда. Компенсирующее действие — токена отмены нет, обязано доиграть до конца.
-        /// Возврат false закрывает покупку как Failed («ни выдать, ни вернуть») — она уйдёт
+        /// Попытка рефанда. Возврат false закрывает покупку как Failed («ни выдать, ни вернуть») — она уйдёт
         /// в GetStuck на ручной разбор.
         /// </summary>
         /// <param name="operation"></param>
         /// <returns></returns>
-        public abstract UniTask<bool> MakeRefund(ShopOperation operation);
+        public abstract bool MakeRefund(ShopOperation operation);
     }
 }
 #endif

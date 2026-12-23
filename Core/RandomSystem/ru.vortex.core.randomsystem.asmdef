@@ -1,0 +1,16 @@
+{
+    "name": "ru.vortex.core.randomsystem",
+    "rootNamespace": "Vortex.Core.RandomSystem",
+    "references": [
+        "ru.vortex.extensions"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

@@ -1,0 +1,23 @@
+{
+    "name": "ru.vortex.steam.ext.onlineshop",
+    "rootNamespace": "",
+    "references": [
+        "UniTask",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.sdk.onlineshopsystem",
+        "ru.vortex.steam.connection",
+        "com.rlabrecque.steamworks.net"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_ONLINE_SHOP",
+        "USING_VORTEX_SHOP"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

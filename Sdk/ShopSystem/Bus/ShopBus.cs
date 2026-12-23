@@ -1,9 +1,9 @@
 #if USING_VORTEX_SHOP
 using System;
-using Cysharp.Threading.Tasks;
 using Vortex.Core.Extensions.LogicExtensions.Actions;
 using Vortex.Core.System.Abstractions;
 using Vortex.Sdk.ShopSystem.Model;
+using Vortex.Sdk.ShopSystem.Model.Logics;
 using System.Collections.Generic;
 using UnityEngine;
 using Vortex.Sdk.ShopSystem.Presets;
@@ -12,7 +12,7 @@ namespace Vortex.Sdk.ShopSystem.Bus
 {
     /// <summary>
     /// Публичная шина магазина (проводка) — фасад над драйвером <see cref="IShopController"/>: покупка,
-    /// подтверждение/повтор выдачи, отмена, доступ к каталогу и настройкам. Учёт (журнал, история,
+    /// подтверждение/повтор выдачи, отмена, выдача вне покупки, доступ к каталогу и настройкам. Учёт (журнал, история,
     /// свёртки покупок) — в <see cref="ShopOperationsBus"/>.
     /// </summary>
     public class ShopBus : SystemController<ShopBus, IShopController>
@@ -48,32 +48,28 @@ namespace Vortex.Sdk.ShopSystem.Bus
             _shopItems.Clear();
         }
 
-        /// <summary>Идёт ли интерактивный процесс. Пред-проверка для UI, чтобы отличать «занято» от прочих отказов.</summary>
-        public static bool IsBusy => HasDriver() && Driver.IsBusy;
-
-        /// <summary>Покупка товара по его guid (await до терминала/равновесия). См. <see cref="IShopController.Buy"/>.</summary>
-        public static async UniTask<ShopOperation> Buy(string itemGuid, int count) =>
-            await Driver.Buy(itemGuid, count);
-
-        /// <summary>Синхронная fire-and-forget покупка. См. <see cref="IShopController.BuyForget"/>.</summary>
-        public static ShopOperation BuyForget(string itemGuid, int count) =>
-            Driver.BuyForget(itemGuid, count);
+        /// <summary>Покупка товара по его guid. См. <see cref="IShopController.Buy"/>.</summary>
+        public static ShopOperation Buy(string itemGuid, int count) => Driver.Buy(itemGuid, count);
 
         /// <summary>Доигрывание открытой покупки (используется восстановлением после загрузки).</summary>
-        public static void RestoreOperation(ShopOperation operation) =>
-            Driver.Processing(operation).Forget(Debug.LogException);
+        public static void RestoreOperation(ShopOperation operation) => Driver.Processing(operation);
 
         /// <summary>Подтверждение получения покупки в состоянии Ready.</summary>
-        public static void ConfirmDelivery(ShopOperation operation) =>
-            Driver.ConfirmDelivery(operation).Forget(Debug.LogException);
+        public static void ConfirmDelivery(ShopOperation operation) => Driver.ConfirmDelivery(operation);
 
         /// <summary>Повтор выдачи покупки в состоянии Pending.</summary>
-        public static void RetryDelivery(ShopOperation operation) =>
-            Driver.RetryDelivery(operation).Forget(Debug.LogException);
+        public static void RetryDelivery(ShopOperation operation) => Driver.RetryDelivery(operation);
 
-        /// <summary>Отмена покупки: прерывает идущий процесс и возвращает оплату, если она была проведена.</summary>
-        public static void CancelWithRefund(ShopOperation operation) =>
-            Driver.CancelWithRefund(operation).Forget(Debug.LogException);
+        /// <summary>Отмена открытой покупки: возвращает оплату, если она была проведена.</summary>
+        public static void CancelWithRefund(ShopOperation operation) => Driver.CancelWithRefund(operation);
+
+        /// <summary>Хватит ли места выдать весь список логик. См. <see cref="IShopController.CanDeliver"/>.</summary>
+        public static bool CanDeliver(string itemGuid, IReadOnlyList<DeliveryLogic> logics, int count) =>
+            Driver.CanDeliver(itemGuid, logics, count);
+
+        /// <summary>Выдать список логик вне покупки. См. <see cref="IShopController.Deliver"/>.</summary>
+        public static bool Deliver(string itemGuid, IReadOnlyList<DeliveryLogic> logics, int count) =>
+            Driver.Deliver(itemGuid, logics, count);
     }
 }
 #endif

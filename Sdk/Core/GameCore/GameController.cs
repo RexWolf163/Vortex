@@ -79,6 +79,7 @@ namespace Vortex.Sdk.Core.GameCore
 
         public static void ExitGame()
         {
+            _loadReady = false;
             SetGameState(GameStates.Off);
             _newGameLock = false;
         }

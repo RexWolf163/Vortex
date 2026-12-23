@@ -1,7 +1,5 @@
 #if USING_VORTEX_SHOP
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 
 namespace Vortex.Sdk.ShopSystem.Model.Logics.Payments
 {
@@ -15,14 +13,11 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics.Payments
     {
         public override int GetCount() => 1;
 
-        public override UniTask<bool> CanPay(string guid, int count, CancellationToken ct) =>
-            UniTask.FromResult(true);
+        public override bool CanPay(string guid, int count) => true;
 
-        public override UniTask<bool> MakePay(ShopOperation operation, CancellationToken ct) =>
-            UniTask.FromResult(true);
+        public override bool MakePay(ShopOperation operation) => true;
 
-        public override UniTask<bool> MakeRefund(ShopOperation operation) =>
-            UniTask.FromResult(true);
+        public override bool MakeRefund(ShopOperation operation) => true;
     }
 }
 #endif

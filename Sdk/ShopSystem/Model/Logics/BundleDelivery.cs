@@ -1,8 +1,7 @@
 #if USING_VORTEX_SHOP
 using System;
 using System.Collections.Generic;
-using System.Threading;
-using Cysharp.Threading.Tasks;
+using System.Linq;
 using Sirenix.OdinInspector;
 using UnityEngine;
 
@@ -40,31 +39,38 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
         /// <summary>Состав набора — для отображения.</summary>
         public IReadOnlyList<DeliveryLogic> Items => items;
 
+        /// <summary>Для пикера и сериализации: состав задаётся в инспекторе.</summary>
+        public BundleDelivery()
+        {
+        }
+
+        /// <summary>Набор из готового списка логик — выдача вне покупки (<see cref="IShopController.Deliver"/>).</summary>
+        internal BundleDelivery(IEnumerable<DeliveryLogic> logics) => items = logics.ToArray();
+
         /// <summary>Набор — одна пачка; количество каждого товара задаёт его собственная логика.</summary>
         public override int GetCount() => 1;
 
         /// <summary>Совместная проверка набора с новым резервом.</summary>
-        public override UniTask<bool> CanDelivery(string guid, int count, CancellationToken ct) =>
-            CanDelivery(guid, count, new DeliveryReservation(), ct);
+        public override bool CanDelivery(string guid, int count) =>
+            CanDelivery(guid, count, new DeliveryReservation());
 
         /// <summary>
         /// Совместная проверка: каждый элемент проверяется с общим резервом и видит заявки предыдущих.
         /// Вложенный набор получает тот же резерв.
         /// </summary>
-        public override async UniTask<bool> CanDelivery(string guid, int count, DeliveryReservation reservation,
-            CancellationToken ct)
+        public override bool CanDelivery(string guid, int count, DeliveryReservation reservation)
         {
             if (!IsConfigured(guid))
                 return false;
 
             foreach (var item in items)
-                if (!await item.CanDelivery(guid, count, reservation, ct))
+                if (!item.CanDelivery(guid, count, reservation))
                     return false;
 
             return true;
         }
 
-        public override async UniTask<bool> MakeDelivery(ShopOperation operation, CancellationToken ct)
+        public override bool MakeDelivery(ShopOperation operation)
         {
             if (!IsConfigured(operation.ItemGuid))
                 return false;
@@ -78,7 +84,7 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
                 if (done.Contains(i))
                     continue;
 
-                if (!await items[i].MakeDelivery(operation, ct))
+                if (!items[i].MakeDelivery(operation))
                 {
                     Debug.LogError($"[BundleDelivery] Покупка {operation.PurchaseGuid}: элемент [{i}] " +
                                    $"{items[i].GetType().Name} не выдан; выдано ранее: {done.Count} из {items.Length}.");

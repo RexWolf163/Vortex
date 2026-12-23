@@ -1,7 +1,5 @@
 #if USING_VORTEX_SHOP
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 using Sirenix.OdinInspector;
 
 namespace Vortex.Sdk.ShopSystem.Model.Logics
@@ -13,13 +11,12 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
     /// идёт сразу.
     ///
     /// Запускается ровно один раз на реальную покупку — в пути <c>Buy</c>, после <c>CanPay</c>/<c>CanDelivery</c>
-    /// и до фиксации заказа. НЕ вызывается спекулятивно при формировании витрины (в отличие от <c>Can*</c>),
-    /// поэтому сюда можно класть тяжёлую/сетевую проверку без риска спама. Примеры: UI-диалог подтверждения,
-    /// ожидание сигнала «второго клика», серверный ack.
+    /// и до фиксации заказа. НЕ вызывается спекулятивно при формировании витрины (в отличие от <c>Can*</c>).
     ///
-    /// Возврат <c>false</c> → покупка не начинается (<see cref="PurchaseState.NotStarted"/>, в журнал не
-    /// пишется). На этом этапе <c>PurchaseGuid</c> ещё не зафиксирован в журнале: подтверждается НАМЕРЕНИЕ,
-    /// а не факт списания — сверку списания держит <see cref="PaymentLogic.MakePay"/>.
+    /// Магазин согласия не ждёт: он передаёт запрос и заканчивает вызов, покупка при этом ещё не начата.
+    /// Согласие — вызов переданного колбека: магазин заново проверяет возможность покупки и проводит её
+    /// целиком. Отказ — колбек не вызван: покупка остаётся <see cref="PurchaseState.NotStarted"/>, в журнал
+    /// не пишется, отменять нечего.
     /// </summary>
     [Serializable]
     public abstract class ConfirmationLogic
@@ -28,14 +25,13 @@ namespace Vortex.Sdk.ShopSystem.Model.Logics
         private string Label => GetType().Name;
 
         /// <summary>
-        /// Подтвердить намерение покупки. <c>true</c> → продолжить к оплате; <c>false</c> → отменить
-        /// (покупка не начинается). При отмене процесса должна пробросить
-        /// <see cref="OperationCanceledException"/>.
+        /// Запросить подтверждение намерения покупки.
         /// </summary>
         /// <param name="guid">GUID товара.</param>
         /// <param name="count">Число запрошенных пачек.</param>
-        /// <param name="ct">Токен отмены идущего процесса (например, CancelWithRefund/teardown).</param>
-        public abstract UniTask<bool> Confirm(string guid, int count, CancellationToken ct);
+        /// <param name="onConfirmed">Согласие: провести покупку. Вызвать не больше одного раза, можно сразу,
+        /// внутри запроса.</param>
+        public abstract void Request(string guid, int count, Action onConfirmed);
     }
 }
 #endif

@@ -14,7 +14,8 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
         /// Сохранить сейв по guid. Пишет {guid}.save (сжатое тело) и {guid}.summary.
         /// При новом GUID — увеличивает инкремент и обновляет файл .in.
         /// </summary>
-        public void Save(string name, string guid)
+        /// <returns><c>false</c> — запись не удалась, ошибка в логе</returns>
+        public bool Save(string name, string guid)
         {
             EnsureSavesDirectory();
 
@@ -42,11 +43,13 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
                 }
 
                 Saves[guid] = summary;
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogError($"[FileSystemDriver] Ошибка записи сейва {guid}: {e.Message}");
                 Debug.LogException(e);
+                return false;
             }
         }
 

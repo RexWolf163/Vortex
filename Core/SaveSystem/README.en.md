@@ -15,12 +15,13 @@ Save and load data system. Two independent buses:
 
 Slot capabilities:
 
-- `SaveController` — bus: `Save()`, `Load()`, `Remove()`, `GetIndex()`
+- `SaveController` — bus: `Save()`, `Load()`, `Remove()`, `GetIndex()`, `TryGetSummary()`, `ReleaseSummaries()`
+- Summaries are read separately from the save body: all at once or one by one, and released after use
 - Operation queue: `Save`/`Load`/`Remove` run strictly one at a time, with same-type operations on one GUID merged
 - `ISaveable` — interface for modules whose data needs saving
 - Async data collection on `Save`, async distribution on `Load` (UniTask)
 - `SaveProcessData` — two-level progress (global + module)
-- Events: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnLoadStart`, `OnLoadComplete`, `OnRemove`
+- Events: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnSaved`, `OnLoadStart`, `OnLoaded`, `OnLoadComplete`, `OnRemove`
 - `SaveSummary` — save summary (name, date, app version, optional meta blocks, XML-serializable)
 - Summary meta blocks (`SaveController.AddMeta`) — preview, markers and other data from independent controllers, without editing the save name
 - `SaveReactor` — an outdated-save correction block: edits the raw string before parsing, within a version window
@@ -100,12 +101,48 @@ await SaveController.Load(guid);
 var saves = SaveController.GetIndex();
 foreach (var (guid, summary) in saves)
     Debug.Log($"{summary.Name} — {summary.Date}");
+SaveController.ReleaseSummaries();   // the summaries are no longer needed
 
 // Remove
 SaveController.Remove(guid).Forget();
 ```
 
 Awaiting an operation is optional: `Forget()` leaves it in the queue, the execution order does not change.
+
+The outcome of operations, including those started by others, is reported by events:
+
+| Event | When |
+|-------|------|
+| `OnSaveComplete` | The save has finished, including with a failure |
+| `OnSaved(string guid)` | The save is written: only on success, right after `OnSaveComplete`. A save already queued for removal by that moment (including by an `OnSaveComplete` handler) does not count as written — no event |
+| `OnLoaded(string guid, bool success)` | The load result: on any outcome, right before `OnLoadComplete`. Success — the driver read the save and no `ISaveable` threw an exception; each module checks the validity of its own data |
+| `OnLoadComplete` | The load has finished, including with a failure |
+
+### Reading Summaries
+
+A summary can be heavy (a preview in a meta block), so a driver may read summaries on request instead of keeping them in memory.
+
+| Call | What it reads |
+|------|---------------|
+| `GetIndex()` | All missing summaries at once, in the current frame |
+| `GetIndex(true)` | Nothing: keys only, the summaries in the dictionary are empty |
+| `TryGetSummary(guid, out summary)` | One summary; `false` — no such save or the summary was not read |
+| `ReleaseSummaries()` | Releases the summaries that were read, the keys stay |
+
+With many saves, read the summaries one by one with pauses between frames:
+
+```csharp
+foreach (var guid in SaveController.GetIndex(true).Keys)
+{
+    if (SaveController.TryGetSummary(guid, out var summary))
+        Show(guid, summary);
+    await UniTask.Yield(token);
+}
+
+SaveController.ReleaseSummaries();
+```
+
+Everyone who requested summaries calls `ReleaseSummaries` when done with them. The call is safe at any moment: summaries and dictionaries already received stay valid, missing ones are read again. `GetIndex` returns a new dictionary every time.
 
 ### Summary Metadata
 
@@ -166,7 +203,9 @@ SaveController : SystemController<SaveController, IDriver>
   │    └── queue empty → State = Idle; completion event; result to the awaiters
   │
   ├── GetData(id) → Dictionary<string, string>
-  ├── GetIndex() → Driver.GetIndex()
+  ├── GetIndex(keysOnly = false) → Driver.GetIndex(keysOnly)
+  ├── TryGetSummary(guid, out summary) → Driver.TryGetSummary
+  ├── ReleaseSummaries() → Driver.ReleaseSummaries()
   ├── AddMeta(key, metadata) → request metadata (in OnSaveRequest) or Driver.AddMeta
   ├── Register(ISaveable) / UnRegister(ISaveable)
   └── GetProcessData() → SaveProcessData
@@ -178,11 +217,13 @@ ISaveable
   └── OnLoad(CancellationToken) → UniTask
 
 IDriver : ISystemDriver
-  ├── Save(name, guid)
-  ├── Load(guid)
-  ├── Remove(guid)
+  ├── Save(name, guid) → bool             ← false — the write failed
+  ├── Load(guid) → bool                   ← false — the save was not read
+  ├── Remove(guid)                        ← exception — the save was not removed
   ├── SetIndexLink(Dictionary<string, Dictionary<string, string>>)
-  ├── GetIndex() → Dictionary<string, SaveSummary>
+  ├── GetIndex(keysOnly = false) → Dictionary<string, SaveSummary>   ← a copy; keysOnly — without reading summaries
+  ├── TryGetSummary(guid, out SaveSummary) → bool                    ← false — no summary
+  ├── ReleaseSummaries()                  ← empty if the driver reads summaries only at startup
   ├── GetNumberLastSave() → int
   ├── BeginSummary()                      ← optional (empty default implementation)
   └── AddMeta(key, metadata)              ← optional (empty default implementation)
@@ -228,16 +269,16 @@ An exception in any event handler is logged with the handler name and does not a
 6. `SaveDataIndex.Clear()`
 7. For each `ISaveable` — `await GetSaveData(token)` → add to `SaveDataIndex`
 8. Generate GUID if not provided
-9. `Driver.Save(name, guid)` — physical save together with the cycle's summary
-10. Queue empty → `State = Idle`; `OnSaveComplete`; result (GUID, `null` on failure) to the awaiters
+9. `Driver.Save(name, guid)` — physical save together with the cycle's summary; `false` — an error in the log, the save has failed
+10. Queue empty → `State = Idle`; `OnSaveComplete`; on success — `OnSaved`; result (GUID, `null` on failure) to the awaiters
 
 ### Load Lifecycle
 
 1. Request: merge with the queue tail or enqueue
 2. Execution: `State = Loading`, `OnLoadStart`
-3. `Driver.Load(guid)` — the driver reads the save body, runs the correction reactors (see below) and populates `SaveDataIndex`
-4. For each `ISaveable` — `await OnLoad(token)` (module reads from `SaveController.GetData()`)
-5. Queue empty → `State = Idle`; `OnLoadComplete`
+3. `Driver.Load(guid)` — the driver reads the save body, runs the correction reactors (see below) and populates `SaveDataIndex`; `false` — the save was not read
+4. For each `ISaveable` — `await OnLoad(token)` (module reads from `SaveController.GetData()`), including when the save was not read: there is no data, the module decides for itself
+5. Queue empty → `State = Idle`; `OnLoaded` with the result, then `OnLoadComplete`
 
 ### Remove Lifecycle
 
@@ -276,18 +317,20 @@ With an empty queue `Remove` runs synchronously on the caller's stack — as bef
 ### Output
 
 - `GetData(id)` — module data after load
-- `GetIndex()` — all existing saves (`Dictionary<string, SaveSummary>`)
-- Events: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnLoadStart`, `OnLoadComplete`, `OnRemove`
+- `GetIndex()` — all existing saves (`Dictionary<string, SaveSummary>`); `TryGetSummary()` — the summary of one
+- Events: `OnSaveRequest`, `OnSaveStart`, `OnSaveComplete`, `OnSaved`, `OnLoadStart`, `OnLoaded`, `OnLoadComplete`, `OnRemove`
 
 ### API
 
 | Method | Description |
 |--------|-------------|
 | `SaveController.Save(name, guid?)` | Queued save, `UniTask<string>`: GUID of the written save; `null` — rejected (a load is queued or running), cancelled by removal of this save, or failed |
-| `SaveController.Load(guid)` | Queued load, `UniTask` — completes after the load |
+| `SaveController.Load(guid)` | Queued load, `UniTask` — completes after the load. The result is in `OnLoaded` |
 | `SaveController.Remove(guid)` | Queued removal, `UniTask` — completes after the removal |
 | `SaveController.GetData(id)` | Module data by `SaveId` |
-| `SaveController.GetIndex()` | All saves |
+| `SaveController.GetIndex(keysOnly = false)` | All saves with summaries; `true` — keys only, nothing is read |
+| `SaveController.TryGetSummary(guid, out summary)` | The summary of one save; `false` — no such save or the summary was not read |
+| `SaveController.ReleaseSummaries()` | Release the summaries that were read |
 | `SaveController.AddMeta(key, metadata)` | Meta block: in `OnSaveRequest` — into the request metadata, in `OnSaveStart` — into the summary of the running save |
 | `SaveController.Register(ISaveable)` | Register module |
 | `SaveController.UnRegister(ISaveable)` | Unregister module |
@@ -315,14 +358,18 @@ With an empty queue `Remove` runs synchronously on the caller's stack — as bef
 | `Save` during saving | Queued; a pending `Save` of the same GUID — merged |
 | `Save` during a load or with a pending load | Rejected: `null`, a warning in the log, `OnSaveRequest` is not raised |
 | `Load` during loading | Queued; the same GUID at the queue tail — merged |
-| `Load` after a pending `Remove` of the same GUID | Runs after the removal — the driver will not find the save (error in the log), `OnLoadComplete` fires |
+| `Load` after a pending `Remove` of the same GUID | Runs after the removal — the driver will not find the save (error in the log); `OnLoaded` fires with `false`, then `OnLoadComplete` |
+| The driver failed to read the save (`IDriver.Load` returned `false`) | The modules' `OnLoad` is called, `OnLoaded` fires with `false`, then `OnLoadComplete` |
+| The driver failed to remove the save (an exception in `IDriver.Remove`) | Error in the log, `OnRemove` does not fire |
+| A save is removed while summaries are read one by one | `TryGetSummary` → `false`; the caller checks an already read summary against `GetIndex(true)` itself |
 | `Remove` with a pending `Save` of the same GUID | The `Save` is cancelled (result `null`), then the removal |
 | `Save` from an `OnSaveRequest` handler | Rejected with an error in the log |
 | Exception in an event handler | Error in the log with the handler name; other subscribers and the queue continue |
 | `GetData` with non-existent `id` | `Log.Print(Error)`, returns empty `Dictionary` |
 | GUID not provided to `Save` | Generated via `Crypto.GetNewGuid()` |
-| Exception in `GetSaveData` / `OnLoad` | `Log.Print(Error)`, Complete event fires; `Save` returns `null` |
-| Write failure swallowed by the driver | `Save` returns the GUID: Core does not learn about the failure — error handling is on the driver side |
+| Exception in `GetSaveData` / `OnLoad` | `Log.Print(Error)`, Complete event fires; `Save` returns `null`, a load reports `false` in `OnLoaded` |
+| The driver failed to write the save (`IDriver.Save` returned `false`) | Error in the log, `OnSaveComplete` fires, `OnSaved` does not; `Save` returns `null` |
+| The save is queued for removal before the write completes | The write runs to the end, `Save` returns the GUID, `OnSaved` does not fire |
 | `ISaveable` not registered | Data not collected/distributed |
 | `SaveSummary` XML serialization | `Date` as `UnixTimestamp` (long), `DateTime.FromFileTimeUtc` |
 | Summary without `<Meta>` (old save, driver without metadata) | `Meta == null`, `GetMeta` returns `null` |
@@ -396,6 +443,7 @@ GlobalSaveController : SystemController<GlobalSaveController, IGlobalSaveDriver>
   ├── write: full serialization
   │    └── error → per module: the failing module is rolled back, the rest are written (until the first clean cycle)
   ├── OnChanged(IReadOnlyList<Type>)          ← one notification per write (rolled-back modules included)
+  ├── OnWritten(IReadOnlyList<Type>)          ← next, only on a successful write (rolled-back modules excluded)
   └── Stopping → write pending changes + backup copy (one per launch)
 
 IGlobalData  [POCO]
@@ -433,7 +481,7 @@ The container is one XML for all modules. If one module's data does not fit into
 3. A failing module — an error in the log (key, type, reason) and a rollback in the same instance: defaults, then the previous version is uploaded, as on load. No previous version — defaults remain.
 4. The container is built from valid data and written: the other modules are written as usual.
 5. An error flag is raised: the following writes go straight to the per-module path until the first cycle without failures.
-6. Rolled-back modules are included in that write's `OnChanged` — subscribers reread the data. A rollback during the backup copy (`Stopping`) raises a separate `OnChanged`.
+6. Rolled-back modules are included in that write's `OnChanged` — subscribers reread the data. They are absent from `OnWritten`: their changes are not written. A rollback during the backup copy (`Stopping`) raises a separate `OnChanged`.
 
 The source of the previous version is the `GlobalSaveRollbackFromMemory` setting:
 
@@ -465,6 +513,7 @@ Fail-fast: loading stops (`App.Exit()`), the gate does not open, writing is bloc
 | `ResetAll()` | Same for all modules |
 | `OnInit` / `IsInit` | Readiness gate and flag (storage has been read) |
 | `OnChanged` | Changes written: module types, rolled-back ones included. Fires regardless of write success |
+| `OnWritten` | Changes have reached the storage: module types, rolled-back ones excluded. Only on a successful write, after `OnChanged`. A module whose previous write failed is listed in the first successful one |
 | `Modules` | Modules by key — for tooling |
 
 ### Data module: guide for authors
@@ -535,5 +584,5 @@ Rules:
 | Module data does not fit into the container | Error logged, the module is rolled back to its previous version, the rest are written; the module type is in `OnChanged` |
 | Failure on every write (a source keeps sending a bad string) | Every write — an error in the log and a rollback; the storage is written, the log names the culprit |
 | Module does not fit into the container even with defaults | Error logged; the module is left out of the container, its data in the file is lost on this write |
-| Driver write or container packing error | Error logged; data stays in memory, the next commit retries; `OnChanged` still fires |
+| Driver write or container packing error | Error logged; data stays in memory, the next commit retries; `OnChanged` still fires, `OnWritten` does not |
 | Restart without domain reload | Module instances are kept, values are reset to defaults before reading |

@@ -21,10 +21,9 @@ namespace Vortex.Sdk.ShopSystem.Model
         public DeliveryLogic DeliveryLogic { get; protected set; }
 
         /// <summary>
-        /// Опциональная логика подтверждения намерения покупки (UI-диалог, серверный ack и т.п.).
-        /// null — подтверждение не требуется, покупка идёт сразу. Гейт перед оплатой: false →
-        /// покупка не начинается (Failed сюда не относится — в <see cref="Controllers.ShopController"/>
-        /// это NotStarted). Необязательна, в отличие от Payment/Delivery — в проверке «сломан ли товар»
+        /// Опциональная логика подтверждения намерения покупки (например, UI-диалог).
+        /// null — подтверждение не требуется, покупка идёт сразу. Гейт перед оплатой: без согласия
+        /// покупка не начинается и остаётся NotStarted. Необязательна, в отличие от Payment/Delivery — в проверке «сломан ли товар»
         /// не участвует.
         /// </summary>
         public ConfirmationLogic ConfirmationLogic { get; protected set; }

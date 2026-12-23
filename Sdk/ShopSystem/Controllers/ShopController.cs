@@ -11,13 +11,14 @@ using Vortex.Core.System.Abstractions;
 using Vortex.Core.System.ProcessInfo;
 using Vortex.Sdk.ShopSystem.Bus;
 using Vortex.Sdk.ShopSystem.Model;
+using Vortex.Sdk.ShopSystem.Model.Logics;
 
 namespace Vortex.Sdk.ShopSystem.Controllers
 {
     /// <summary>
     /// Драйвер магазина (<see cref="IShopController"/> для <see cref="ShopBus"/>): стейт-машина покупки
-    /// поверх каталога и логик оплаты/выдачи. Держит один активный интерактивный процесс за раз
-    /// (см. <see cref="IsBusy"/>) с общим токеном отмены; журнал/индексы ведёт через
+    /// поверх каталога и логик оплаты/выдачи. Проводка синхронная — операция целиком проходит внутри вызова;
+    /// вложенная операция (из подписчика событий магазина) отклоняется. Журнал/индексы ведёт через
     /// <see cref="ShopOperationsBus"/>.
     /// </summary>
     public class ShopController : Singleton<ShopController>, IShopController, IProcess
@@ -55,18 +56,9 @@ namespace Vortex.Sdk.ShopSystem.Controllers
 
         private Dictionary<string, ShopItemModel> _shopItems;
 
-        // Общий токен отмены: один активный интерактивный процесс за раз (Buy/Confirm/Retry).
-        // Восстановление после загрузки идёт на локальном токене и под эту отмену не попадает.
-        private CancellationTokenSource _cts;
-        private UniTask _running;
-        private string _activeGuid;
-
-        /// <summary>
-        /// Идёт ли сейчас интерактивный процесс. Форсирует модель «один активный процесс»:
-        /// новый Buy/Confirm/Retry отбивается, пока предыдущий не завершился (защита от двойного вызова).
-        /// Публичен для внешней пред-проверки — вызывающий сам разделяет реакцию на «занято».
-        /// </summary>
-        public bool IsBusy => _activeGuid != null;
+        // Идёт операция. Поднят только на время синхронного вызова: защищает покупку от операций, вызванных из
+        // подписчиков её же событий (например, отмена на Paid дала бы и возврат, и выдачу).
+        private bool _inOperation;
 
         /// <summary>
         /// Инициализация драйвера: наполнение каталога товарами из Database. Вызывается автоматически
@@ -77,47 +69,21 @@ namespace Vortex.Sdk.ShopSystem.Controllers
             //OnInit вызывается после завершения асинхронной загрузки данных
         }
 
-        /// <summary>
-        /// Отключение драйвера от шины. Гасит идущий процесс: иначе при горячей смене драйвера покупка
-        /// продолжила бы работать на отключённом контроллере и писать в журнал уже другой сессии.
-        /// </summary>
-        public void Destroy() => _cts?.Cancel();
-
-        /// <summary>
-        /// Покупка товара по guid. Отбивается при занятости (<see cref="IsBusy"/>) и на неизвестном товаре
-        /// (оба → null). Товар без обязательных логик закрывается как Failed без списания. Иначе — заводит
-        /// заказ и прогоняет процесс до терминала/равновесия. Возвращает модель операции.
-        /// </summary>
-        public async UniTask<ShopOperation> Buy(string itemGuid, int count)
+        /// <summary>Отключение драйвера от шины. Незавершённых операций между вызовами нет — гасить нечего.</summary>
+        public void Destroy()
         {
-            if (IsBusy)
-            {
-                Debug.LogWarning("[ShopController] Busy: покупка отклонена, идёт другой процесс");
-                return null;
-            }
-
-            var item = GetItem(itemGuid);
-            if (item == null) return null;
-
-            if (IsMisconfigured(item))
-                return FailMisconfigured(item, count);
-
-            var operation = MakeNewOperation(item, count);
-            await Launch(operation, ct => RunProcess(item, operation, ct));
-            return operation;
         }
 
         /// <summary>
-        /// Синхронная fire-and-forget обёртка над <see cref="Buy"/> (процесс через Forget + лог исключений).
-        /// Возвращает модель операции сразу; правила отбоя те же, что у <see cref="Buy"/>.
+        /// Покупка товара по guid. Отбивается изнутри другой операции и на неизвестном товаре (оба → null).
+        /// Товар без обязательных логик закрывается как Failed без списания. Провал предпроверки → NotStarted.
+        /// Без логики подтверждения покупка проводится сразу; с ней — отдаётся запрос, а покупка проводится
+        /// по согласию, до него операция остаётся NotStarted.
         /// </summary>
-        public ShopOperation BuyForget(string itemGuid, int count)
+        public ShopOperation Buy(string itemGuid, int count)
         {
-            if (IsBusy)
-            {
-                Debug.LogWarning("[ShopController] Busy: покупка отклонена, идёт другой процесс");
+            if (IsRejected("покупка"))
                 return null;
-            }
 
             var item = GetItem(itemGuid);
             if (item == null) return null;
@@ -126,119 +92,130 @@ namespace Vortex.Sdk.ShopSystem.Controllers
                 return FailMisconfigured(item, count);
 
             var operation = MakeNewOperation(item, count);
-            Launch(operation, ct => RunProcess(item, operation, ct)).Forget(Debug.LogException);
+            if (item.ConfirmationLogic == null)
+            {
+                Run("покупка", () => Purchase(item, operation));
+                return operation;
+            }
+
+            //Подтверждение — после платёжеспособности и места: незачем спрашивать о покупке, которая не пройдёт
+            var allowed = false;
+            Run("покупка", () => allowed = CanPurchase(item, operation));
+            if (allowed)
+                item.ConfirmationLogic.Request(item.GuidPreset, count,
+                    () => Run("покупка", () => Purchase(item, operation)));
 
             return operation;
         }
 
         /// <summary>
         /// Прогон открытой покупки до терминала/равновесия. Точка входа восстановления после загрузки.
-        /// Работает на локальном токене — на этапе восстановления внешняя отмена не подключается.
         /// </summary>
-        public async UniTask Processing(ShopOperation operation, ShopItemModel item = null)
+        public void Processing(ShopOperation operation)
         {
-            item ??= GetItem(operation.ItemGuid);
+            var item = GetItem(operation.ItemGuid);
             if (item == null || IsMisconfigured(item))
             {
-                //Товар пропал/сломан к моменту восстановления — не гоняем цикл (иначе NRE в логиках).
+                //Товар пропал/сломан к моменту восстановления — не прогоняем (иначе NRE в логиках).
                 //Покупку оставляем в текущем состоянии для ручного разбора.
                 Debug.LogError($"[ShopController] Restore {operation.PurchaseGuid}: товар недоступен или без логик");
                 return;
             }
 
-            using var cts = new CancellationTokenSource();
-            try
-            {
-                await ProcessLoop(operation, cts.Token, item);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-            }
+            Run("доигрывание покупки", () => Advance(item, operation));
         }
 
         /// <summary>
         /// Подтверждение получения игроком покупки в состоянии Ready. Инициирует реальную выдачу
         /// (<see cref="MakeDeliveryForReady"/>, без правил AfterpayMode). При недоступной выдаче покупка
-        /// остаётся Ready. Отбивается при занятости и неверном состоянии.
+        /// остаётся Ready. Отбивается изнутри другой операции и при неверном состоянии.
         /// </summary>
-        public async UniTask ConfirmDelivery(ShopOperation operation, ShopItemModel item = null)
+        public void ConfirmDelivery(ShopOperation operation)
         {
-            if (IsBusy)
-            {
-                Debug.LogWarning("[ShopController] Busy: подтверждение отклонено, идёт другой процесс");
-                return;
-            }
-
             if (operation.State.Value != PurchaseState.Ready)
             {
                 Debug.LogError("[ShopController] Wrong state of operation for ConfirmDelivery");
                 return;
             }
 
-            await Launch(operation, ct => MakeDeliveryForReady(operation, ct, item));
+            var item = GetItem(operation.ItemGuid);
+            if (item == null) return;
+
+            Run("подтверждение выдачи", () => MakeDeliveryForReady(item, operation));
         }
 
         /// <summary>
         /// Повтор выдачи для покупки в состоянии Pending (после сорванной автовыдачи). При успехе —
-        /// Delivered, иначе остаётся Pending. Отбивается при занятости и неверном состоянии.
+        /// Delivered, иначе — по политике. Отбивается изнутри другой операции и при неверном состоянии.
         /// </summary>
-        public async UniTask RetryDelivery(ShopOperation operation, ShopItemModel item = null)
+        public void RetryDelivery(ShopOperation operation)
         {
-            if (IsBusy)
-            {
-                Debug.LogWarning("[ShopController] Busy: повтор выдачи отклонён, идёт другой процесс");
-                return;
-            }
-
             if (operation.State.Value != PurchaseState.Pending)
             {
                 Debug.LogError("[ShopController] Wrong state of operation for RetryDelivery");
                 return;
             }
 
-            await Launch(operation, ct => MakeDelivery(operation, ct, item));
+            var item = GetItem(operation.ItemGuid);
+            if (item == null) return;
+
+            Run("повтор выдачи", () => MakeDelivery(item, operation));
         }
 
         /// <summary>
-        /// Внешняя отмена покупки. Если по этой покупке идёт процесс — прерывает его и ждёт размотки
-        /// до чистой границы состояния, затем по финальному состоянию: оплата проведена
-        /// (Paid/Ready/Pending) — возврат через <see cref="Refund"/> (при отказе возврата покупка
-        /// закрывается как Failed); ещё не оплачено (Ordered) — закрытие как Cancelled;
-        /// терминальное — ничего.
+        /// Отмена открытой покупки: оплата проведена (Paid/Ready/Pending) — возврат через
+        /// <see cref="Refund"/> (при отказе возврата покупка закрывается как Failed); ещё не оплачено
+        /// (Ordered) — закрытие как Cancelled; не начата или терминальна — ничего.
         /// </summary>
-        public async UniTask CancelWithRefund(ShopOperation operation)
+        public void CancelWithRefund(ShopOperation operation)
         {
-            if (_cts != null && _activeGuid == operation.PurchaseGuid)
+            Run("отмена", () =>
             {
-                _cts.Cancel();
-                try
+                switch (operation.State.Value)
                 {
-                    await _running;
+                    case PurchaseState.Paid:
+                    case PurchaseState.Ready:
+                    case PurchaseState.Pending:
+                        var item = GetItem(operation.ItemGuid);
+                        if (item != null)
+                            Refund(item, operation);
+                        break;
+                    case PurchaseState.Ordered:
+                        Commit(operation, PurchaseState.Cancelled);
+                        break;
+                    default:
+                        // Delivered / Refunded / Cancelled / Failed / NotStarted — отменять нечего
+                        break;
                 }
-                catch (OperationCanceledException)
-                {
-                }
-            }
+            });
+        }
 
-            switch (operation.State.Value)
+        /// <summary>
+        /// Совместная проверка списка логик — та же, что у набора (<see cref="BundleDelivery"/>). Состояние не
+        /// меняет, поэтому изнутри другой операции не отбивается.
+        /// </summary>
+        public bool CanDeliver(string itemGuid, IReadOnlyList<DeliveryLogic> logics, int count) =>
+            new BundleDelivery(logics).CanDelivery(itemGuid, count);
+
+        /// <summary>
+        /// Выдача списка логик вне покупки. Операция для логик создаётся здесь и наружу не уходит: в журнал не
+        /// пишется, остаётся NotStarted. Отбивается изнутри другой операции.
+        /// </summary>
+        public bool Deliver(string itemGuid, IReadOnlyList<DeliveryLogic> logics, int count)
+        {
+            var bundle = new BundleDelivery(logics);
+            var operation = new ShopOperation
             {
-                case PurchaseState.Paid:
-                case PurchaseState.Ready:
-                case PurchaseState.Pending:
-                    await Refund(operation);
-                    break;
-                case PurchaseState.Ordered:
-                    operation.SetState(PurchaseState.Cancelled);
-                    ShopOperationsBus.MakeRecord(operation);
-                    break;
-                default:
-                    // Delivered / Refunded / Cancelled / Failed / NotStarted — отменять нечего
-                    break;
-            }
+                PurchaseGuid = Crypto.GetNewGuid(),
+                ItemGuid = itemGuid,
+                BuyValue = bundle.GetCount(),
+                RequestedCount = count
+            };
+
+            var delivered = false;
+            Run("выдача вне покупки",
+                () => delivered = bundle.CanDelivery(itemGuid, count) && bundle.MakeDelivery(operation));
+            return delivered;
         }
 
         /// <summary>
@@ -251,135 +228,115 @@ namespace Vortex.Sdk.ShopSystem.Controllers
         }
 
         /// <summary>
-        /// Обёртка запуска интерактивного процесса: заводит общий токен отмены и трек активной покупки,
-        /// чтобы <see cref="CancelWithRefund"/> мог прервать именно её. Отмена гасится тихо — финальный
-        /// статус доводит вызвавший CancelWithRefund.
+        /// Провести операцию. Исключение (логики или подписчика) останавливает её и пишется в лог: покупка
+        /// остаётся в последнем состоянии, открытая — доигрывается при загрузке.
         /// </summary>
-        private async UniTask Launch(ShopOperation operation, Func<CancellationToken, UniTask> process)
+        private void Run(string action, Action step)
         {
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            _activeGuid = operation.PurchaseGuid;
-            _running = process(cts.Token).Preserve();
+            if (IsRejected(action))
+                return;
 
+            _inOperation = true;
             try
             {
-                await _running;
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            finally
-            {
-                if (_activeGuid == operation.PurchaseGuid) _activeGuid = null;
-                if (ReferenceEquals(_cts, cts)) _cts = null;
-                cts.Dispose();
-            }
-        }
-
-        /// <summary>
-        /// Полный цикл новой покупки: предпроверки оплаты и выдачи (провал → NotStarted, без записи),
-        /// фиксация заказа в журнал и прогон стейт-машины. Отмена (OCE) гасится тихо — статус доводит
-        /// <see cref="CancelWithRefund"/>; прочие исключения логируются.
-        /// </summary>
-        private async UniTask RunProcess(ShopItemModel item, ShopOperation operation, CancellationToken ct)
-        {
-            try
-            {
-                //Первичная проверка возможности покупки
-                if (!await item.PaymentLogic.CanPay(item.GuidPreset, operation.RequestedCount, ct))
-                {
-                    operation.SetState(PurchaseState.NotStarted);
-                    return;
-                }
-
-                if (!await item.DeliveryLogic.CanDelivery(item.GuidPreset, operation.RequestedCount, ct))
-                {
-                    operation.SetState(PurchaseState.NotStarted);
-                    return;
-                }
-
-                //Подтверждение намерения — последняя предпроверка (после платёжеспособности и места), до
-                //фиксации заказа. Опционально: null-логика = без подтверждения. Отказ → NotStarted, в журнал
-                //не пишется. Живёт только здесь, в пути покупки, — Can* дёргаются витриной спекулятивно, а
-                //сюда попадает лишь реальная покупка, поэтому тяжёлая/сетевая проверка здесь безопасна.
-                if (item.ConfirmationLogic != null &&
-                    !await item.ConfirmationLogic.Confirm(item.GuidPreset, operation.RequestedCount, ct))
-                {
-                    operation.SetState(PurchaseState.NotStarted);
-                    return;
-                }
-
-                //Фиксируем факт заказа, запускаем процесс
-                ShopOperationsBus.MakeRecord(operation);
-                await ProcessLoop(operation, ct, item);
-            }
-            catch (OperationCanceledException)
-            {
-                //Прервано внешней отменой — финальный статус доводит CancelWithRefund
+                step();
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
             }
-        }
-
-        /// <summary>
-        /// Цикл продвижения покупки. Останавливается на терминальном состоянии, равновесии (Ready/Pending)
-        /// или отмене токена. Фактически циклятся только Ordered и Paid.
-        /// </summary>
-        private async UniTask ProcessLoop(ShopOperation operation, CancellationToken ct, ShopItemModel item = null)
-        {
-            while (operation.State is not
-                   {
-                       Value: PurchaseState.NotStarted
-                       or PurchaseState.Cancelled
-                       or PurchaseState.Failed
-                       or PurchaseState.Delivered
-                       or PurchaseState.Refunded
-                   })
+            finally
             {
-                //Ready — состояние ожидания игрока: автопрогон (восстановление) его не двигает.
-                //Выдачу из Ready инициирует только явный ConfirmDelivery (вне цикла).
-                if (operation.State.Value == PurchaseState.Ready)
-                    break;
-
-                ct.ThrowIfCancellationRequested();
-                await NextStep(operation, ct, item);
-
-                //Прерывание для равновесных состояний (одна попытка до фиксации)
-                if (operation.State is
-                    {
-                        Value: PurchaseState.Ready
-                        or PurchaseState.Pending
-                    }) break;
+                _inOperation = false;
             }
         }
 
-        /// <summary>
-        /// Один шаг стейт-машины по текущему состоянию: Ordered → оплата, Paid/Ready/Pending → выдача,
-        /// терминальные — no-op. Вызывается циклом <see cref="ProcessLoop"/>.
-        /// </summary>
-        private async UniTask NextStep(ShopOperation operation, CancellationToken ct, ShopItemModel item = null)
+        /// <summary>Операция вызвана изнутри другой — отклоняется с предупреждением.</summary>
+        private bool IsRejected(string action)
         {
-            item ??= GetItem(operation.ItemGuid);
-            if (item == null) return;
+            if (_inOperation)
+                Debug.LogWarning($"[ShopController] Отклонено ({action}): идёт другая операция магазина");
+            return _inOperation;
+        }
 
-            switch (operation.State.Value)
+        /// <summary>
+        /// Предпроверка покупки: оплата, затем выдача. Состояние не меняет, в журнал не пишет.
+        /// </summary>
+        private static bool CanPurchase(ShopItemModel item, ShopOperation operation) =>
+            item.PaymentLogic.CanPay(item.GuidPreset, operation.RequestedCount) &&
+            item.DeliveryLogic.CanDelivery(item.GuidPreset, operation.RequestedCount);
+
+        /// <summary>
+        /// Полный цикл новой покупки: предпроверки (провал → остаётся NotStarted, без записи), фиксация
+        /// заказа в журнал и прогон стейт-машины. Предпроверки идут и после подтверждения: пока окно было
+        /// открыто, валюта и место могли измениться.
+        /// </summary>
+        private static void Purchase(ShopItemModel item, ShopOperation operation)
+        {
+            if (!CanPurchase(item, operation))
+                return;
+
+            Commit(operation, PurchaseState.Ordered);
+            Advance(item, operation);
+        }
+
+        /// <summary>
+        /// Продвижение покупки: Ordered → оплата, Paid/Pending → выдача. Каждый шаг — не больше одного раза.
+        /// Ready не двигается: выдачу из него инициирует только явный <see cref="ConfirmDelivery"/>.
+        /// </summary>
+        private static void Advance(ShopItemModel item, ShopOperation operation)
+        {
+            if (operation.State.Value == PurchaseState.Ordered)
+                MakePayment(item, operation);
+
+            if (operation.State.Value is PurchaseState.Paid or PurchaseState.Pending)
+                MakeDelivery(item, operation);
+        }
+
+        /// <summary>
+        /// Оплата заказа (Ordered): успех → Paid, отказ логики → Cancelled (списания нет). Оба исхода
+        /// фиксируются в журнал.
+        /// </summary>
+        private static void MakePayment(ShopItemModel item, ShopOperation operation) =>
+            Commit(operation, item.PaymentLogic.MakePay(operation) ? PurchaseState.Paid : PurchaseState.Cancelled);
+
+        /// <summary>
+        /// Автоматическая выдача из Paid/Pending с применением политики <see cref="AfterpayMode"/>:
+        /// под Ready-режимом свежий Paid уводится в Ready (без попытки выдачи); недоступная выдача и
+        /// сорвавшаяся попытка обрабатываются одинаково — Pending / откат через <see cref="Refund"/>;
+        /// при успехе — Delivered. Confirm-путь идёт отдельно (<see cref="MakeDeliveryForReady"/>) и сюда не
+        /// заходит.
+        /// </summary>
+        private static void MakeDelivery(ShopItemModel item, ShopOperation operation)
+        {
+            var mode = ShopBus.Settings.AfterpayMode;
+            var isPaid = operation.State.Value == PurchaseState.Paid;
+
+            //AfterpayMode.Ready: автовыдачи нет — свежий Paid уводим в Ready, не пытаясь выдать.
+            //Реальную выдачу инициирует игрок через ConfirmDelivery.
+            if (isPaid && mode == AfterpayMode.Ready)
             {
-                case PurchaseState.Ordered:
-                    await MakePayment(item, operation, ct);
+                Commit(operation, PurchaseState.Ready);
+                return;
+            }
+
+            if (TryDeliver(item, operation))
+            {
+                Commit(operation, PurchaseState.Delivered);
+                return;
+            }
+
+            switch (mode)
+            {
+                case AfterpayMode.Pending:
+                    if (isPaid)
+                        Commit(operation, PurchaseState.Pending);
                     break;
-                case PurchaseState.Paid:
-                case PurchaseState.Ready:
-                case PurchaseState.Pending:
-                    await MakeDelivery(operation, ct, item);
+                case AfterpayMode.Rollback:
+                    Refund(item, operation);
                     break;
-                case PurchaseState.Delivered:
-                case PurchaseState.Refunded:
-                case PurchaseState.NotStarted:
-                case PurchaseState.Cancelled:
-                case PurchaseState.Failed:
+                case AfterpayMode.Ready:
+                    //Сюда попадает только Pending при смене политики — состояние не трогаем.
                     break;
                 default:
                     throw new ArgumentOutOfRangeException();
@@ -387,166 +344,40 @@ namespace Vortex.Sdk.ShopSystem.Controllers
         }
 
         /// <summary>
-        /// Оплата заказа (Ordered): успех → Paid, отказ логики → Cancelled (списания нет). Оба исхода
-        /// фиксируются в журнал.
+        /// Выдача по явному подтверждению игрока (из Ready) — без политики <see cref="AfterpayMode"/>:
+        /// доступна выдача → Delivered, иначе покупка остаётся Ready (игрок повторит).
         /// </summary>
-        private async UniTask MakePayment(ShopItemModel item, ShopOperation operation, CancellationToken ct)
+        private static void MakeDeliveryForReady(ShopItemModel item, ShopOperation operation)
         {
-            if (!await item.PaymentLogic.MakePay(operation, ct))
-            {
-                operation.SetState(PurchaseState.Cancelled);
-                ShopOperationsBus.MakeRecord(operation);
-                return;
-            }
+            if (TryDeliver(item, operation))
+                Commit(operation, PurchaseState.Delivered);
+        }
 
-            operation.SetState(PurchaseState.Paid);
+        /// <summary>Выдать, если выдача сейчас возможна.</summary>
+        private static bool TryDeliver(ShopItemModel item, ShopOperation operation) =>
+            item.DeliveryLogic.CanDelivery(item.GuidPreset, operation.RequestedCount) &&
+            item.DeliveryLogic.MakeDelivery(operation);
+
+        /// <summary>
+        /// Возврат оплаты. <b>Всегда</b> терминализует покупку: успех → Refunded, отказ логики → Failed
+        /// («ни выдать, ни вернуть» — покупка попадает в разбор через GetStuck). Вызывается из Rollback-ветки
+        /// выдачи и из <see cref="CancelWithRefund"/>.
+        /// </summary>
+        private static void Refund(ShopItemModel item, ShopOperation operation) =>
+            Commit(operation, item.PaymentLogic.MakeRefund(operation) ? PurchaseState.Refunded : PurchaseState.Failed);
+
+        /// <summary>Переход состояния с фиксацией в журнале.</summary>
+        private static void Commit(ShopOperation operation, PurchaseState state)
+        {
+            operation.SetState(state);
             ShopOperationsBus.MakeRecord(operation);
         }
 
         /// <summary>
-        /// Автоматическая выдача из Paid/Pending с применением политики <see cref="AfterpayMode"/>:
-        /// под Ready-режимом свежий Paid уводится в Ready (без попытки выдачи); недоступная выдача и
-        /// сорвавшаяся попытка обрабатываются одинаково — Pending / откат через <see cref="Refund"/>;
-        /// при успехе — Delivered. Отмену (OCE) пробрасывает наверх (в цикл/Launch), прочие исключения
-        /// логирует. Confirm-путь идёт отдельно (<see cref="MakeDeliveryForReady"/>) и сюда не заходит.
-        /// </summary>
-        private async UniTask MakeDelivery(ShopOperation operation, CancellationToken ct, ShopItemModel item = null)
-        {
-            try
-            {
-                var state = operation.State.Value;
-                if (state is not (PurchaseState.Ready or PurchaseState.Pending or PurchaseState.Paid))
-                {
-                    Debug.LogError("[ShopController] Wrong state of operation for Deliver");
-                    return;
-                }
-
-                item ??= GetItem(operation.ItemGuid);
-                if (item == null) return;
-
-                var settings = ShopBus.Settings;
-
-                //AfterpayMode.Ready: автовыдачи нет — свежий Paid уводим в Ready, не пытаясь выдать.
-                //Реальную выдачу инициирует игрок через ConfirmDelivery (там state уже Ready → сюда не попадёт).
-                if (state == PurchaseState.Paid && settings.AfterpayMode == AfterpayMode.Ready)
-                {
-                    operation.SetState(PurchaseState.Ready);
-                    ShopOperationsBus.MakeRecord(operation);
-                    return;
-                }
-
-                if (!await item.DeliveryLogic.CanDelivery(item.GuidPreset, operation.RequestedCount, ct)
-                    || !await item.DeliveryLogic.MakeDelivery(operation, ct))
-                {
-                    switch (settings.AfterpayMode)
-                    {
-                        case AfterpayMode.Pending:
-                            if (operation.State.Value == PurchaseState.Paid)
-                            {
-                                operation.SetState(PurchaseState.Pending);
-                                ShopOperationsBus.MakeRecord(operation);
-                            }
-
-                            break;
-                        case AfterpayMode.Rollback:
-                            await Refund(operation, item);
-                            break;
-                        case AfterpayMode.Ready:
-                            //Paid под этим режимом ушёл в Ready ранним выходом, а путь из Ready идёт через
-                            //MakeDeliveryForReady. Сюда попадает только Pending при смене политики —
-                            //состояние не трогаем, цикл остановится на равновесии.
-                            break;
-                        default:
-                            throw new ArgumentOutOfRangeException();
-                    }
-
-                    return;
-                }
-
-
-                operation.SetState(PurchaseState.Delivered);
-                ShopOperationsBus.MakeRecord(operation);
-            }
-            catch (OperationCanceledException)
-            {
-                //Отмена должна размотаться наверх (в цикл / Launch), а не гаситься здесь
-                throw;
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-            }
-        }
-
-        /// <summary>
-        /// Выдача по явному подтверждению игрока (из Ready) — без политики <see cref="AfterpayMode"/>:
-        /// доступна выдача → Delivered, иначе покупка остаётся Ready (игрок повторит). Отмену пробрасывает
-        /// наверх, прочие исключения логирует.
-        /// </summary>
-        private async UniTask MakeDeliveryForReady(ShopOperation operation, CancellationToken ct,
-            ShopItemModel item = null)
-        {
-            try
-            {
-                var state = operation.State.Value;
-                if (state is not PurchaseState.Ready)
-                {
-                    Debug.LogError("[ShopController] Wrong state of operation for Deliver");
-                    return;
-                }
-
-                item ??= GetItem(operation.ItemGuid);
-                if (item == null) return;
-
-                if (!await item.DeliveryLogic.CanDelivery(item.GuidPreset, operation.RequestedCount, ct))
-                    return;
-
-                if (!await item.DeliveryLogic.MakeDelivery(operation, ct))
-                    return;
-
-                operation.SetState(PurchaseState.Delivered);
-                ShopOperationsBus.MakeRecord(operation);
-            }
-            catch (OperationCanceledException)
-            {
-                //Отмена должна размотаться наверх (в цикл / Launch), а не гаситься здесь
-                throw;
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-            }
-        }
-
-        /// <summary>
-        /// Возврат оплаты. Компенсирующее действие — не завязано на токен отмены, обязано отработать
-        /// до конца и <b>всегда</b> терминализует покупку: успех → Refunded, отказ логики → Failed
-        /// («ни выдать, ни вернуть» — покупка попадает в разбор через GetStuck). Терминализация
-        /// обязательна: без неё автопрогон зациклится на неизменном состоянии.
-        /// Вызывается из Rollback-ветки выдачи и из <see cref="CancelWithRefund"/>.
-        /// </summary>
-        private async UniTask Refund(ShopOperation operation, ShopItemModel item = null)
-        {
-            item ??= GetItem(operation.ItemGuid);
-            if (item == null) return;
-
-            if (await item.PaymentLogic.MakeRefund(operation))
-            {
-                operation.SetState(PurchaseState.Refunded);
-                ShopOperationsBus.MakeRecord(operation);
-            }
-            else
-            {
-                operation.SetState(PurchaseState.Failed);
-                ShopOperationsBus.MakeRecord(operation);
-            }
-        }
-
-        /// <summary>
-        /// Заводит новую операцию (Ordered) с новым PurchaseGuid и опорными значениями оплаты/выдачи
+        /// Заводит новую операцию (NotStarted) с новым PurchaseGuid и опорными значениями оплаты/выдачи
         /// из логик товара. Вызывается только для валидного товара (см. <see cref="IsMisconfigured"/>).
         /// </summary>
-        private ShopOperation MakeNewOperation(ShopItemModel item, int count)
+        private static ShopOperation MakeNewOperation(ShopItemModel item, int count)
         {
             var operation = new ShopOperation()
             {
@@ -581,8 +412,7 @@ namespace Vortex.Sdk.ShopSystem.Controllers
                 ItemGuid = item.GuidPreset,
                 RequestedCount = count
             };
-            operation.SetState(PurchaseState.Failed);
-            ShopOperationsBus.MakeRecord(operation);
+            Run("покупка", () => Commit(operation, PurchaseState.Failed));
             return operation;
         }
 

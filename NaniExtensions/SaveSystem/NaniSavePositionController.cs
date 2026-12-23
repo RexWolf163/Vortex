@@ -27,13 +27,24 @@ namespace Vortex.NaniExtensions.SaveSystem
 
         private static readonly HashSet<string> PendingKeys = new(StringComparer.Ordinal);
 
+        /// <summary>Сейвы до начала записи: записанный — тот, которого среди них нет</summary>
+        private static readonly HashSet<string> SavesBefore = new(StringComparer.Ordinal);
+
         [RuntimeInitializeOnLoadMethod]
         private static void Init()
         {
             SaveController.OnSaveRequest -= OnSaveRequest;
+            SaveController.OnSaveStart -= OnSaveStart;
             SaveController.OnSaveComplete -= OnSaveComplete;
             SaveController.OnSaveRequest += OnSaveRequest;
+            SaveController.OnSaveStart += OnSaveStart;
             SaveController.OnSaveComplete += OnSaveComplete;
+        }
+
+        private static void OnSaveStart()
+        {
+            SavesBefore.Clear();
+            SavesBefore.UnionWith(SaveController.GetIndex(true).Keys);
         }
 
         private static void OnSaveRequest()
@@ -107,19 +118,11 @@ namespace Vortex.NaniExtensions.SaveSystem
             if (PendingKeys.Count == 0)
                 return;
 
-            var allowed = NaniWrapper.SavePositionAllowed;
-            var toRemove = new List<string>();
-            foreach (var pair in SaveController.GetIndex())
-            {
-                var key = pair.Value.GetMeta(MetaKey);
-                if (key == null || !PendingKeys.Remove(key))
-                    continue;
-                if (!allowed)
-                    toRemove.Add(pair.Key);
-            }
-
-            // Удаление — после перебора индекса: очередь может исполнить его сразу и изменить индекс
-            foreach (var guid in toRemove)
+            // Завершение приходит и без GUID, и до OnSaved: удаление обязано встать в очередь раньше него, иначе
+            // подписчики OnSaved сочтут сейв состоявшимся
+            var guid = FindSaved();
+            SaveController.ReleaseSummaries();
+            if (guid != null && !NaniWrapper.SavePositionAllowed)
             {
                 Debug.LogWarning($"[NaniSavePosition] Сейв {guid} удалён: точка сохранения погасла до конца записи — позиция не подтверждена.");
                 SaveController.Remove(guid).Forget();
@@ -127,6 +130,31 @@ namespace Vortex.NaniExtensions.SaveSystem
 
             if (SaveController.State == SaveControllerStates.Idle)
                 PendingKeys.Clear();
+        }
+
+        /// <summary>
+        /// Записанный сейв с ожидающим ключом; ключ снимается. Новый сейв находится по индексу, без чтения остальных
+        /// сводок; прежние просматриваются, только если нового нет, — перезапись слота. <c>null</c> — не найден.
+        /// </summary>
+        private static string FindSaved()
+        {
+            var saves = SaveController.GetIndex(true).Keys;
+            foreach (var guid in saves)
+                if (!SavesBefore.Contains(guid))
+                    return TakePendingKey(guid) ? guid : null;
+
+            foreach (var guid in saves)
+                if (TakePendingKey(guid))
+                    return guid;
+            return null;
+        }
+
+        private static bool TakePendingKey(string guid)
+        {
+            if (!SaveController.TryGetSummary(guid, out var summary))
+                return false;
+            var key = summary.GetMeta(MetaKey);
+            return key != null && PendingKeys.Remove(key);
         }
     }
 }

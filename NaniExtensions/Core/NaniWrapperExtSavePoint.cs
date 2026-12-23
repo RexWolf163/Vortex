@@ -25,6 +25,7 @@ namespace Vortex.NaniExtensions.Core
                 InvertedSavePoints.Lock(holder);
             else
                 SavePoints.Lock(holder);
+            RefreshSaveLock();
         }
 
         /// <summary>
@@ -34,6 +35,7 @@ namespace Vortex.NaniExtensions.Core
         {
             SavePoints.Unlock(holder);
             InvertedSavePoints.Unlock(holder);
+            RefreshSaveLock();
         }
 
         /// <summary>

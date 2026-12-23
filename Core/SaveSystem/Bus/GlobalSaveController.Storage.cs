@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Xml;
 using System.Xml.Serialization;
 using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
@@ -170,7 +171,7 @@ namespace Vortex.Core.SaveSystem.Bus
         {
             var container = new GlobalContainer();
             foreach (var pair in ByKey)
-                container.Modules.Add(new SaveData { Id = pair.Key, Data = pair.Value.SerializeProperties() });
+                container.Modules.Add(new SaveData { Id = pair.Key, Data = SerializeModule(pair.Value) });
 
             var packed = Pack(container);
             RememberValid(container);
@@ -216,6 +217,18 @@ namespace Vortex.Core.SaveSystem.Bus
         }
 
         /// <summary>
+        /// Данные модуля, пригодные для XML 1.0. Недопустимый символ — исключение: сериализатор контейнера пишет
+        /// управляющие символы без ошибки, но прочитать такой контейнер уже нельзя — терялись бы данные всех модулей.
+        /// </summary>
+        private static string SerializeModule(IGlobalData module)
+        {
+            var data = module.SerializeProperties();
+            if (data != null)
+                XmlConvert.VerifyXmlChars(data);
+            return data;
+        }
+
+        /// <summary>
         /// Данные модуля и проверка тем же сериализатором контейнера (контейнер из одного модуля): ловит ровно то,
         /// что сорвало бы полную запись.
         /// </summary>
@@ -223,7 +236,7 @@ namespace Vortex.Core.SaveSystem.Bus
         {
             try
             {
-                data = module.SerializeProperties();
+                data = SerializeModule(module);
                 var probe = new GlobalContainer();
                 probe.Modules.Add(new SaveData { Id = key, Data = data });
                 using var writer = new StringWriter();
@@ -351,26 +364,32 @@ namespace Vortex.Core.SaveSystem.Bus
             return list;
         }
 
-        /// <summary>Записать основной контейнер. Ошибка — лог; данные остаются в памяти, следующая запись повторит.</summary>
-        private static void WriteMain()
+        /// <summary>
+        /// Записать основной контейнер. Ошибка — лог и <c>false</c>; данные остаются в памяти, следующая запись повторит.
+        /// </summary>
+        private static bool WriteMain()
         {
             if (!HasDriver())
             {
                 Log.Print(LogLevel.Error, "Драйвер глобального хранилища не подключён — запись невозможна", LogTag);
-                return;
+                return false;
             }
 
             try
             {
-                if (!Driver.Write(Encode()))
-                    Log.Print(LogLevel.Error,
-                        "Запись глобального хранилища не удалась — данные в памяти, следующая фиксация повторит запись",
-                        LogTag);
+                if (Driver.Write(Encode()))
+                    return true;
+
+                Log.Print(LogLevel.Error,
+                    "Запись глобального хранилища не удалась — данные в памяти, следующая фиксация повторит запись",
+                    LogTag);
             }
             catch (Exception e)
             {
                 Log.Print(LogLevel.Error, $"Запись глобального хранилища: {e.Message}", LogTag);
             }
+
+            return false;
         }
 
         /// <summary>Одна резервная копия за запуск; при переполнении удаляются самые старые.</summary>

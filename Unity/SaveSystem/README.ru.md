@@ -1,6 +1,6 @@
 # SaveSystem (Unity)
 
-**Namespace:** `Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.FileSystemDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalFileDriver`, `Vortex.Unity.SaveSystem.Presets`, `Vortex.Unity.SaveSystem.View`, `Vortex.Unity.SaveSystem.Editor`
+**Namespace:** `Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.FileSystemDriver`, `Vortex.Unity.SaveSystem.Drivers.SlotFileDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalFileDriver`, `Vortex.Unity.SaveSystem.Presets`, `Vortex.Unity.SaveSystem.View`, `Vortex.Unity.SaveSystem.Editor`
 **Сборка:** `ru.vortex.unity.save`
 **Платформа:** Unity 2021.3+
 
@@ -13,13 +13,14 @@ Unity-слой системы сохранений. Предоставляет �
 Возможности:
 
 - `PlayerPrefsDriver/SaveSystemDriver` — драйвер слотов на `PlayerPrefs`
-- `FileSystemDriver/FileSystemDriver` — драйвер слотов на файловую систему (`FileBus.GetAppPath()/{savesFolder}/`, по умолчанию `Saves`)
+- `FileSystemDriver/FileSystemDriver` — драйвер слотов на файловую систему (`FileBus.GetAppPath()/{savesFolder}/`, по умолчанию `Saves`); сейв — два файла, сводки читаются на старте
+- `SlotFileDriver/SlotFileDriver` — драйвер слотов в той же папке; сейв — один файл, сводки читаются по запросу. Читает и сейвы `FileSystemDriver`
 - `GlobalPrefsDriver`, `GlobalFileDriver` — драйверы глобального хранилища (`GlobalSaveController`)
 - `SavePreset` — XML-сериализуемая обёртка для `SaveFolder[]` (общая для драйверов слотов)
 - `SaveSettings` — общий ассет настроек: папка сейвов, число копий, папка глобального хранилища, список блоков коррекции устаревших сейвов и переключатели метаблоков сводки
 - `UISaveLoadComponent` — MonoBehaviour для отображения прогресса save/load
 - Окно `Tools/Vortex/SaveData/Global Index` — индекс модулей глобального хранилища; в Play Mode — текущие значения с правкой на лету и сброс
-- Каждый драйвер слотов хранит индекс сохранений и сводки (`SaveSummary`) в своём формате; оба драйвера поддерживают метаблоки сводки (`BeginSummary`/`AddMeta`)
+- Каждый драйвер слотов хранит индекс сохранений и сводки (`SaveSummary`) в своём формате; все драйверы слотов поддерживают метаблоки сводки (`BeginSummary`/`AddMeta`)
 
 Вне ответственности:
 
@@ -42,7 +43,7 @@ Unity-слой системы сохранений. Предоставляет �
 | `Vortex.Unity.FileSystem` | `FileBus.GetAppPath()`, `FileBus.CreateFolders()` (в файловых драйверах) |
 | `Vortex.Core.SettingsSystem` | `Settings.Data()` — папки и число копий из `SaveSettings` |
 | `Vortex.Core.LoaderSystem` | `Loader.Register` — глобальный драйвер ставит контроллер в очередь загрузки |
-| `Vortex.Unity.AppSystem` | `TimeController.Call` — запись глобального хранилища в конце кадра |
+| `Vortex.Unity.AppSystem` | `TimeController.Call` — запись глобального хранилища в конце кадра; `TimeController.Accumulate` — отпуск сводок в `SlotFileDriver` |
 | `Vortex.Unity.SettingsSystem` | `SettingsPreset` — база `SaveSettings` (asmref в `ru.vortex.unity.settings`) |
 | `Vortex.Unity.DriverManagerSystem` | `DriverConfig` ассет, `DriversGenericList.cs` codegen |
 
@@ -77,15 +78,17 @@ SaveController.Remove(selectedGuid);
 
 1. Открыть ассет `DriverConfig` в Inspector (находится в `Resources/`).
 2. Найти строку для системы `SaveController`.
-3. Выбрать `DriverType` — `PlayerPrefsDriver/SaveSystemDriver` или `FileSystemDriver/FileSystemDriver`.
+3. Выбрать `DriverType` — `PlayerPrefsDriver/SaveSystemDriver`, `FileSystemDriver/FileSystemDriver` или `SlotFileDriver/SlotFileDriver`.
 4. Нажать «Save Config» — `DriversGenericList.cs` перегенерируется.
 5. Перезапустить Play или editor домен.
+
+С `FileSystemDriver` на `SlotFileDriver` можно перейти без переноса сейвов. Обратно — с потерей: сейвы, записанные или перезаписанные `SlotFileDriver`, прежний драйвер не покажет, у них нет файла `.summary`.
 
 ---
 
 ## Выбор активного драйвера
 
-Оба драйвера регистрируются автоматически через `[RuntimeInitializeOnLoadMethod]`, но `SystemController.SetDriver` валидирует кандидата против codegen-whitelist `DriversGenericList.WhiteList`, наполняемого из ассета `DriverConfig`. Только драйвер, явно прописанный в whitelist для системы `SaveController`, будет принят; остальные будут вызвать `Dispose()`.
+Все драйверы слотов регистрируются автоматически через `[RuntimeInitializeOnLoadMethod]`, но `SystemController.SetDriver` валидирует кандидата против codegen-whitelist `DriversGenericList.WhiteList`, наполняемого из ассета `DriverConfig`. Только драйвер, явно прописанный в whitelist для системы `SaveController`, будет принят; остальные будут вызвать `Dispose()`.
 
 ```
 DriverConfig (ScriptableObject в Resources/)
@@ -121,6 +124,12 @@ Vortex/Unity/SaveSystem/
 │   │   ├── FileSystemDriver.Paths.cs          — пути и имена файлов (папка — из SaveSettings)
 │   │   ├── FileSystemDriver.Serialization.cs  — XML serialize/deserialize, Compress
 │   │   └── Editor/FileSystemDriverExtEditor.cs — [InitializeOnLoadMethod]
+│   ├── SlotFileDriver/
+│   │   ├── SlotFileDriver.cs                  — каркас, поля, bootstrap, Init, метаблоки
+│   │   ├── SlotFileDriver.Index.cs            — ключи и сводки, пути, счётчик
+│   │   ├── SlotFileDriver.Slot.cs             — Save, Load, Remove, атомарная запись
+│   │   ├── SlotFileDriver.Format.cs           — формат файла слота, чтение сводки и тела
+│   │   └── Editor/SlotFileDriverExtEditor.cs  — [InitializeOnLoadMethod]
 │   ├── GlobalPrefsDriver/GlobalPrefsDriver.cs — глобальное хранилище в PlayerPrefs
 │   └── GlobalFileDriver/GlobalFileDriver.cs   — глобальное хранилище в файле
 ├── Settings/                                  — asmref → ru.vortex.unity.settings
@@ -152,10 +161,10 @@ SaveSystemDriver : Singleton<SaveSystemDriver>, IDriver  (partial)
   ├── BeginSummary() → новая сводка цикла (_summary) с пустым Meta
   ├── AddMeta(key, metadata) → _summary.Meta, если блок включён в SaveSettings
   │
-  ├── Save(name, guid)
+  ├── Save(name, guid) → bool; false — запись не удалась
   │    ├── _saveDataIndex → SavePreset (XML) → Compress(guid) → PlayerPrefs "Save-{guid}"
   │    ├── _summary + { Name, дата, Version = Application.version } → XML → PlayerPrefs "SaveSummary-{guid}"
-  │    └── Обновление "SavesData", инкремент "SavesCount"
+  │    └── Обновление "SavesData"; при новом GUID — инкремент "SavesCount"
   │
   ├── Load(guid)
   │    ├── PlayerPrefs "Save-{guid}" → Decompress(guid) → XML → SavePreset
@@ -194,7 +203,7 @@ FileSystemDriver : Singleton<FileSystemDriver>, IDriver  (partial)
   ├── BeginSummary() → новая сводка цикла (_summary) с пустым Meta
   ├── AddMeta(key, metadata) → _summary.Meta, если блок включён в SaveSettings
   │
-  ├── Save(name, guid)
+  ├── Save(name, guid) → bool; false — запись не удалась
   │    ├── _saveDataIndex → SavePreset (XML) → Compress(guid) → {guid}.save
   │    ├── _summary + { Name, дата, Version = Application.version } → XML → {guid}.summary
   │    └── При новом GUID — _increment = GetNumberLastSave() + 1 → запись в файл .in
@@ -221,6 +230,67 @@ FileSystemDriver : Singleton<FileSystemDriver>, IDriver  (partial)
 | `Saves/{guid}.summary` | XML-строка (`SaveSummary`) — имя, дата, `Application.version` на момент сохранения и метаблоки (`<Meta>`) |
 | `Saves/.in` | `int` — инкремент-счётчик последнего сейва |
 
+### Driver: SlotFile
+
+Хранит сейв одним файлом в той же папке, что и `FileSystemDriver`. Сводка и тело читаются порознь: старт не зависит от размера сейвов, а превью не занимают память, пока их не просят. Подходит, когда сейвов много или сводки тяжёлые.
+
+```
+SlotFileDriver : Singleton<SlotFileDriver>, IDriver  (partial)
+  ├── Keys: HashSet<string>                      ← ключи всех сейвов
+  ├── Summaries: Dictionary<string, SaveSummary> ← прочитанные сводки
+  ├── _saveDataIndex → SaveController.SaveDataIndex
+  │
+  ├── Init()
+  │    └── ScanKeys() → ключи по именам *.save, содержимое не читается; *.save.tmp удаляются
+  │
+  ├── GetIndex(keysOnly)      → ключи; без флага — дочитывает недостающие сводки
+  ├── TryGetSummary(guid)     → из памяти или из файла до строки <!--BODY-->
+  ├── ReleaseSummaries()      → TimeController.Accumulate: очистка Summaries в ближайшем LateUpdate
+  │
+  ├── BeginSummary() → новая сводка цикла (_summary) с метаблоком slotFormat
+  ├── AddMeta(key, metadata) → _summary.Meta, если блок включён в SaveSettings
+  │
+  ├── Save(name, guid) → bool; false — запись не удалась
+  │    ├── сводка + <!--BODY--> + сжатое тело → {guid}.save.tmp → подмена {guid}.save
+  │    ├── {guid}.summary прежнего формата удаляется
+  │    └── При новом GUID — счётчик в .in
+  │
+  ├── Load(guid) → bool; false — сейв не прочитан
+  │    └── версия из сводки, тело → Decompress(guid) → реакторы → XML → _saveDataIndex
+  │
+  ├── Remove(guid) → удаление файлов; файл не удалился — исключение, ключ остаётся
+  │
+  ├── [RuntimeInitializeOnLoadMethod] Run()
+  └── [InitializeOnLoadMethod] EditorRegister()
+```
+
+#### Формат хранения SlotFile
+
+| Файл | Содержимое |
+|------|-----------|
+| `Saves/{guid}.save` | Сводка, строка `<!--BODY-->`, сжатая XML-строка (`SavePreset`), ключ сжатия = GUID |
+| `Saves/{guid}.save.tmp` | Временный файл атомарной записи |
+| `Saves/.in` | `int` — инкремент-счётчик, общий с `FileSystemDriver` |
+
+```
+<?xml version="1.0" encoding="utf-16"?>
+<SaveSummary …>
+  <Name>Слот 1</Name>
+  …
+  <Meta>
+    <Entry Key="slotFormat">1</Entry>
+  </Meta>
+</SaveSummary>
+<!--BODY-->
+UEsDBBQAAAAI…
+```
+
+- Сводку можно править вручную: длин блоков в файле нет. Строка `<!--BODY-->` должна остаться отдельной строкой.
+- `slotFormat` — служебный метаблок с номером формата, его пишет драйвер. Блока нет или номер новее известного — сводка считается нечитаемой.
+- Файл слота начинается с `<`, тело прежнего формата — никогда: так драйвер отличает один от другого.
+- Пара прежнего формата (`.save` с телом и `.summary`) читается всегда и становится одним файлом только при перезаписи.
+- Прерванная запись не портит прежний сейв: он заменяется, только когда новый файл записан целиком.
+
 ### SavePreset (общий)
 
 ```
@@ -228,7 +298,7 @@ SavePreset [XmlRoot]
   └── Data: List<SaveFolder>                    ← XML-сериализуемый контейнер
 ```
 
-Используется обоими драйверами для сериализации `SaveFolder[]`.
+Используется всеми драйверами слотов для сериализации `SaveFolder[]`.
 
 ### UISaveLoadComponent
 
@@ -247,11 +317,13 @@ UISaveLoadComponent : MonoBehaviour
 
 | Поле | Свойство `SettingsModel` | Кто читает | По умолчанию |
 |------|--------------------------|------------|--------------|
-| `savesFolder` | `SavesFolder` | `FileSystemDriver` | `Saves` |
+| `savesFolder` | `SavesFolder` | `FileSystemDriver`, `SlotFileDriver` | `Saves` |
 | `globalSaveBackups` | `GlobalSaveBackups` | `GlobalSaveController` | `0` — копий нет |
 | `globalSaveFolder` | `GlobalSaveFolder` | `GlobalFileDriver` | `Global` |
 | `reactors` | — (читается из пресета) | драйверы слотов | пусто |
 | поля `[SaveMetaBlock]` | — (читаются из пресета) | драйверы слотов (`AddMeta`) | задаёт пакет-владелец: `On` (режим, тип) или `Off` (превью, прогресс, время игры) |
+| `limitAutoSaves` | `LimitAutoSaves` | пакет SaveLoad (`AutoSaveWriter`) | вкл; объявляет `Sdk/Core` |
+| `autoSavesCount` | `AutoSavesCount` | пакет SaveLoad (`AutoSaveWriter`) | `3`; объявляет `Sdk/Core` |
 
 `reactors` — блоки коррекции устаревших сейвов (`SaveReactor`, `[SerializeReference]`). В `SettingsModel` список не переносится: расширение модели собирается в сборку настроек, а она о SaveSystem не знает — ссылка дала бы цикл сборок. Драйверы берут список из самого пресета через `SaveSettings.GetReactors()` (ленивая загрузка из `Resources/Settings`; ассета нет — пустой список). Механизм описан в README Core SaveSystem.
 
@@ -345,9 +417,9 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 
 ## Сжатие и коррекция
 
-Оба драйвера сжимают тело сейва через `string.Compress(guid)` и распаковывают через `string.Decompress(guid)`. GUID используется как ключ сжатия. Метаданные (`SaveSummary`) и инкремент-файл (`.in`) **не сжимаются**.
+Все драйверы слотов сжимают тело сейва через `string.Compress(guid)` и распаковывают через `string.Decompress(guid)`. GUID используется как ключ сжатия. Метаданные (`SaveSummary`) и инкремент-файл (`.in`) **не сжимаются**.
 
-Порядок на загрузке: чтение → `Decompress(guid)` → `SaveReactors.Apply(raw, version, SaveSettings.GetReactors())` → разбор XML. Версия берётся из сводки, прочитанной на `Init`, поэтому обращений к диску не добавляется; сводки нет — сейв считается самым старым. Правило и формат реакторов — в README Core SaveSystem.
+Порядок на загрузке: чтение → `Decompress(guid)` → `SaveReactors.Apply(raw, version, SaveSettings.GetReactors())` → разбор XML. Версия берётся из сводки. `PlayerPrefsDriver` и `FileSystemDriver` читают сводки на `Init`, поэтому обращений к диску не добавляется; сводки нет — сейв считается самым старым. `SlotFileDriver` при загрузке дочитывает сводку, если её нет в памяти; сводка не читается — загрузка не удалась. Правило и формат реакторов — в README Core SaveSystem.
 
 ---
 
@@ -357,13 +429,15 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 
 - Драйверы регистрируются автоматически через `[RuntimeInitializeOnLoadMethod]`
 - Активный выбирается через `DriverConfig` → `DriversGenericList.WhiteList`
-- `SaveController.Save/Load/Remove` делегируют активному драйверу
+- `SaveController.Save/Load/Remove` делегируют активному драйверу. `Save` и `Load` драйвера возвращают `bool`: `false` — сейв не записан или не прочитан
 - Папка сейвов, число копий и папка глобального хранилища — `SaveSettings`
 
 ### Выход
 
 - Данные хранятся согласно формату активного драйвера (PlayerPrefs или файлы)
-- `GetIndex()` — `Dictionary<string, SaveSummary>` из памяти драйвера
+- `GetIndex()` — `Dictionary<string, SaveSummary>`: у `PlayerPrefsDriver` и `FileSystemDriver` из памяти, `SlotFileDriver` дочитывает недостающие сводки из файлов
+- `GetIndex(true)` — только ключи, `TryGetSummary` — сводка одного сейва
+- `ReleaseSummaries` — отпускает сводки в `SlotFileDriver`; остальные драйверы ничего не делают
 
 ### Ограничения
 
@@ -371,7 +445,8 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 |-------------|---------|
 | Хранение в `PlayerPrefs` (PlayerPrefsDriver) | Ограничение размера зависит от платформы |
 | Сжатие через GUID как ключ | `Compress`/`Decompress` из `StringExtensions` |
-| Файловые операции синхронные (FileSystemDriver) | Простота; для крупных сейвов можно вынести в async позже |
+| Файловые операции синхронные (FileSystemDriver, SlotFileDriver) | Простота; для крупных сейвов можно вынести в async позже |
+| Полный `GetIndex()` в SlotFileDriver читает все недостающие сводки в одном кадре | Когда сейвов много — `GetIndex(true)` и `TryGetSummary` по одной с паузами между кадрами |
 | Имя файла инкремента — `.in` | Скрытый файл на Unix/Mac, обычный на Windows |
 | Активный драйвер только один | Через codegen-whitelist `DriversGenericList` |
 | `UISaveLoadComponent` — Coroutine | Обновление каждый кадр, не UniTask |
@@ -385,8 +460,8 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 | Ситуация | Поведение |
 |----------|-----------|
 | Активный драйвер не задан в `DriverConfig` | Whitelist пустой, ни один драйвер не пройдёт `SetDriver`; `SaveController` без драйвера |
-| Дубликат GUID при `Save` | PlayerPrefsDriver: `Saves.Add` обёрнут в try/catch — исключение логируется (`Debug.LogException`) и не пробрасывается; FileSystemDriver: `Saves[guid] = summary` перезапишет, файл будет перезаписан |
-| Повреждённый XML при десериализации | `SavePreset = null`, `LogError` |
+| `Save` с GUID существующего сейва | Драйвер перезаписывает данные и сводку; инкремент не растёт |
+| Повреждённый XML при десериализации | Файловые драйверы: `LogError`, `Load` → `false`. `PlayerPrefsDriver`: исключение, `SaveController` пишет его в лог, `OnLoad` модулей не вызывается. `OnLoaded` в обоих случаях приходит с `false` |
 | `UISaveLoadComponent` выключен во время процесса | `OnDisable` → `StopAllCoroutines` |
 | Метаблок выключен в `SaveSettings` | `AddMeta` его отбрасывает, в сводке блока нет |
 | `Save` без предшествующего `BeginSummary` (вызов драйвера в обход `SaveController`) | Пишется сводка прошлого цикла с её метаблоками — драйвер вызывается только через `SaveController` |
@@ -397,6 +472,7 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 |----------|-----------|
 | GUID не найден в `PlayerPrefs` при `Load` | `LogError`, `_saveDataIndex` остаётся пустым |
 | GUID не найден при `Remove` | `LogError`, no-op |
+| Исключение при записи (`Save`) | `Debug.LogException`, `Save` → `false` |
 | `PlayerPrefs` переполнен | Поведение зависит от платформы |
 | `SavesData` пуст при `Init` | Пустой `Saves`, корректное поведение |
 
@@ -409,8 +485,23 @@ Bootstrap: `[RuntimeInitializeOnLoadMethod]` → `GlobalSaveController.SetDriver
 | Файл `.in` не существует при `GetNumberLastSave` | Создаётся с содержимым `0`, возвращает `0` |
 | Файл `{guid}.save` повреждён при `Load` | Decompress/XML-парсер бросит исключение, обработается catch с `LogError` |
 | `Remove` для отсутствующего GUID | `LogError`, no-op |
-| Дисковая ошибка записи (`Save`) | `LogError` через `Debug.LogException`, состояние `Saves` не обновляется |
+| Дисковая ошибка записи (`Save`) | `LogError` и `Debug.LogException`, состояние `Saves` не обновляется, `Save` → `false` |
 | Смена `savesFolder` | Старые сейвы остаются в прежней папке и в списке не появляются: переноса нет |
+
+### SlotFileDriver
+
+| Ситуация | Поведение |
+|----------|-----------|
+| Сводка не читается: файл обрезан или пуст, нет `<!--BODY-->`, формат новее известного | `LogError` при первом чтении, сейв скрыт до перезапуска, файл не меняется |
+| Сводка цела, тело повреждено | Сейв виден в списке, `Load` → `false`, `LogError` и `Debug.LogException` |
+| Файл сейва переименован | В списке виден под новым именем, `Load` → `false`: тело сжато с прежним GUID |
+| Есть `.summary`, но нет `.save` | `LogError` на старте, сейв не показан |
+| Дисковая ошибка записи (`Save`) | `LogError` и `Debug.LogException`, прежний сейв цел, `Save` → `false` |
+| Файл не удалился при `Remove` | Исключение, `SaveController` пишет его в лог; ключ остаётся, `OnRemove` не приходит |
+| `Remove`, а файла уже нет | `LogError`, ключ убирается из индекса |
+| Файл `.in` не существует при `GetNumberLastSave` | Возвращает `0`, файл не создаётся |
+| `ReleaseSummaries` несколько раз за кадр | Одна очистка в ближайшем `LateUpdate` |
+| Смена `savesFolder` | Как у `FileSystemDriver`: переноса нет |
 
 ### Драйверы глобального хранилища
 

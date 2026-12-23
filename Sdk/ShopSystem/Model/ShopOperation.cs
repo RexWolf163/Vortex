@@ -29,9 +29,9 @@ namespace Vortex.Sdk.ShopSystem.Model
         public string ItemGuid { get; internal set; }
 
         /// <summary>
-        /// Состояние проводки.
+        /// Состояние проводки. До фиксации заказа — <see cref="PurchaseState.NotStarted"/>.
         /// </summary>
-        public EnumData<PurchaseState> State { get; internal set; } = new(PurchaseState.Ordered);
+        public EnumData<PurchaseState> State { get; internal set; } = new(PurchaseState.NotStarted);
 
         /// <summary>
         /// Запрошенное количество "пачек" товара.

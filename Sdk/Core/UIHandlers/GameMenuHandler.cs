@@ -37,6 +37,7 @@ namespace Vortex.Sdk.Core.UIHandlers
                 lastGuid = guid;
             }
 
+            SaveController.ReleaseSummaries();
             SaveController.Load(lastGuid);
         }
 

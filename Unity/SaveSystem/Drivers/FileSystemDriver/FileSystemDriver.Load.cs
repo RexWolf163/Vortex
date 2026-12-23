@@ -13,7 +13,8 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
         /// Загрузить сейв по guid в индекс данных.
         /// Читает {guid}.save, распаковывает и десериализует SavePreset.
         /// </summary>
-        public void Load(string guid)
+        /// <returns><c>false</c> — сейв не прочитан, ошибка в логе</returns>
+        public bool Load(string guid)
         {
             _saveDataIndex.Clear();
 
@@ -21,7 +22,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
             if (!File.Exists(path))
             {
                 Debug.LogError($"[FileSystemDriver] Сейв с GUID \"{guid}\" не найден ({path}).");
-                return;
+                return false;
             }
 
             string dataXml;
@@ -32,7 +33,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
             catch (System.Exception e)
             {
                 Debug.LogError($"[FileSystemDriver] Ошибка чтения сейва {guid}: {e.Message}");
-                return;
+                return false;
             }
 
             // Коррекция устаревшего сейва идёт по распакованной строке: до разбора читается и то, что новой
@@ -45,7 +46,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
             if (preset == null)
             {
                 Debug.LogError($"[FileSystemDriver] Не удалось десериализовать сейв {guid}.");
-                return;
+                return false;
             }
 
             foreach (var folder in preset.Data)
@@ -58,6 +59,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
             }
 
             LogLoaded(guid);
+            return true;
         }
 
         /// <summary>

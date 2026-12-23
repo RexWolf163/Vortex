@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using UnityEngine;
 using Vortex.Core.SaveSystem.Bus;
 using Vortex.Core.System.Abstractions;
@@ -14,8 +13,8 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
     /// <summary>
     /// Всплывашка с информацией о новом сейве.
     /// <list type="bullet">
-    /// <item>На <see cref="SaveController.OnSaveComplete"/> прогоняет твинеры (Back→Forward) и выводит имя и время
-    /// последнего сейва индекса.</item>
+    /// <item>На <see cref="SaveController.OnSaved"/> прогоняет твинеры (Back→Forward) и выводит имя и время
+    /// записанного сейва. Запись не удалась — всплывашки нет.</item>
     /// <item>Сама — хранилище <see cref="IDataStorage"/>: отдаёт <see cref="SaveSlotData"/> этого сейва, поэтому к ней
     /// цепляются те же вьюшки, что к слоту списка (метаблоки сводки: имя, прогресс, время игры). Смена сейва —
     /// <see cref="OnUpdateLink"/>.</item>
@@ -48,18 +47,18 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
 
         private void OnEnable()
         {
-            SaveController.OnSaveComplete += Refresh;
+            SaveController.OnSaved += Refresh;
             foreach (var tweener in tweeners)
                 tweener.Back(true);
         }
 
         private void OnDisable()
         {
-            SaveController.OnSaveComplete -= Refresh;
+            SaveController.OnSaved -= Refresh;
             SetSlot(null);
         }
 
-        private void Refresh()
+        private void Refresh(string guid)
         {
             foreach (var tweener in tweeners)
             {
@@ -67,15 +66,13 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
                 tweener.Forward();
             }
 
-            var dict = SaveController.GetIndex();
-            if (dict == null || dict.Count == 0)
+            if (!SaveController.TryGetSummary(guid, out var summary))
                 return;
-            var last = dict.OrderByDescending(p => p.Value.UnixTimestamp).First();
-            var lastSave = last.Value;
+            SaveController.ReleaseSummaries();
 
-            SetSlot(new SaveSlotData(last.Key, lastSave));
-            componentName?.SetText(lastSave.GetDisplayName(autoSavePattern, manualSavePattern));
-            componentTimestamp?.SetText(lastSave.Date.ToLocalTime().ToString(timestampPattern, CultureInfo.InvariantCulture));
+            SetSlot(new SaveSlotData(guid, summary));
+            componentName?.SetText(summary.GetDisplayName(autoSavePattern, manualSavePattern));
+            componentTimestamp?.SetText(summary.Date.ToLocalTime().ToString(timestampPattern, CultureInfo.InvariantCulture));
         }
 
         /// <summary>

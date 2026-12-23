@@ -14,6 +14,7 @@ Capabilities:
 - Session service registry (`IGameSessionService`) — awaits external engines' readiness before `Play`
 - Automatic pause on application focus loss (can be disabled in the `GameSettings` preset)
 - Save and load via `ISaveable` / `SaveController`
+- Requested save (`RequestSave`): any code asks to save the game, and it is saved as soon as the `SaveLock` is open
 - Serialization / deserialization of state (POCO fields via `SerializeController`)
 - Editor mode: model creation without running the application
 
@@ -21,12 +22,13 @@ Out of scope:
 - Specific game mechanics
 - Visual presentation
 - Disk persistence (handled by `SaveSystem` from Core)
+- Name, kind and number of requested saves — decided by the `OnRequestedSave` subscriber (in the SDK — `AutoSaveWriter` of the SaveLoad package)
 
 ## Dependencies
 
 ### Core
 - `Vortex.Core.System.Abstractions` — `Singleton<T>`
-- `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData`
+- `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData`, `MultiLock` (`SaveLock`)
 - `Vortex.Core.AppSystem.Bus` — `App`, `AppStates`
 - `Vortex.Core.ComplexModelSystem` — `ComplexModel<T>`
 - `Vortex.Core.SaveSystem` — `SaveController`, `ISaveable`
@@ -36,6 +38,7 @@ Out of scope:
 - `Vortex.Unity.AppSystem.System.TimeSystem` — `TimeController.Accumulate`, `Timer` (`EnableGameDelayForChild`)
 - `Vortex.Unity.UI.FocusRectSystem` — `FocusRectView` (`FocusRectPauseHandler`)
 - `Vortex.Unity.SettingsSystem` — `SettingsPreset` for `GameSettings` (`Settings/Presets`, asmref into `ru.vortex.unity.settings`)
+- `Vortex.Unity.SaveSystem` — the `SaveSettings` partial with autosave settings (`Settings/Presets`, the same asmref)
 - `Cysharp.Threading.Tasks` — `UniTask` (save/load)
 
 ## Usage
@@ -106,6 +109,31 @@ Load: Off → Loading → Init() → Deserialize(POCO) → (await IGameSessionSe
 - `GameModel.BeforeDeserialization` creates an `Index` backup in case deserialization fails
 - Before transitioning to `Play`, all registered `IGameSessionService` are awaited (see below)
 
+### Requested save
+
+A system that needs the game saved (an autosave on an event, a delivered purchase) does not have to know whether saving is possible right now. It asks, and the controller saves at the first opportunity:
+
+```csharp
+GameController.RequestSave();
+
+// Whoever forbids saving holds the lock
+GameController.SaveLock.Lock(this);
+GameController.SaveLock.Unlock(this);
+
+// The subscriber writes the save; the event comes at the end of the frame, the preview can be captured right away
+GameController.OnRequestedSave += WriteAutoSave;
+```
+
+From the layout the lock is held by `SaveLockHandler`: while the component is enabled, the requested save waits. Put it on whatever must not be saved in the middle of — for example, the battle window.
+
+- The lock is open — the save runs at the end of the current frame. Closed — the request waits until the last holder leaves.
+- Requests that arrive before the write starts give one save. While any save is being written the controller itself holds the lock, so a request during a write gives a new save right after it: that save contains everything changed along the way.
+- One request — one attempt: there is no retry on a write failure. A successful write is reported by `SaveController.OnSaved`.
+- Exiting the game, `Win` / `Fail`, a new game and a load drop a pending request.
+- Direct saves (`SaveController.Save`, the "Save" button) are not affected by the lock.
+
+To wait for the save that contains your change, do not rely on just any `OnSaved`: track a save that started (`SaveController.OnSaveStart`) after the change. A save already being written at that moment may have collected the data earlier.
+
 ### Session Services
 
 Any package whose readiness is required before a game session begins (engine init, remote config, asset provider, etc.) implements `IGameSessionService` and registers itself with `GameController`. `GameController` then awaits `IsReady = true` before every transition to `Play` after `NewGame` / `OnLoad`.
@@ -169,6 +197,8 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 ├── OnNewGame                          ← new game event
 ├── OnGameStateChanged                 ← state change event
 ├── OnLoadGame                         ← load complete event
+├── RequestSave() / SaveLock           ← requested save and its lock (MultiLock)
+├── OnRequestedSave                    ← time to write the requested save
 ├── OnUpdate / OnUpdateData            ← reactive subscription (IReactiveData)
 ├── CallUpdateEvent()                  ← batching via TimeController.Accumulate
 └── Serialize / Deserialize            ← JSON serialization (POCO fields)
@@ -189,7 +219,9 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 | `GameMenuHandler` | `MonoBehaviour` | Menu button handler (NewGame, Pause, Exit) |
 | `EnableGameDelayForChild` | `MonoBehaviour` | `EnableDelayForChild` counterpart on `Timer`: children are disabled on creation and enabled `delay` after the object is enabled; while the game is paused (`Paused`) the countdown is frozen, after release the remainder is counted; disabling the object disables the children and drops the countdown; outside play mode children are enabled at once |
 | `FocusRectPauseHandler` | `MonoBehaviour` | Freezes `FocusRectView` on game pause: `Paused` — the View's smooth transition holds (`FocusRectView.SetPause`), other states — it runs; disabling the handler releases the View |
+| `SaveLockHandler` | `MonoBehaviour` | Holds the requested-save lock (`GameController.SaveLock`) while enabled. Does not forbid manual saving |
 | `GameSettings` | `SettingsPreset` | Game session settings (see "Settings") |
+| `SaveSettings` (partial) | — | Autosave settings in the shared `SaveSettings` asset (see "Autosave settings") |
 
 ### Settings — `GameSettings`
 
@@ -198,6 +230,15 @@ Settings preset `Resources/Settings/GameSettings.asset`: created automatically w
 | Field | Default | Purpose |
 |-------|---------|---------|
 | `pauseOnUnfocus` | on | Application focus loss (`AppStates.Unfocused`) pauses a running game (`SetPause(true)`). When off, the game keeps running; the application still enters `Unfocused` as before (the global storage is written immediately). In the editor, focus loss is additionally suppressed by `ignorePauseInEditor` in `DebugSettings` |
+
+### Autosave settings
+
+The "Автосейвы" (autosaves) group in the `SaveSettings` asset (menu `Tools → Vortex → Configs → Save Settings`). The fields are declared here (`Settings/Presets/SaveSettings.AutoSaves.cs`); they are applied by whoever writes the requested save — `AutoSaveWriter` of the SaveLoad package.
+
+| Field | `SettingsModel` | Default | Purpose |
+|-------|-----------------|---------|---------|
+| `limitAutoSaves` | `LimitAutoSaves` | on | Limit the number of autosaves. Off — unlimited, old ones are not removed |
+| `autoSavesCount` | `AutoSavesCount` | `3` | How many to keep, at least 1. Shown while the limit is on |
 
 ### Partial Extensions
 
@@ -223,6 +264,9 @@ Settings preset `Resources/Settings/GameSettings.asset`: created automatically w
 - `GameController.CallUpdateEvent()` — invoke `OnUpdateData` with batching via `TimeController.Accumulate`
 - `GameController.NewGameAsync(token)` — async variant of `NewGame()` that awaits session services
 - `GameController.WinGame()` / `GameController.FailGame()` — end the current game as a win/loss (`Play`/`Paused` → `Win`/`Fail`); ignored outside an active session, does not close the session
+- `GameController.RequestSave()` — ask to save the game at the first opportunity
+- `GameController.SaveLock` (`MultiLock`) — the requested-save lock: `Lock(holder)` / `Unlock(holder)`
+- `GameController.OnRequestedSave` — time to write the requested save; raised at the end of the frame
 - `GameController.PlayTime` (`TimeSpan`) — current playthrough time, including the open interval
 - `GameController.AppTime` (`TimeSpan`) — total time in the application across all launches
 - `GameController.SessionStarted` (`DateTime`) — start date of the current playthrough
@@ -281,6 +325,10 @@ A field marked `[NotPOCO]` never shows up in the window. If a module should be r
 | Focus loss during gameplay | The game goes to `Paused` and `PlayTime` stops. Resuming happens only via an explicit `SetPause(false)`: the player leaves pause deliberately, there is no auto-resume by design |
 | Focus loss and application time | `AppTime` keeps running; the value is committed to the global storage along the way, written immediately |
 | Saving straight from `Play` | The save receives the time including the open interval |
+| `RequestSave()` outside `Play` / `Paused` | Error in the log, the request is rejected |
+| A requested save with no `OnRequestedSave` subscriber | Error in the log, the request is dropped |
+| The lock was closed in the same frame, before the write | The request waits for it to open |
+| A lock holder never releases it | The requested save is not written until the session ends; manual saving works |
 | Loading an old-format save (no `GameTimeData`) | Zeros; `SessionStartedAt` is stamped with the date of that load |
 | System clock moved backwards | The negative delta is discarded — counters never decrease |
 | Negative value in `AppTimeData` or garbage in the legacy `PlayerPrefs` key during migration | Treated as `0` (fail-soft: an analytics counter must not crash the application) |

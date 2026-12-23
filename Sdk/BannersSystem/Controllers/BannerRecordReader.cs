@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
-using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Sdk.BannersSystem.Model;
 using Vortex.Sdk.BannersSystem.Readers;
+using Vortex.Unity.TextureProcessingSystem;
 using Object = UnityEngine.Object;
 
 namespace Vortex.Sdk.BannersSystem.Controllers

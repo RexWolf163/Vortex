@@ -106,6 +106,14 @@ The mute is held per holder (`MultiLock`): the first holder stores `IInputManage
 - a save load or `@processInput` while muted changes the flag, and the last holder leaving overwrites that value with the stored one;
 - a holder arriving before the engine is ready mutes nothing; if the engine is destroyed by the time the last holder leaves, there is nothing to restore.
 
+### Requested save during a scene
+
+`NaniWrapper` holds the requested-save lock (`GameController.SaveLock`) while a script is starting or playing. The exception is where the `SavePositionAllowed` sign is on: saving with a position is allowed there, and the lock is open. So `GameController.RequestSave()` in the middle of a scene waits for the nearest save point or the end of the scene; no separate setup is needed.
+
+- No save points in the layout — the request waits for the end of the scene.
+- Outside a scene the wrapper does not hold the lock: battles and other places where saving is not possible are covered by their own layout (`SaveLockHandler` from `Sdk/Core`).
+- Save buttons are not affected by the lock: the layout still gates them (see SaveSystem → "Layout boundaries").
+
 ### Playback events
 
 ```csharp
@@ -345,7 +353,7 @@ The system **does not track** these — breaking them gives a wrong save or a ro
 
 - A save starts while the player stands on a line or a choice waiting for the player, and the Naninovel input map is off.
 - A simple `NaniSavePointHandler` — only where saving with a position is allowed; an inverted one — where it is forbidden.
-- During a scene saving is available only while the sign is on. A save with the sign off goes the old way (a rollback point) — allowing it is a layout error. Programmatic saves check `SavePositionAllowed` themselves.
+- During a scene saving is available only while the sign is on. A save with the sign off goes the old way (a rollback point) — allowing it is a layout error. Programmatic saves check `SavePositionAllowed` themselves; a requested save (`GameController.RequestSave`) needs no check — it waits on its own.
 - During a scene — one save at a time: the snapshot is shared.
 - Overwriting a slot: if the sign goes off before the write ends, the removal also erases the slot's previous save.
 - Options of one choice go in a row on one nesting level; the first option stays first; `@stop` after the set.

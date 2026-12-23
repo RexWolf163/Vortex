@@ -63,6 +63,11 @@ namespace Vortex.Unity.VideoSystem
 
             LoadSettings();
             ApplyIfUnavailable();
+
+            // Unity при запуске восстанавливает прошлое разрешение окна, а рабочий стол мог с тех пор измениться
+            if (GetFullScreenMode() == FullScreenMode.FullScreenWindow && _listResolutions.Count > 0)
+                ApplyToScreen();
+
             OnInit?.Invoke();
         }
 
@@ -100,12 +105,10 @@ namespace Vortex.Unity.VideoSystem
         /// <param name="screenMode"></param>
         public void SetScreenMode(string screenMode)
         {
-            var res = _indexModes[_currentResolution];
             if (!Enum.TryParse(screenMode, out _screenMode))
                 _screenMode = ScreenMode.ExclusiveFullScreen;
-            var mode = GetFullScreenMode();
 
-            Screen.SetResolution(res.width, res.height, mode);
+            ApplyToScreen();
             SaveSettings();
         }
 
@@ -117,27 +120,45 @@ namespace Vortex.Unity.VideoSystem
         public string GetScreenMode() => _screenMode.ToString();
 
         /// <summary>
-        /// Возвращает текущее разрешение монитора
+        /// Возвращает выбранное разрешение. В полноэкранном окне без рамок оно может отличаться от применённого:
+        /// там всегда разрешение рабочего стола
         /// </summary>
         /// <returns></returns>
         public string GetResolution() => _currentResolution;
 
         /// <summary>
-        /// Задает новое разрешение для видеосистемы устройства
+        /// Задает новое разрешение для видеосистемы устройства.
+        /// В полноэкранном окне без рамок выбор только сохраняется и применяется при смене режима экрана
         /// </summary>
         /// <param name="resolutionKey"></param>
         public void SetResolution(string resolutionKey)
         {
-            if (!_indexModes.TryGetValue(resolutionKey, out var resolution))
+            if (!_indexModes.ContainsKey(resolutionKey))
             {
                 Debug.LogError($"[VideoController] Resolution Key {resolutionKey} not found");
                 return;
             }
 
             _currentResolution = resolutionKey;
-            var mode = GetFullScreenMode();
-            Screen.SetResolution(resolution.width, resolution.height, mode);
+            ApplyToScreen();
             SaveSettings();
+        }
+
+        /// <summary>
+        /// Применяет к экрану текущий режим и разрешение: в полноэкранном окне без рамок — разрешение рабочего стола,
+        /// в остальных режимах — выбранное. Разрешение рабочего стола не определено — применяется выбранное.
+        /// </summary>
+        private void ApplyToScreen()
+        {
+            var mode = GetFullScreenMode();
+            if (mode == FullScreenMode.FullScreenWindow && TryGetPrimaryDesktopResolution(out var width, out var height))
+            {
+                Screen.SetResolution(width, height, mode);
+                return;
+            }
+
+            var resolution = _indexModes[_currentResolution];
+            Screen.SetResolution(resolution.width, resolution.height, mode);
         }
 
         /// <summary>

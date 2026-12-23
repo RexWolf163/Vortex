@@ -178,6 +178,14 @@ Database entities are extended with **light presets only**. "Light" means the re
 
 The reason is loading. On initialization the driver brings up **all** presets at once (`Resources.LoadAll` / `Addressables` by labels), and direct references to heavy assets cascade them into memory at startup. Light records are cheap to keep resident (a thousand empty SOs ≈ a few–tens of ms); heavy ones are not. So the whole DB can live in memory in full, as long as every record is light and heavy loading is deferred on demand at the asset level (outside Database).
 
+### Rule: parameters do not depend on the build flavor
+
+An asset whose parameters must differ between build flavors (edition, platform, test build) **must not be part of Database** — even if it passes the test below.
+
+The reason is swapping. A variant for another build is a copy of the asset with the same record GUID: the GUID cannot change, because saves and other records refer to it. The project then holds several assets with one GUID. The database check treats them as duplicates, and a variant accidentally marked as a database record may be loaded alongside the original.
+
+Such data lives in the system's own asset outside Database, and that asset is swapped per build (`AssetSwapSystem`). The system refers to it by its own key. If only some of the parameters depend on the build, the shared record stays in Database and the dependent part moves into the system's asset.
+
 ### The "does the record belong on the bus" test
 
 A record is justified in Database if at least one holds:

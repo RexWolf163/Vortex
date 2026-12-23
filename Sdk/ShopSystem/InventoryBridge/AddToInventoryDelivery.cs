@@ -1,16 +1,18 @@
 #if USING_VORTEX_ITEMS && USING_VORTEX_SHOP
 using System;
 using System.Collections.Generic;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 using Sirenix.OdinInspector;
 using UnityEngine;
+using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.DatabaseSystem.Model.Enums;
 using Vortex.Sdk.InventorySystem.Controllers;
 using Vortex.Sdk.ItemsSystem.Model;
 using Vortex.Sdk.ShopSystem.Model;
 using Vortex.Sdk.ShopSystem.Model.Logics;
 using Vortex.Unity.DatabaseSystem.Attributes;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.ShopSystem.InventoryBridge
 {
@@ -22,6 +24,9 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
     /// </summary>
     [Serializable, InfoBox("Выдача купленного предмета в торгующий инвентарь.")]
     public class AddToInventoryDelivery : DeliveryLogic
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
         [SerializeField, DbRecord(typeof(ItemModel), RecordTypes.MultiInstance)]
         private string itemGuid;
@@ -33,7 +38,8 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
         public override string GetItemGuid() => itemGuid;
 
         /// <summary>
-        /// Выдать можно, если торгующий инвентарь разрешился И в него влезает выдаваемое количество.
+        /// Выдать можно, если предмет есть в БД, торгующий инвентарь разрешился И в него влезает
+        /// выдаваемое количество. Предмет не выбран или его нет в БД — отказ до оплаты с ошибкой в лог.
         /// Вместимость проверяется тихой пробой (<c>CanAdd</c>: без создания реального предмета, без
         /// события и без сдвига оси) по верификаторам инвентаря.
         ///
@@ -42,10 +48,13 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
         /// массы/объёма не хватает, покупка отклоняется до оплаты — это стандартная механика «нет
         /// места», а не баг: игрок сперва освобождает место, потом покупает.
         /// </summary>
-        public override UniTask<bool> CanDelivery(string guid, int count, CancellationToken ct)
+        public override bool CanDelivery(string guid, int count)
         {
+            if (!HasItem(guid))
+                return false;
+
             var inventory = TradingInventory.GetInventory();
-            return UniTask.FromResult(inventory != null && inventory.CanAdd(itemGuid, (long)amount * count));
+            return inventory != null && inventory.CanAdd(itemGuid, (long)amount * count);
         }
 
         /// <summary>
@@ -53,32 +62,68 @@ namespace Vortex.Sdk.ShopSystem.InventoryBridge
         /// элементами, проверяются вместе с этой (<c>CanAddAll</c>) — элементы делят одно место, а не
         /// проверяются каждый против нетронутого инвентаря. При успехе своя партия дописывается в резерв.
         /// </summary>
-        public override UniTask<bool> CanDelivery(string guid, int count, DeliveryReservation reservation,
-            CancellationToken ct)
+        public override bool CanDelivery(string guid, int count, DeliveryReservation reservation)
         {
+            if (!HasItem(guid))
+                return false;
+
             var inventory = TradingInventory.GetInventory();
             if (inventory == null)
-                return UniTask.FromResult(false);
+                return false;
 
             var claimed = reservation.Claims<List<(string PresetGuid, long Amount)>>(inventory);
             var batches = new List<(string PresetGuid, long Amount)>(claimed) { (itemGuid, (long)amount * count) };
             if (!inventory.CanAddAll(batches))
-                return UniTask.FromResult(false);
+                return false;
 
             claimed.Add((itemGuid, (long)amount * count));
-            return UniTask.FromResult(true);
+            return true;
         }
 
-        public override UniTask<bool> MakeDelivery(ShopOperation operation, CancellationToken ct)
+        public override bool MakeDelivery(ShopOperation operation)
         {
             var inventory = TradingInventory.GetInventory(operation);
             if (inventory == null)
-                return UniTask.FromResult(false);
+                return false;
 
             var total = (long)amount * operation.RequestedCount;
             operation.BuyValue = total;
-            return UniTask.FromResult(inventory.AddCount(itemGuid, total));
+            return inventory.AddCount(itemGuid, total);
         }
+
+        /// <summary>
+        /// Есть ли в БД выдаваемый предмет. Без этой проверки на месте отсутствующего инвентарь принял бы
+        /// пустой предмет, и покупка считалась бы выданной.
+        /// </summary>
+        /// <param name="guid">Guid товара — для сообщения</param>
+        private bool HasItem(string guid)
+        {
+            if (string.IsNullOrEmpty(itemGuid))
+            {
+                Debug.LogError($"[AddToInventoryDelivery] Товар {guid}: предмет не выбран — выдавать нечего.");
+                return false;
+            }
+
+            if (Database.GetNewRecord<ItemModel>(itemGuid) != null)
+                return true;
+
+            Debug.LogError($"[AddToInventoryDelivery] Товар {guid}: предмета {itemGuid} нет в БД — выдавать нечего.");
+            return false;
+        }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// Самопроверка логики: предмет выбран. Сама логика — не корень обхода, проверку вызывает владелец ассета
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = new List<SelfCheckIssue>();
+            if (string.IsNullOrEmpty(itemGuid))
+                issues.Add(new SelfCheckIssue(nameof(itemGuid), SelfCheckIssueKind.Error,
+                    "предмет не выбран: выдавать нечего."));
+            return issues;
+        }
+#endif
     }
 }
 #endif

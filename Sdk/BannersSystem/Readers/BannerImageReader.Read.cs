@@ -1,5 +1,5 @@
 using UnityEngine;
-using Vortex.Core.Extensions.LogicExtensions;
+using Vortex.Unity.TextureProcessingSystem;
 
 namespace Vortex.Sdk.BannersSystem.Readers
 {
@@ -14,7 +14,7 @@ namespace Vortex.Sdk.BannersSystem.Readers
         /// <param name="error">При отказе — причина для лога; при успехе — <c>null</c>.</param>
         /// <returns><c>false</c> — картинки нет (отказ всему набору).</returns>
         /// <remarks>
-        /// Декодирование — общее (<see cref="StringExtFile.TryGetTexture(byte[], out Texture2D, out string, bool)"/>):
+        /// Декодирование — общее (<see cref="TextureExtDecode.TryGetTexture(byte[], out Texture2D, out string, bool)"/>):
         /// без копии для чтения на процессоре; при сбое созданная текстура уничтожается. Исключение наследника
         /// пробрасывается (текстуры ещё нет).
         /// </remarks>

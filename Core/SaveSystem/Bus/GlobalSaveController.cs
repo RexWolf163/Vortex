@@ -56,6 +56,9 @@ namespace Vortex.Core.SaveSystem.Bus
         /// <summary>Модули, зафиксированные после последней записи.</summary>
         private static readonly HashSet<Type> Pending = new();
 
+        /// <summary>Модули, чьи изменения ещё не попали в файл: копятся, пока запись не удаётся.</summary>
+        private static readonly HashSet<Type> Unwritten = new();
+
         /// <summary>При загрузке случилась ошибка, для которой DebugSettings требует fail-fast.</summary>
         private static bool _failFastHit;
 
@@ -64,6 +67,13 @@ namespace Vortex.Core.SaveSystem.Bus
         /// типы изменённых модулей. Приходит независимо от успеха записи: данные в памяти уже изменены.
         /// </summary>
         public static event Action<IReadOnlyList<Type>> OnChanged;
+
+        /// <summary>
+        /// Изменения модулей записаны в хранилище: только при успехе, после <see cref="OnChanged"/>; аргумент — типы
+        /// модулей. Модуль, чья прежняя запись сорвалась, попадает в список первой удачной. Модуля, откатанного при
+        /// сборке контейнера, в списке нет: его изменения не записаны.
+        /// </summary>
+        public static event Action<IReadOnlyList<Type>> OnWritten;
 
         /// <summary>Модули, которые хранилище читает и пишет, по ключу. Для инструментов.</summary>
         public static IReadOnlyDictionary<string, IGlobalData> Modules => ByKey;
@@ -160,6 +170,7 @@ namespace Vortex.Core.SaveSystem.Bus
             _failFastHit = false;
             _copyDone = false;
             Pending.Clear();
+            Unwritten.Clear();
             Stored.Clear();
             LastValid.Clear();
             Reserve.Clear();
@@ -363,11 +374,26 @@ namespace Vortex.Core.SaveSystem.Bus
 
             var changed = new List<Type>(Pending);
             Pending.Clear();
-            WriteMain();
+            Unwritten.UnionWith(changed);
+            var isWritten = WriteMain();
             foreach (var type in TakeRolledBack())
+            {
+                Unwritten.Remove(type);
                 if (!changed.Contains(type))
                     changed.Add(type);
+            }
+
+            // Список — до оповещений: подписчик может зафиксировать новое, и при Unfocused запись пойдёт вложенно
+            List<Type> written = null;
+            if (isWritten)
+            {
+                written = new List<Type>(Unwritten);
+                Unwritten.Clear();
+            }
+
             OnChanged?.Invoke(changed);
+            if (written is { Count: > 0 })
+                OnWritten?.Invoke(written);
         }
 
         /// <summary>

@@ -68,7 +68,8 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
         /// </summary>
         /// <param name="name"></param>
         /// <param name="guid"></param>
-        public void Save(string name, string guid)
+        /// <returns><c>false</c> — запись не удалась, ошибка в логе</returns>
+        public bool Save(string name, string guid)
         {
             var count = _saveDataIndex.Count;
             var save = new SavePreset
@@ -93,7 +94,8 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
                 save.Data.Add(xmlStruct);
             }
 
-            if (!Saves.ContainsKey(guid))
+            var isNew = !Saves.ContainsKey(guid);
+            if (isNew)
             {
                 _increment++;
                 PlayerPrefs.SetInt(SaveIncrementKey, _increment);
@@ -118,14 +120,17 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
                 saveData = sw.ToString();
                 PlayerPrefs.SetString(GetSaveSummaryName(guid), saveData);
 
-                Saves.Add(guid, summary);
+                Saves[guid] = summary;
                 PlayerPrefs.SetString(SaveKey, string.Join(";", Saves.Keys));
                 PlayerPrefs.Save();
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
-                _increment--;
+                if (isNew)
+                    _increment--;
+                return false;
             }
         }
 
@@ -133,13 +138,14 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
         /// Загрузить сейв по guid
         /// </summary>
         /// <param name="guid"></param>
-        public void Load(string guid)
+        /// <returns><c>false</c> — сейв не прочитан, ошибка в логе</returns>
+        public bool Load(string guid)
         {
             _saveDataIndex.Clear();
             if (!PlayerPrefs.HasKey(GetSaveName(guid)))
             {
                 Debug.LogError($"[SaveSystemDriver] save data #{guid} not found.");
-                return;
+                return false;
             }
 
             var saveData = PlayerPrefs.GetString(GetSaveName(guid));
@@ -155,7 +161,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
             if (save == null)
             {
                 Debug.LogError($"[SaveSystemDriver] Error while loading save data from {guid}.]");
-                return;
+                return false;
             }
 
             foreach (var item in save.Data)
@@ -168,6 +174,7 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
             }
 
             LogLoaded(guid);
+            return true;
         }
 
         /// <summary>
@@ -254,7 +261,15 @@ namespace Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver
         /// Возвращает все существующие сейвы
         /// </summary>
         /// <returns></returns>
-        public Dictionary<string, SaveSummary> GetIndex() => Saves.ToDictionary(s => s.Key, s => s.Value);
+        public Dictionary<string, SaveSummary> GetIndex(bool keysOnly = false) =>
+            Saves.ToDictionary(s => s.Key, s => keysOnly ? default : s.Value);
+
+        public bool TryGetSummary(string guid, out SaveSummary summary) => Saves.TryGetValue(guid, out summary);
+
+        public void ReleaseSummaries()
+        {
+            // Сводки читаются только на старте — отпускать нечего
+        }
 
         /// <summary>
         /// Возвращает номер-инкремент последнего сейва

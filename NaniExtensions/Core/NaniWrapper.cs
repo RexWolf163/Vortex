@@ -184,6 +184,7 @@ namespace Vortex.NaniExtensions.Core
             var wasPlaying = _isPlaying;
             _isPlaying = false;
             _stopPending = false;
+            RefreshSaveLock();
             if (wasPlaying)
                 RaiseStopAfterBoundary().Forget();
         }
@@ -273,14 +274,18 @@ namespace Vortex.NaniExtensions.Core
         private static void OnScriptEvent(Script obj)
         {
             var playing = NaniIsPlaying();
+            var wasPlaying = _isPlaying;
+            if (playing)
+                _isPlaying = true;
+            // До оповещений и на каждом событии: останов, даже ложный, гасит «сохранение с позицией допустимо»
+            RefreshSaveLock();
             if (playing)
             {
                 // Старт/возобновление — мгновенно. Заодно снимаем отложенный останов: если это был
                 // транзиент (Resume: Stop→OnPlay в одном кадре), OnPlay гасит назначенную проверку.
                 _stopPending = false;
-                if (_isPlaying)
+                if (wasPlaying)
                     return;
-                _isPlaying = true;
                 if (Settings.Data().DebugMode)
                     Debug.Log("Nani Is Run");
                 OnNaniStart?.Invoke();
@@ -310,6 +315,7 @@ namespace Vortex.NaniExtensions.Core
             {
                 _stopPending = false;
                 _isPlaying = false;
+                RefreshSaveLock();
                 ResetChain();
                 return;
             }
@@ -318,9 +324,13 @@ namespace Vortex.NaniExtensions.Core
                 return;
             _stopPending = false;
             if (NaniIsPlaying()) // playRoutine пересоздан — возобновились, останова нет
+            {
+                RefreshSaveLock();
                 return;
+            }
 
             _isPlaying = false;
+            RefreshSaveLock();
             if (Settings.Data().DebugMode)
                 Debug.Log("Nani Is Stopped");
             // До оповещения: подписчик может синхронно запустить новую цепочку (галерея), и сброс после Invoke стёр бы её
@@ -404,7 +414,7 @@ namespace Vortex.NaniExtensions.Core
             }
 
             var ticket = new NaniStartTicket();
-            _gateOwner = ticket;
+            SetGateOwner(ticket);
             try
             {
                 beforeLoad?.Invoke();

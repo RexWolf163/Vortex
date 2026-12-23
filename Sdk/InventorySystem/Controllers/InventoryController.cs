@@ -297,12 +297,17 @@ namespace Vortex.Sdk.InventorySystem.Controllers
 
         /// <summary>
         /// Влезет ли заданное число единиц предмета данного типа — без реального создания предмета и
-        /// без побочных эффектов. Строит тихую пробу (<see cref="ItemsBus.BuildProbe"/>: без события),
-        /// задаёт ей полное количество и прогоняет через набор верификаторов
-        /// (<see cref="CanPlace"/>). Для стекуемых предметов точно при любом количестве — масса и
-        /// объём линейны по количеству. Для нестекуемых с количеством больше одного проба
-        /// представляет один экземпляр, поэтому проверка приблизительна (полную гарантию там даёт
-        /// откат в <see cref="AddCount"/>).
+        /// без побочных эффектов. То же, что <see cref="CanAddAll"/> с одной партией.
+        /// </summary>
+        public static bool CanAdd(this Inventory inventory, string presetGuid, long amount) =>
+            inventory.CanAddAll(new[] { (presetGuid, amount) });
+
+        /// <summary>
+        /// Влезут ли разом несколько партий «тип предмета + число единиц». Строит тихие пробы
+        /// (<see cref="ItemsBus.BuildProbe"/>: без события) и проверяет их вместе
+        /// (<see cref="CanPlaceAll"/>), так что партии делят одно место, а не проверяются каждая против
+        /// пустого остатка. Стекуемая партия — одна проба с полным количеством, нестекуемая — по пробе
+        /// на каждый экземпляр. Партии с количеством не больше нуля пропускаются.
         ///
         /// Точность держится на том, что вердикт верификатора зависит от количества единиц, а не от
         /// числа пачек: <see cref="AddCount"/> разложит то же количество на несколько пачек, а проба
@@ -310,39 +315,32 @@ namespace Vortex.Sdk.InventorySystem.Controllers
         /// по категории/свойству). Верификатор, считающий число пачек или слотов, эту эквивалентность
         /// нарушит — тогда проба и реальное добавление могут разойтись.
         /// </summary>
-        public static bool CanAdd(this Inventory inventory, string presetGuid, long amount)
-        {
-            if (amount <= 0)
-                return true;
-
-            var probe = ItemsBus.BuildProbe(presetGuid);
-            // Счётчик пачки — int; астрономические количества (свыше int) для выдаваемых предметов
-            // нереальны (это миллиарды экземпляров), поэтому пробе достаточно int-представления.
-            probe.SetCountSilent((int)Math.Min(amount, int.MaxValue));
-            return inventory.CanPlace(probe);
-        }
-
-        /// <summary>
-        /// Влезут ли разом несколько партий «тип предмета + число единиц» — совместная тихая проба: на
-        /// каждую партию строится проба, как в <see cref="CanAdd"/>, и все пробы проверяются вместе
-        /// (<see cref="CanPlaceAll"/>), так что партии делят одно место, а не проверяются каждая против
-        /// пустого остатка. Партии с количеством не больше нуля пропускаются. Точность — как у
-        /// <see cref="CanAdd"/>.
-        /// </summary>
         public static bool CanAddAll(this Inventory inventory, IReadOnlyList<(string PresetGuid, long Amount)> batches)
         {
             var probes = new List<ItemModel>();
             foreach (var (presetGuid, amount) in batches)
-            {
-                if (amount <= 0)
-                    continue;
-
-                var probe = ItemsBus.BuildProbe(presetGuid);
-                probe.SetCountSilent((int)Math.Min(amount, int.MaxValue));
-                probes.Add(probe);
-            }
+                AddProbes(probes, presetGuid, amount);
 
             return probes.Count == 0 || inventory.CanPlaceAll(probes);
+        }
+
+        private static void AddProbes(List<ItemModel> probes, string presetGuid, long amount)
+        {
+            if (amount <= 0)
+                return;
+
+            var probe = ItemsBus.BuildProbe(presetGuid);
+            probes.Add(probe);
+            if (probe.IsStackable())
+            {
+                // Счётчик пачки — int; астрономические количества (свыше int) для выдаваемых предметов
+                // нереальны (это миллиарды экземпляров), поэтому пробе достаточно int-представления.
+                probe.SetCountSilent((int)Math.Min(amount, int.MaxValue));
+                return;
+            }
+
+            for (long i = 1; i < amount; i++)
+                probes.Add(ItemsBus.BuildProbe(presetGuid));
         }
 
         /// <summary>

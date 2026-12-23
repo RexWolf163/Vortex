@@ -1,0 +1,26 @@
+{
+    "name": "ru.vortex.battle.examples.logicbase.editor",
+    "rootNamespace": "Vortex.BattleSystem.Examples.LogicBase.Editor",
+    "references": [
+        "ru.vortex.battle.examples.logicbase",
+        "ru.vortex.battle.traits",
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.extensions"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -5,18 +5,17 @@
 
 ## Purpose
 
-Unity extensions for the core: MonoBehaviour singleton abstractions, texture conversion, platform type marking for DeepCopy, editor utilities (asset search, define symbol management, code generation from templates, Odin dropdown).
+Unity extensions for the core: MonoBehaviour singleton abstractions, data by a string value and a file storage, platform type marking for DeepCopy, editor utilities (asset search, define symbol management, code generation from templates, Odin dropdown).
 
 - `MonoBehaviourSingleton<T>` — MonoBehaviour-based singleton
 - `SoData` / `SoDataController` — ScriptableObject abstraction with property reflection
-- `TextureExtBase64` — `Texture2D` ↔ Base64 conversion with GZip compression
-- `StringExtFile` — data by a string value (base64 or an `rsfile:` file link): bytes, texture, sprite; a file storage with deferred cleanup
+- `StringExtFile` — bytes by a string value (base64 or an `rsfile:` file link); a file storage with deferred cleanup
 - `Vector2Data` (`Vortex.Unity.Extensions.ReactiveValues`) — `ReactiveValue<Vector2>` for Unity vectors
 - `SimpleTypeMarkerExtUnity` — partial extension for platform type marker
 - `DefineSymbolManager` — automatic define symbol management based on package presence
 - VTP Template System — code template generation and deployment
 
-Out of scope: business logic, UI components, system drivers.
+Out of scope: business logic, UI components, system drivers, working with textures (base64 encoding, decoding, sprites, resizing — the `Vortex.Unity.TextureProcessingSystem` package).
 
 ## Dependencies
 
@@ -60,49 +59,9 @@ Static extension class for `SoData`.
 
 ## CoreExt
 
-### TextureExtBase64
-
-`Texture2D` ↔ Base64 string conversion with optional GZip compression.
-
-**Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial Core extension).
-
-#### API
-
-| Method | Description |
-|--------|-------------|
-| `texture.TextureToBase64(encodingRules, compress)` | Encode texture to Base64 string |
-| `texture.Base64ToTexture(base64)` | Restore texture from Base64 string |
-
-**`TextureToBase64` parameters:**
-- `encodingRules` — format: `PNG`, `JPEGLow` (25%), `JPEGMedium` (50%), `JPEGHigh` (75%), `JPEGMax` (100%). Default: `PNG`
-- `compress` — GZip compression of `byte[]` before Base64 conversion. Default: `false`
-
-**`Base64ToTexture`** automatically detects GZip by magic bytes (`0x1F 0x8B`) — no explicit decompression parameter needed.
-
-#### Usage
-
-```csharp
-// Without compression
-var base64 = texture.TextureToBase64(TextureEncodingRules.JPEGHigh);
-targetTexture.Base64ToTexture(base64);
-
-// With compression
-var base64 = texture.TextureToBase64(TextureEncodingRules.JPEGHigh, compress: true);
-targetTexture.Base64ToTexture(base64); // auto-detects GZip
-```
-
-#### Edge Cases
-
-- `texture == null` → `ArgumentNullException`
-- `base64` empty or `null` → error log, returns `false`
-- `LoadImage` failed to recognize format → error log, returns `false`
-- PNG is already compressed — GZip on top yields minimal gain; for JPEG the gain is more noticeable
-- Errors are caught with `try/catch` and `Debug.LogError`, no exceptions thrown externally
-- base64 parsing is shared (`StringExtFile.TryGetFile`): the method also understands an `rsfile:` file link
-
 ### StringExtFile
 
-A single point for data stored as strings (ResourceSync cache, banner records, save previews): value → bytes → texture → sprite; a file storage for images moved out of strings.
+A single point for data stored as strings (ResourceSync cache, banner records, save previews): value → bytes; a file storage for images moved out of strings.
 
 **Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial extension of the Core package).
 
@@ -116,9 +75,6 @@ A single point for data stored as strings (ResourceSync cache, banner records, s
 | Method | Description |
 |--------|-------------|
 | `value.TryGetFile(out bytes, out error)` | Value → bytes: base64 is decoded, a link reads the file |
-| `value.TryGetTexture(out texture, out error, markNonReadable = true)` | Value → a new texture (`TryGetFile` + decoding) |
-| `bytes.TryGetTexture(out texture, out error, markNonReadable = true)` | PNG/JPG bytes → a new texture; on failure the created one is destroyed |
-| `texture.CreateSprite()` | Sprite over the whole texture: center, 100 pixels per unit, `FullRect`; texture wrap mode `Clamp` |
 | `bytes.PutFile()` | Put bytes into the storage → an `rsfile:<sha256>` link |
 | `StringExtFile.RegisterLinkSource(owner, source)` | Register a link source: a function that returns all live values of the owner at cleanup time. A repeated owner is an error log and an exception |
 | `StringExtFile.CleanFiles()` | Delete files no registered source refers to; returns the number deleted. A source failure is an error log naming the owner, no cleanup, 0 |
@@ -127,8 +83,8 @@ A single point for data stored as strings (ResourceSync cache, banner records, s
 
 #### Rules
 
-- An expected failure (empty, not base64, no file, not PNG/JPG) is `false` with a reason. Read and write methods do not log; only `RegisterLinkSource` (repeated owner) and `CleanFiles()` (source failure) write to the log.
-- The texture and sprite belong to the caller: destroy the sprite, then the texture. `markNonReadable = true` saves memory but the texture cannot be re-encoded (`TextureToBase64`).
+- An expected failure (empty, not base64, no file) is `false` with a reason. Read and write methods do not log; only `RegisterLinkSource` (repeated owner) and `CleanFiles()` (source failure) write to the log.
+- A texture and a sprite are created from a value or bytes by `TryGetTexture` and `CreateSprite` of the `Vortex.Unity.TextureProcessingSystem` package; they read the value via `TryGetFile`, so they understand an `rsfile:` link as well.
 - `PutFile`: the name is the SHA-256 of the content, identical bytes share one file; an existing file is never overwritten; writes go through `<hash>.tmp`. A write failure is an exception to the caller.
 - **File lifetime is defined by link sources.** A file lives while at least one registered source refers to it. Whoever puts files via `PutFile` and keeps links to them must register a source — otherwise cleanup deletes their files. Current sources: ResourceSync (provider entries), the banners package (manifest files).
 - Register in `BeforeSceneLoad` (not `SubsystemRegistration`: the registry is reset there) and before the first cleanup. A source only reads: do not call storage methods from it (`CleanFiles()` from a source is infinite recursion).
@@ -141,21 +97,13 @@ A single point for data stored as strings (ResourceSync cache, banner records, s
 #### Usage
 
 ```csharp
-if (value.TryGetTexture(out var texture, out var error))
-    sprite = texture.CreateSprite();       // owned by the caller
-else
+if (!value.TryGetFile(out var data, out var error))
     Debug.LogWarning(error);
 
 var link = bytes.PutFile();               // "rsfile:<sha256>" — into the entry instead of base64
 
 // The link owner — in bootstrap, before the first cleanup
 StringExtFile.RegisterLinkSource("MyPackage", () => CollectMyLinks());
-```
-
-### TextureEncodingRules
-
-```csharp
-enum TextureEncodingRules { PNG, JPEGLow, JPEGMedium, JPEGHigh, JPEGMax }
 ```
 
 ### SimpleTypeMarkerExtUnity
@@ -299,8 +247,6 @@ Each template gets an auto-generated `*TemplateMenu.cs` with a menu item at **As
 |-----------|----------|
 | Two `MonoBehaviourSingleton<T>` on scene | Second logs `LogError`, overwrites `_instance` |
 | `Instance` before `Awake` | Fallback to `FindAnyObjectByType` |
-| `TextureToBase64` with `compress: true` for PNG | Works, but minimal gain (PNG is already compressed) |
-| `Base64ToTexture` with uncompressed data | GZip auto-detect doesn't trigger, data passed to `LoadImage` as-is |
 | `DefineSymbolManager` — package removed | Define symbol automatically removed on next scan |
 | `DefineSymbolManager` — no `INeedPackage` implementations | Nothing happens |
 | VTP template without `//---{...}---` markers | Console warning, no files created |

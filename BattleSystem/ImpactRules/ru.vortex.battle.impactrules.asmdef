@@ -1,0 +1,27 @@
+{
+    "name": "ru.vortex.battle.impactrules",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.core.impactwave",
+        "UniTask",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.database",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.editortools"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

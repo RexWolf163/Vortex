@@ -28,8 +28,8 @@ namespace Vortex.Sdk.ShopSystem.Presets
         public DeliveryLogic DeliveryLogic => deliveryLogic;
 
         [SerializeReference, HideReferenceObjectPicker]
-        [InfoBox("Опционально: подтверждение намерения покупки (UI-диалог, серверный ack и т.п.). " +
-                 "Пусто — покупка идёт без подтверждения. Отказ подтверждения → покупка не начинается.")]
+        [InfoBox("Опционально: подтверждение намерения покупки (например, UI-диалог). " +
+                 "Пусто — покупка идёт без подтверждения. Нет согласия — покупка не начинается.")]
         private ConfirmationLogic confirmationLogic;
 
         public ConfirmationLogic ConfirmationLogic => confirmationLogic;

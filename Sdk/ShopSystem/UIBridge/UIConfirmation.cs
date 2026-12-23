@@ -1,7 +1,5 @@
 #if USING_VORTEX_SHOP
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 using UnityEngine;
 using Vortex.Core.DatabaseSystem.Model.Enums;
 using Vortex.Core.UIProviderSystem.Bus;
@@ -12,56 +10,65 @@ using Vortex.Unity.DatabaseSystem.Attributes;
 namespace Vortex.Sdk.ShopSystem.UIBridge
 {
     /// <summary>
-    /// Подтверждение покупки через UI: открывает заданный интерфейс (<see cref="UIProvider"/>) и ждёт
-    /// вердикта игрока. Вердикт приходит извне статикой <see cref="Resolve"/>, которую дёргает
-    /// <see cref="UIConfirmationHandler"/> с кнопок открытого интерфейса. По ответу интерфейс закрывается.
+    /// Подтверждение покупки через UI: запоминает запрос и открывает заданный интерфейс
+    /// (<see cref="UIProvider"/>). Вердикт приходит извне статикой <see cref="Resolve"/>, которую дёргает
+    /// <see cref="UIConfirmationHandler"/> с кнопок открытого интерфейса. По ответу интерфейс закрывается,
+    /// согласие проводит покупку.
     ///
-    /// Один активный процесс покупки за раз (ShopController.IsBusy) ⇒ ровно одно ожидающее подтверждение,
-    /// поэтому слот ожидания единственный и статический. Отмена процесса (<paramref name="ct"/>) закрывает
-    /// UI и пробрасывает <see cref="OperationCanceledException"/>. Если UI забыли снабдить хэндлером —
-    /// подтверждение висит до отмены процесса (ответственность дизайнера сцены).
+    /// Запрос один на магазин: окно показывает последний, новый заменяет прежний. Окно, закрытое без вердикта,
+    /// ничего не держит: покупка не начата, запрос заменит следующий.
     ///
-    /// На время подтверждения публикует guid подтверждаемого товара статикой <see cref="CurrentGuid"/> —
-    /// её читает <see cref="UIConfirmationHandler"/> (он же <c>IDataStorage</c> интерфейса подтверждения).
+    /// Публикует guid подтверждаемого товара статикой <see cref="CurrentGuid"/> — её читает
+    /// <see cref="UIConfirmationHandler"/> (он же <c>IDataStorage</c> интерфейса подтверждения).
     /// </summary>
     [Serializable]
     public class UIConfirmation : ConfirmationLogic
     {
         [SerializeField, DbRecord(typeof(UserInterfaceData), RecordTypes.Singleton),
-         Tooltip("Интерфейс подтверждения — открывается на время ожидания вердикта и закрывается по ответу.")]
+         Tooltip("Интерфейс подтверждения — открывается по запросу и закрывается по ответу.")]
         private string ui;
 
-        // Единственный ожидающий вердикт: активный процесс покупки всегда один.
-        private static UniTaskCompletionSource<bool> _pending;
+        // Текущий запрос: согласие и окно, в котором его ждут.
+        private static Action _onConfirmed;
+        private static string _window;
 
         /// <summary>
         /// Guid подтверждаемого сейчас товара — источник данных для <see cref="UIConfirmationHandler"/>.
-        /// Null вне подтверждения.
+        /// Null, если запроса нет или на него ответили.
         /// </summary>
         internal static string CurrentGuid { get; private set; }
 
-        /// <summary>
-        /// Вердикт по текущему подтверждению: <c>true</c> — покупка продолжается, <c>false</c> — отменяется
-        /// (NotStarted). Дёргается <see cref="UIConfirmationHandler"/> с кнопок UI. Нет ожидающего
-        /// подтверждения — no-op.
-        /// </summary>
-        internal static void Resolve(bool confirmed) => _pending?.TrySetResult(confirmed);
+        /// <summary>Появился новый запрос (<see cref="CurrentGuid"/> уже выставлен) — данным окна пора обновиться.</summary>
+        internal static event Action OnRequested;
 
-        public override async UniTask<bool> Confirm(string guid, int count, CancellationToken ct)
+        public override void Request(string guid, int count, Action onConfirmed)
         {
             CurrentGuid = guid;
+            _onConfirmed = onConfirmed;
+            _window = ui;
+
+            OnRequested?.Invoke();
             UIProvider.Open(ui);
-            _pending = new UniTaskCompletionSource<bool>();
-            try
-            {
-                return await _pending.Task.AttachExternalCancellation(ct);
-            }
-            finally
-            {
-                _pending = null;
-                UIProvider.Close(ui);
-                CurrentGuid = null;
-            }
+        }
+
+        /// <summary>
+        /// Вердикт по текущему запросу: <c>true</c> — покупка проводится, <c>false</c> — не начинается.
+        /// Дёргается <see cref="UIConfirmationHandler"/> с кнопок UI. Нет запроса — no-op, поэтому повторное
+        /// нажатие второй покупки не даёт.
+        /// </summary>
+        internal static void Resolve(bool confirmed)
+        {
+            if (_onConfirmed == null)
+                return;
+
+            // Запрос снимается до покупки: её подписчики вправе сразу запросить следующую.
+            var onConfirmed = _onConfirmed;
+            _onConfirmed = null;
+            UIProvider.Close(_window);
+            CurrentGuid = null;
+
+            if (confirmed)
+                onConfirmed();
         }
     }
 }

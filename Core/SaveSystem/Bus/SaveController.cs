@@ -52,14 +52,29 @@ namespace Vortex.Core.SaveSystem.Bus
         public static event Action OnSaveStart;
 
         /// <summary>
-        /// Событие завершения загрузки
+        /// Результат загрузки: GUID сейва и признак успеха. Приходит при любом исходе, прямо перед
+        /// <see cref="OnLoadComplete"/>. Успех — сейв прочитан драйвером и ни один участник (<see cref="ISaveable"/>)
+        /// не бросил исключение; корректность своих данных проверяет сам участник.
+        /// </summary>
+        public static event Action<string, bool> OnLoaded;
+
+        /// <summary>
+        /// Событие завершения загрузки. Приходит и при сбое; результат сообщает <see cref="OnLoaded"/>
         /// </summary>
         public static event Action OnLoadComplete;
 
         /// <summary>
-        /// Событие завершения сохранения
+        /// Событие завершения сохранения. Приходит и при сбое записи; об удачной записи сообщает
+        /// <see cref="OnSaved"/>
         /// </summary>
         public static event Action OnSaveComplete;
+
+        /// <summary>
+        /// Сейв записан; аргумент — его GUID. Только при успехе, сразу после <see cref="OnSaveComplete"/>. Сейв,
+        /// который к этому моменту уже поставлен на удаление (в том числе обработчиком <see cref="OnSaveComplete"/>),
+        /// записанным не считается — события нет.
+        /// </summary>
+        public static event Action<string> OnSaved;
 
         /// <summary>
         /// Событие удаления сохранения
@@ -129,7 +144,25 @@ namespace Vortex.Core.SaveSystem.Bus
             return new Dictionary<string, string>();
         }
 
-        public static Dictionary<string, SaveSummary> GetIndex() => Driver.GetIndex();
+        /// <summary>
+        /// Все существующие сейвы. Полный индекс читает недостающие сводки сразу, в текущем кадре: когда сейвов много,
+        /// брать ключи и читать сводки по одной (<see cref="TryGetSummary"/>).
+        /// </summary>
+        /// <param name="keysOnly"><c>true</c> — только ключи: сводки в словаре пустые, файлы сейвов не читаются</param>
+        public static Dictionary<string, SaveSummary> GetIndex(bool keysOnly = false) => Driver.GetIndex(keysOnly);
+
+        /// <summary>
+        /// Сводка одного сейва. После работы со сводками — <see cref="ReleaseSummaries"/>.
+        /// </summary>
+        /// <returns><c>false</c> — сейва нет или сводка не прочитана (подробности — в логе)</returns>
+        public static bool TryGetSummary(string guid, out SaveSummary summary) =>
+            Driver.TryGetSummary(guid, out summary);
+
+        /// <summary>
+        /// Отпустить прочитанные сводки. Безопасно в любой момент: полученные сводки остаются пригодными,
+        /// недостающие прочитаются снова по запросу.
+        /// </summary>
+        public static void ReleaseSummaries() => Driver.ReleaseSummaries();
 
         /// <summary>
         /// Записать метаблок. В обработчике <see cref="OnSaveRequest"/> — в метаданные запроса (попадут в сводку при

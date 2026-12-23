@@ -185,6 +185,17 @@ namespace Vortex.Core.SaveSystem.Bus
         }
 
         /// <summary>
+        /// Удаление сейва с этим GUID ждёт в очереди
+        /// </summary>
+        private static bool HasPendingRemove(string guid)
+        {
+            foreach (var operation in Pending)
+                if (operation.Type == OperationType.Remove && operation.Guid == guid)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
         /// Метаданные момента запроса: обработчики <see cref="OnSaveRequest"/> пишут их через <see cref="AddMeta"/>
         /// </summary>
         private static Dictionary<string, string> CollectRequestMeta()
@@ -242,7 +253,7 @@ namespace Vortex.Core.SaveSystem.Bus
                     if (Pending.Count == 0)
                         State = SaveControllerStates.Idle;
 
-                    RaiseComplete(operation.Type, result);
+                    RaiseComplete(operation, result);
                     operation.Completion.TrySetResult(result);
                 }
             }
@@ -278,8 +289,11 @@ namespace Vortex.Core.SaveSystem.Bus
                 }
 
                 var guid = operation.Guid ?? Crypto.GetNewGuid();
-                Driver.Save(operation.Name, guid);
-                return guid;
+                if (Driver.Save(operation.Name, guid))
+                    return guid;
+
+                Log.Print(new LogData(LogLevel.Error, $"Сейв «{operation.Name}» не записан", "SaveController"));
+                return null;
             }
             catch (Exception e)
             {
@@ -294,7 +308,8 @@ namespace Vortex.Core.SaveSystem.Bus
             Raise(OnLoadStart, nameof(OnLoadStart));
             try
             {
-                Driver.Load(operation.Guid);
+                // Сейв не прочитан — участники всё равно вызываются: данных нет, решают они сами
+                var isRead = Driver.Load(operation.Guid);
                 ProcessData.Global.Name = State.ToString();
                 ProcessData.Global.Progress = 0;
                 ProcessData.Global.Size = Saveables.Count;
@@ -305,7 +320,7 @@ namespace Vortex.Core.SaveSystem.Bus
                     await saveable.OnLoad(Token);
                 }
 
-                return operation.Guid;
+                return isRead ? operation.Guid : null;
             }
             catch (Exception e)
             {
@@ -331,16 +346,21 @@ namespace Vortex.Core.SaveSystem.Bus
 
         /// <summary>
         /// Событие завершения операции. Сохранение и загрузка сообщают о завершении и при сбое (как раньше),
-        /// удаление — только при успехе.
+        /// удаление — только при успехе. Об удачной записи — отдельно, <see cref="OnSaved"/>; о результате загрузки —
+        /// <see cref="OnLoaded"/>, до <see cref="OnLoadComplete"/>: его подписчики застают результат уже применённым.
         /// </summary>
-        private static void RaiseComplete(OperationType type, string result)
+        private static void RaiseComplete(Operation operation, string result)
         {
-            switch (type)
+            switch (operation.Type)
             {
                 case OperationType.Save:
                     Raise(OnSaveComplete, nameof(OnSaveComplete));
+                    if (result != null && !HasPendingRemove(result))
+                        Raise(OnSaved, handler => ((Action<string>)handler).Invoke(result), nameof(OnSaved));
                     break;
                 case OperationType.Load:
+                    Raise(OnLoaded, handler => ((Action<string, bool>)handler).Invoke(operation.Guid, result != null),
+                        nameof(OnLoaded));
                     Raise(OnLoadComplete, nameof(OnLoadComplete));
                     break;
                 case OperationType.Remove:
@@ -353,7 +373,11 @@ namespace Vortex.Core.SaveSystem.Bus
         /// <summary>
         /// Вызов события с изоляцией подписчиков: исключение одного логируется и не мешает остальным и очереди
         /// </summary>
-        private static void Raise(Action handlers, string eventName)
+        private static void Raise(Action handlers, string eventName) =>
+            Raise(handlers, handler => ((Action)handler).Invoke(), eventName);
+
+        /// <inheritdoc cref="Raise(Action,string)"/>
+        private static void Raise(Delegate handlers, Action<Delegate> invoke, string eventName)
         {
             if (handlers == null)
                 return;
@@ -362,7 +386,7 @@ namespace Vortex.Core.SaveSystem.Bus
             {
                 try
                 {
-                    ((Action)handler).Invoke();
+                    invoke(handler);
                 }
                 catch (Exception e)
                 {

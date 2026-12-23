@@ -1,0 +1,25 @@
+{
+    "name": "ru.vortex.battle.examples.combatmath",
+    "rootNamespace": "Vortex.BattleSystem.Examples.CombatMath",
+    "references": [
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.pawn",
+        "ru.vortex.battle.examples.vocabulary",
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.core.impactwave",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.editortools"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

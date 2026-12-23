@@ -1,0 +1,33 @@
+{
+    "name": "ru.vortex.sdk.onlineshopsystem",
+    "rootNamespace": "",
+    "references": [
+        "UniTask",
+        "ru.vortex.system",
+        "ru.vortex.extensions",
+        "ru.vortex.extenums",
+        "ru.vortex.save",
+        "ru.vortex.database",
+        "ru.vortex.app",
+        "ru.vortex.apploader",
+        "ru.vortex.unity.app",
+        "ru.vortex.unity.ui.misc",
+        "ru.vortex.unity.editortools",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.sdk.game.core",
+        "ru.vortex.sdk.shopsystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_ONLINE_SHOP",
+        "USING_VORTEX_SHOP"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

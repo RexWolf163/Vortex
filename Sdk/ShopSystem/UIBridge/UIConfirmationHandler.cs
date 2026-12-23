@@ -31,10 +31,19 @@ namespace Vortex.Sdk.ShopSystem.UIBridge
             return ShopBus.Instance.ShopItems.TryGetValue(guid, out var model) ? model as T : null;
         }
 
-        // На активации интерфейс уже открыт с выставленным CurrentGuid — оповещаем линкованные вью перечитать.
-        private void OnEnable() => OnUpdateLink?.Invoke();
+        // Окно может включаться при открытии, а может быть включено всегда: линкованные вью перечитывают товар
+        // и на активации, и на новом запросе.
+        private void OnEnable()
+        {
+            UIConfirmation.OnRequested += UpdateLink;
+            UpdateLink();
+        }
 
-        /// <summary>Кнопка подтверждения: продолжить покупку.</summary>
+        private void OnDisable() => UIConfirmation.OnRequested -= UpdateLink;
+
+        private void UpdateLink() => OnUpdateLink?.Invoke();
+
+        /// <summary>Кнопка подтверждения: провести покупку.</summary>
         public void Approve() => UIConfirmation.Resolve(true);
 
         /// <summary>Кнопка отмены: покупка не начинается (NotStarted).</summary>

@@ -14,6 +14,7 @@
 - Реестр сервисов сессии (`IGameSessionService`) — ожидание готовности внешних движков перед `Play`
 - Автоматическая пауза при потере фокуса приложением (отключается в настройках `GameSettings`)
 - Сохранение и загрузка через `ISaveable` / `SaveController`
+- Запрошенный сейв (`RequestSave`): любой код просит сохранить игру, сохраняется она, как только открыт замок `SaveLock`
 - Сериализация / десериализация состояния (POCO-поля через `SerializeController`)
 - Editor-режим: создание модели без запуска приложения
 
@@ -21,12 +22,13 @@
 - Конкретная игровая механика
 - Визуальное представление
 - Сохранение на диск (используется `SaveSystem` из Core)
+- Имя, тип и число запрошенных сейвов — решает подписчик `OnRequestedSave` (в SDK — `AutoSaveWriter` пакета SaveLoad)
 
 ## Зависимости
 
 ### Core
 - `Vortex.Core.System.Abstractions` — `Singleton<T>`
-- `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData`
+- `Vortex.Core.Extensions.ReactiveValues` — `IReactiveData`, `MultiLock` (`SaveLock`)
 - `Vortex.Core.AppSystem.Bus` — `App`, `AppStates`
 - `Vortex.Core.ComplexModelSystem` — `ComplexModel<T>`
 - `Vortex.Core.SaveSystem` — `SaveController`, `ISaveable`
@@ -36,6 +38,7 @@
 - `Vortex.Unity.AppSystem.System.TimeSystem` — `TimeController.Accumulate`, `Timer` (`EnableGameDelayForChild`)
 - `Vortex.Unity.UI.FocusRectSystem` — `FocusRectView` (`FocusRectPauseHandler`)
 - `Vortex.Unity.SettingsSystem` — `SettingsPreset` для `GameSettings` (`Settings/Presets`, asmref в `ru.vortex.unity.settings`)
+- `Vortex.Unity.SaveSystem` — partial `SaveSettings` с настройками автосейвов (`Settings/Presets`, тот же asmref)
 - `Cysharp.Threading.Tasks` — `UniTask` (save/load)
 
 ## Использование
@@ -106,6 +109,31 @@ GameController.OnGameStateChanged += () =>
 - `GameModel.BeforeDeserialization` создаёт backup `Index` на случай ошибки десериализации
 - Перед переходом в `Play` ожидаются все зарегистрированные `IGameSessionService` (см. ниже)
 
+### Запрошенный сейв
+
+Системе, которой нужно сохранить игру (автосейв по событию, выданная покупка), не нужно знать, можно ли сохраняться прямо сейчас. Она просит, а контроллер сохраняет при первой возможности:
+
+```csharp
+GameController.RequestSave();
+
+// Кто запрещает сохранение — держит замок
+GameController.SaveLock.Lock(this);
+GameController.SaveLock.Unlock(this);
+
+// Кто пишет сейв — подписчик; событие приходит в конце кадра, превью можно снимать сразу
+GameController.OnRequestedSave += WriteAutoSave;
+```
+
+Из вёрстки замок держит `SaveLockHandler`: пока компонент включён, запрошенный сейв ждёт. Вешается на то, посреди чего сохраняться нельзя, — например, на окно боя.
+
+- Замок открыт — сейв идёт в конце текущего кадра. Закрыт — запрос ждёт, пока не уйдёт последний держатель.
+- Запросы, пришедшие до начала записи, дают один сейв. На время записи любого сейва замок держит сам контроллер, поэтому запрос во время записи даст новый сейв сразу после неё: в нём будет всё, что изменилось по ходу.
+- Один запрос — одна попытка: при сбое записи повтора нет. Об удачной записи сообщает `SaveController.OnSaved`.
+- Выход из игры, `Win` / `Fail`, новая игра и загрузка снимают неисполненный запрос.
+- Прямых сохранений (`SaveController.Save`, кнопка «Сохранить») замок не касается.
+
+Чтобы дождаться сейва, в который попало своё изменение, следить нужно не за любым `OnSaved`, а за сохранением, начатым (`SaveController.OnSaveStart`) после изменения: сейв, который уже писался в этот момент, мог собрать данные раньше.
+
 ### Сервисы сессии
 
 Любой пакет, чья готовность обязательна перед началом игровой сессии (загрузка движка, удалённый конфиг, ассет-провайдер и т. п.), реализует `IGameSessionService` и регистрируется в `GameController`. Тогда `GameController` дожидается `IsReady = true` перед каждым переходом в `Play` после `NewGame`/`OnLoad`.
@@ -169,6 +197,8 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 ├── OnNewGame                          ← событие новой игры
 ├── OnGameStateChanged                 ← событие смены состояния
 ├── OnLoadGame                         ← событие завершения загрузки
+├── RequestSave() / SaveLock           ← запрошенный сейв и его замок (MultiLock)
+├── OnRequestedSave                    ← пора записать запрошенный сейв
 ├── OnUpdate / OnUpdateData            ← реактивная подписка (IReactiveData)
 ├── CallUpdateEvent()                  ← батчинг через TimeController.Accumulate
 └── Serialize / Deserialize            ← JSON сериализация (POCO-поля)
@@ -189,7 +219,9 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 | `GameMenuHandler` | `MonoBehaviour` | Обработчик кнопок меню (NewGame, Pause, Exit) |
 | `EnableGameDelayForChild` | `MonoBehaviour` | Аналог `EnableDelayForChild` на `Timer`: дети выключаются при создании и включаются через `delay` после включения объекта; на паузе игры (`Paused`) отсчёт заморожен, после снятия досчитывается остаток; выключение объекта выключает детей и снимает отсчёт; вне игры дети включаются сразу |
 | `FocusRectPauseHandler` | `MonoBehaviour` | Заморозка `FocusRectView` на паузе игры: `Paused` — плавный переход View стоит (`FocusRectView.SetPause`), остальные состояния — идёт; выключение хэндлера отпускает View |
+| `SaveLockHandler` | `MonoBehaviour` | Пока включён, держит замок запрошенного сейва (`GameController.SaveLock`). Ручное сохранение не запрещает |
 | `GameSettings` | `SettingsPreset` | Настройки игровой сессии (см. «Настройки») |
+| `SaveSettings` (partial) | — | Настройки автосейвов в общем ассете `SaveSettings` (см. «Настройки автосейвов») |
 
 ### Настройки — `GameSettings`
 
@@ -198,6 +230,15 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 | Поле | По умолчанию | Назначение |
 |------|--------------|-----------|
 | `pauseOnUnfocus` | вкл | Потеря фокуса приложением (`AppStates.Unfocused`) ставит идущую игру на паузу (`SetPause(true)`). Выключено — игра продолжает идти; приложение в `Unfocused` переходит как прежде (глобальное хранилище пишется сразу). В редакторе потерю фокуса дополнительно глушит `ignorePauseInEditor` в `DebugSettings` |
+
+### Настройки автосейвов
+
+Группа «Автосейвы» в ассете `SaveSettings` (меню `Tools → Vortex → Configs → Save Settings`). Поля объявлены здесь (`Settings/Presets/SaveSettings.AutoSaves.cs`), исполняет их тот, кто пишет запрошенный сейв, — `AutoSaveWriter` пакета SaveLoad.
+
+| Поле | `SettingsModel` | По умолчанию | Назначение |
+|------|-----------------|--------------|-----------|
+| `limitAutoSaves` | `LimitAutoSaves` | вкл | Ограничить число автосейвов. Выключено — не лимитировано, старые не удаляются |
+| `autoSavesCount` | `AutoSavesCount` | `3` | Сколько хранить, не меньше 1. Видно при включённом ограничении |
 
 ### Partial-расширения
 
@@ -223,6 +264,9 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 - `GameController.CallUpdateEvent()` — вызов `OnUpdateData` с батчингом через `TimeController.Accumulate`
 - `GameController.NewGameAsync(token)` — async-вариант `NewGame()` с ожиданием сервисов сессии
 - `GameController.WinGame()` / `GameController.FailGame()` — завершить текущую игру победой/поражением (`Play`/`Paused` → `Win`/`Fail`); вне активной сессии игнорируется, сессию не закрывает
+- `GameController.RequestSave()` — попросить сохранить игру при первой возможности
+- `GameController.SaveLock` (`MultiLock`) — замок запрошенного сейва: `Lock(holder)` / `Unlock(holder)`
+- `GameController.OnRequestedSave` — пора записать запрошенный сейв; поднимается в конце кадра
 - `GameController.PlayTime` (`TimeSpan`) — время текущего прохождения с учётом незавершённого отрезка
 - `GameController.AppTime` (`TimeSpan`) — суммарное время в приложении за все запуски
 - `GameController.SessionStarted` (`DateTime`) — дата начала текущего прохождения
@@ -281,6 +325,10 @@ GameController (Singleton, IReactiveData, ISaveable, static API)
 | Потеря фокуса во время игры | Игра уходит в `Paused`, счёт `PlayTime` останавливается. Возобновление — только явным `SetPause(false)`: игрок снимает паузу осознанно, автовозобновления нет by design |
 | Потеря фокуса и время приложения | `AppTime` продолжает идти; попутно значение фиксируется в глобальное хранилище, запись сразу |
 | Сохранение прямо из `Play` | В сейв попадает время с учётом незавершённого отрезка |
+| `RequestSave()` вне `Play` / `Paused` | Ошибка в лог, запрос отклонён |
+| Запрошенный сейв, а на `OnRequestedSave` нет подписчика | Ошибка в лог, запрос снят |
+| Замок закрыли в том же кадре, до записи | Запрос ждёт открытия |
+| Держатель замка так и не отпустил его | Запрошенный сейв не пишется до конца сессии; ручное сохранение работает |
 | Загрузка сейва старого формата (без `GameTimeData`) | Нули; `SessionStartedAt` проставляется датой этой загрузки |
 | Перевод системных часов назад | Отрицательная дельта отбрасывается — счётчики не уменьшаются |
 | Отрицательное значение в `AppTimeData` или мусор в старом ключе `PlayerPrefs` при переносе | Трактуется как `0` (fail-soft: аналитический счётчик не роняет приложение) |

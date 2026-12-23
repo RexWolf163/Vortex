@@ -13,8 +13,15 @@ namespace Vortex.Unity.SaveSystem.Drivers.FileSystemDriver
         /// <summary>
         /// Возвращает все существующие сейвы из in-memory реестра.
         /// </summary>
-        public Dictionary<string, SaveSummary> GetIndex() =>
-            Saves.ToDictionary(s => s.Key, s => s.Value);
+        public Dictionary<string, SaveSummary> GetIndex(bool keysOnly = false) =>
+            Saves.ToDictionary(s => s.Key, s => keysOnly ? default : s.Value);
+
+        public bool TryGetSummary(string guid, out SaveSummary summary) => Saves.TryGetValue(guid, out summary);
+
+        public void ReleaseSummaries()
+        {
+            // Сводки читаются только на старте — отпускать нечего
+        }
 
         /// <summary>
         /// Возвращает номер-инкремент последнего сейва.

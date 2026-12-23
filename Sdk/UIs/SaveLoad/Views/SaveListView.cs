@@ -128,6 +128,16 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
         /// </summary>
         private Dictionary<string, SaveSlotData> _saveSlots = new();
 
+        /// <summary>
+        /// Идёт чтение сводок: фокуса ещё нет, а выбор пользователя — в <see cref="_readingFocus"/>. Пересборка во
+        /// время чтения берёт его оттуда, иначе фокус пересел бы на самый свежий сейв.
+        /// </summary>
+        private bool _isReading;
+
+        private string _readingFocus;
+
+        private bool _readingDropVanished;
+
         private void OnEnable()
         {
             TimeController.RemoveCall(this);
@@ -142,12 +152,22 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
 
         private void OnDisable()
         {
-            TimeController.Call(Dispose, this);
+            TimeController.Call(Close, this);
         }
 
         /// <summary>
-        /// Асинхронная инициализация, для того чтобы растянуть формирование превью из строки. Слот в фокусе
-        /// публикуется в хранилище сразу, до появления элементов: окна «фокуса нет» между сборками не остаётся.
+        /// Закрытие списка: сборка убирается, сводки сейвов больше не нужны
+        /// </summary>
+        private void Close()
+        {
+            Dispose();
+            SaveController.ReleaseSummaries();
+        }
+
+        /// <summary>
+        /// Асинхронная инициализация: сводки читаются порциями по кадрам, затем по одному появляются элементы —
+        /// формирование превью из строки тоже растянуто. Слот в фокусе публикуется в хранилище до появления
+        /// элементов; фокуса нет, только пока читаются сводки.
         /// </summary>
         /// <param name="token">Токен своей сборки</param>
         /// <param name="previousFocus">GUID в фокусе до пересборки; null — фокуса не было</param>
@@ -166,7 +186,14 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
 
                 _isInit = true;
                 _saveSlots.Clear();
-                _index = SaveController.GetIndex()
+
+                _isReading = true;
+                _readingFocus = previousFocus;
+                _readingDropVanished = dropVanishedFocus;
+                var summaries = await SaveSummaryReader.ReadAll(token);
+                _isReading = false;
+
+                _index = summaries
                     .Where(s => PassFilters(s.Value))
                     .OrderByDescending(s => s.Value.UnixTimestamp)
                     .ToDictionary(s => s.Key, s => s.Value);
@@ -243,7 +270,8 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
         {
             if (!isActiveAndEnabled)
                 return;
-            var previousFocus = _focused?.Value;
+            var previousFocus = _isReading ? _readingFocus : _focused?.Value;
+            dropVanishedFocus |= _isReading && _readingDropVanished;
             Dispose();
             Init(Token, previousFocus, dropVanishedFocus).Forget(Debug.LogException);
         }
@@ -275,6 +303,7 @@ namespace Vortex.Sdk.UIs.SaveLoad.Views
             _cts.Dispose();
             _cts = new CancellationTokenSource();
             _isInit = false;
+            _isReading = false;
             _focused = null;
             storageFocusedSlot.SetData(null);
             foreach (var slot in _saveSlots.Values)

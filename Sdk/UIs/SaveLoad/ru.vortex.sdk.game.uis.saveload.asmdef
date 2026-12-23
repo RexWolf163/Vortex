@@ -13,7 +13,9 @@
         "GUID:107a1ae24d335a64783f6777158a6259",
         "GUID:f51ebe6a0ceec4240a699833d6309b23",
         "GUID:51467fb2383481041817716e8215bc1d",
-        "GUID:826a37b90dd7f8849a995e26104dd48e"
+        "GUID:826a37b90dd7f8849a995e26104dd48e",
+        "GUID:27ea219928481af49b58521e89020da5",
+        "ru.vortex.unity.textureprocessing"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

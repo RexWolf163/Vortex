@@ -1,6 +1,6 @@
 # SaveSystem (Unity)
 
-**Namespace:** `Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.FileSystemDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalFileDriver`, `Vortex.Unity.SaveSystem.Presets`, `Vortex.Unity.SaveSystem.View`, `Vortex.Unity.SaveSystem.Editor`
+**Namespace:** `Vortex.Unity.SaveSystem.Drivers.PlayerPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.FileSystemDriver`, `Vortex.Unity.SaveSystem.Drivers.SlotFileDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalPrefsDriver`, `Vortex.Unity.SaveSystem.Drivers.GlobalFileDriver`, `Vortex.Unity.SaveSystem.Presets`, `Vortex.Unity.SaveSystem.View`, `Vortex.Unity.SaveSystem.Editor`
 **Assembly:** `ru.vortex.unity.save`
 **Platform:** Unity 2021.3+
 
@@ -13,13 +13,14 @@ Unity layer of the save system. Provides pluggable storage drivers for slots (XM
 Capabilities:
 
 - `PlayerPrefsDriver/SaveSystemDriver` — `PlayerPrefs`-backed slot driver
-- `FileSystemDriver/FileSystemDriver` — filesystem-backed slot driver (`FileBus.GetAppPath()/{savesFolder}/`, `Saves` by default)
+- `FileSystemDriver/FileSystemDriver` — filesystem-backed slot driver (`FileBus.GetAppPath()/{savesFolder}/`, `Saves` by default); a save is two files, summaries are read at startup
+- `SlotFileDriver/SlotFileDriver` — slot driver in the same folder; a save is one file, summaries are read on request. Reads `FileSystemDriver` saves as well
 - `GlobalPrefsDriver`, `GlobalFileDriver` — global storage drivers (`GlobalSaveController`)
 - `SavePreset` — XML-serializable wrapper for `SaveFolder[]` (shared by the slot drivers)
 - `SaveSettings` — shared settings asset: saves folder, backup count, global storage folder, the list of outdated-save correction blocks and the summary meta block toggles
 - `UISaveLoadComponent` — MonoBehaviour for save/load progress display
 - `Tools/Vortex/SaveData/Global Index` window — index of global storage modules; in Play Mode — current values with live editing and reset
-- Each slot driver maintains its own save index and summaries (`SaveSummary`) in its own format; both drivers support summary meta blocks (`BeginSummary`/`AddMeta`)
+- Each slot driver maintains its own save index and summaries (`SaveSummary`) in its own format; all slot drivers support summary meta blocks (`BeginSummary`/`AddMeta`)
 
 Out of scope:
 
@@ -42,7 +43,7 @@ Out of scope:
 | `Vortex.Unity.FileSystem` | `FileBus.GetAppPath()`, `FileBus.CreateFolders()` (in the file drivers) |
 | `Vortex.Core.SettingsSystem` | `Settings.Data()` — folders and backup count from `SaveSettings` |
 | `Vortex.Core.LoaderSystem` | `Loader.Register` — the global driver puts the controller into the loading queue |
-| `Vortex.Unity.AppSystem` | `TimeController.Call` — end-of-frame global storage write |
+| `Vortex.Unity.AppSystem` | `TimeController.Call` — end-of-frame global storage write; `TimeController.Accumulate` — releasing summaries in `SlotFileDriver` |
 | `Vortex.Unity.SettingsSystem` | `SettingsPreset` — base of `SaveSettings` (asmref into `ru.vortex.unity.settings`) |
 | `Vortex.Unity.DriverManagerSystem` | `DriverConfig` asset, `DriversGenericList.cs` codegen |
 
@@ -77,15 +78,17 @@ SaveController.Remove(selectedGuid);
 
 1. Open the `DriverConfig` asset in the Inspector (located in `Resources/`).
 2. Find the row for the `SaveController` system.
-3. Pick `DriverType` — `PlayerPrefsDriver/SaveSystemDriver` or `FileSystemDriver/FileSystemDriver`.
+3. Pick `DriverType` — `PlayerPrefsDriver/SaveSystemDriver`, `FileSystemDriver/FileSystemDriver` or `SlotFileDriver/SlotFileDriver`.
 4. Click "Save Config" — `DriversGenericList.cs` will be regenerated.
 5. Restart Play or reload the editor domain.
+
+Switching from `FileSystemDriver` to `SlotFileDriver` needs no save migration. Switching back is lossy: the old driver does not show saves written or overwritten by `SlotFileDriver`, as they have no `.summary` file.
 
 ---
 
 ## Active driver selection
 
-Both drivers register automatically via `[RuntimeInitializeOnLoadMethod]`, but `SystemController.SetDriver` validates the candidate against the codegen whitelist `DriversGenericList.WhiteList`, populated from the `DriverConfig` asset. Only the driver explicitly listed in the whitelist for the `SaveController` system is accepted; the others call `Dispose()`.
+All slot drivers register automatically via `[RuntimeInitializeOnLoadMethod]`, but `SystemController.SetDriver` validates the candidate against the codegen whitelist `DriversGenericList.WhiteList`, populated from the `DriverConfig` asset. Only the driver explicitly listed in the whitelist for the `SaveController` system is accepted; the others call `Dispose()`.
 
 ```
 DriverConfig (ScriptableObject in Resources/)
@@ -121,6 +124,12 @@ Vortex/Unity/SaveSystem/
 │   │   ├── FileSystemDriver.Paths.cs          — paths and file names (folder from SaveSettings)
 │   │   ├── FileSystemDriver.Serialization.cs  — XML serialize/deserialize, Compress
 │   │   └── Editor/FileSystemDriverExtEditor.cs — [InitializeOnLoadMethod]
+│   ├── SlotFileDriver/
+│   │   ├── SlotFileDriver.cs                  — skeleton, fields, bootstrap, Init, meta blocks
+│   │   ├── SlotFileDriver.Index.cs            — keys and summaries, paths, counter
+│   │   ├── SlotFileDriver.Slot.cs             — Save, Load, Remove, atomic write
+│   │   ├── SlotFileDriver.Format.cs           — slot file format, reading the summary and the body
+│   │   └── Editor/SlotFileDriverExtEditor.cs  — [InitializeOnLoadMethod]
 │   ├── GlobalPrefsDriver/GlobalPrefsDriver.cs — global storage in PlayerPrefs
 │   └── GlobalFileDriver/GlobalFileDriver.cs   — global storage in a file
 ├── Settings/                                  — asmref → ru.vortex.unity.settings
@@ -152,10 +161,10 @@ SaveSystemDriver : Singleton<SaveSystemDriver>, IDriver  (partial)
   ├── BeginSummary() → new cycle summary (_summary) with empty Meta
   ├── AddMeta(key, metadata) → _summary.Meta, if the block is enabled in SaveSettings
   │
-  ├── Save(name, guid)
+  ├── Save(name, guid) → bool; false — the write failed
   │    ├── _saveDataIndex → SavePreset (XML) → Compress(guid) → PlayerPrefs "Save-{guid}"
   │    ├── _summary + { Name, date, Version = Application.version } → XML → PlayerPrefs "SaveSummary-{guid}"
-  │    └── Update "SavesData", increment "SavesCount"
+  │    └── Update "SavesData"; on new GUID — increment "SavesCount"
   │
   ├── Load(guid)
   │    ├── PlayerPrefs "Save-{guid}" → Decompress(guid) → XML → SavePreset
@@ -194,7 +203,7 @@ FileSystemDriver : Singleton<FileSystemDriver>, IDriver  (partial)
   ├── BeginSummary() → new cycle summary (_summary) with empty Meta
   ├── AddMeta(key, metadata) → _summary.Meta, if the block is enabled in SaveSettings
   │
-  ├── Save(name, guid)
+  ├── Save(name, guid) → bool; false — the write failed
   │    ├── _saveDataIndex → SavePreset (XML) → Compress(guid) → {guid}.save
   │    ├── _summary + { Name, date, Version = Application.version } → XML → {guid}.summary
   │    └── On new GUID — _increment = GetNumberLastSave() + 1 → write to .in file
@@ -221,6 +230,67 @@ Paths are given for the default `Saves` folder.
 | `Saves/{guid}.summary` | XML string (`SaveSummary`) — name, date, `Application.version` captured at save time and meta blocks (`<Meta>`) |
 | `Saves/.in` | `int` — increment counter of the last save |
 
+### Driver: SlotFile
+
+Stores a save as one file in the same folder as `FileSystemDriver`. The summary and the body are read separately: startup does not depend on save size, and previews take no memory until requested. Suitable when there are many saves or the summaries are heavy.
+
+```
+SlotFileDriver : Singleton<SlotFileDriver>, IDriver  (partial)
+  ├── Keys: HashSet<string>                      ← keys of all saves
+  ├── Summaries: Dictionary<string, SaveSummary> ← summaries that were read
+  ├── _saveDataIndex → SaveController.SaveDataIndex
+  │
+  ├── Init()
+  │    └── ScanKeys() → keys from *.save names, contents are not read; *.save.tmp are deleted
+  │
+  ├── GetIndex(keysOnly)      → keys; without the flag — reads the missing summaries
+  ├── TryGetSummary(guid)     → from memory or from the file up to the <!--BODY--> line
+  ├── ReleaseSummaries()      → TimeController.Accumulate: clears Summaries in the nearest LateUpdate
+  │
+  ├── BeginSummary() → new cycle summary (_summary) with the slotFormat meta block
+  ├── AddMeta(key, metadata) → _summary.Meta, if the block is enabled in SaveSettings
+  │
+  ├── Save(name, guid) → bool; false — the write failed
+  │    ├── summary + <!--BODY--> + compressed body → {guid}.save.tmp → replaces {guid}.save
+  │    ├── the old-format {guid}.summary is deleted
+  │    └── On new GUID — the counter in .in
+  │
+  ├── Load(guid) → bool; false — the save was not read
+  │    └── version from the summary, body → Decompress(guid) → reactors → XML → _saveDataIndex
+  │
+  ├── Remove(guid) → deletes the files; a file that fails to delete — exception, the key stays
+  │
+  ├── [RuntimeInitializeOnLoadMethod] Run()
+  └── [InitializeOnLoadMethod] EditorRegister()
+```
+
+#### SlotFile storage format
+
+| File | Content |
+|------|---------|
+| `Saves/{guid}.save` | The summary, a `<!--BODY-->` line, a compressed XML string (`SavePreset`), compression key = GUID |
+| `Saves/{guid}.save.tmp` | Temporary file of the atomic write |
+| `Saves/.in` | `int` — increment counter, shared with `FileSystemDriver` |
+
+```
+<?xml version="1.0" encoding="utf-16"?>
+<SaveSummary …>
+  <Name>Slot 1</Name>
+  …
+  <Meta>
+    <Entry Key="slotFormat">1</Entry>
+  </Meta>
+</SaveSummary>
+<!--BODY-->
+UEsDBBQAAAAI…
+```
+
+- The summary can be edited by hand: the file stores no block lengths. `<!--BODY-->` must stay on a line of its own.
+- `slotFormat` is a service meta block with the format number, written by the driver. If the block is missing or the number is newer than known, the summary counts as unreadable.
+- A slot file starts with `<`, an old-format body never does: this is how the driver tells them apart.
+- An old-format pair (`.save` with the body and `.summary`) is always readable and becomes one file only when overwritten.
+- An interrupted write does not damage the previous save: it is replaced only once the new file is fully written.
+
 ### SavePreset (shared)
 
 ```
@@ -228,7 +298,7 @@ SavePreset [XmlRoot]
   └── Data: List<SaveFolder>                    ← XML-serializable container
 ```
 
-Used by both drivers to serialize `SaveFolder[]`.
+Used by all slot drivers to serialize `SaveFolder[]`.
 
 ### UISaveLoadComponent
 
@@ -247,11 +317,13 @@ UISaveLoadComponent : MonoBehaviour
 
 | Field | `SettingsModel` property | Read by | Default |
 |-------|--------------------------|---------|---------|
-| `savesFolder` | `SavesFolder` | `FileSystemDriver` | `Saves` |
+| `savesFolder` | `SavesFolder` | `FileSystemDriver`, `SlotFileDriver` | `Saves` |
 | `globalSaveBackups` | `GlobalSaveBackups` | `GlobalSaveController` | `0` — no copies |
 | `globalSaveFolder` | `GlobalSaveFolder` | `GlobalFileDriver` | `Global` |
 | `reactors` | — (read from the preset) | slot drivers | empty |
 | `[SaveMetaBlock]` fields | — (read from the preset) | slot drivers (`AddMeta`) | set by the owner package: `On` (mode, kind) or `Off` (preview, progress, play time) |
+| `limitAutoSaves` | `LimitAutoSaves` | the SaveLoad package (`AutoSaveWriter`) | on; declared by `Sdk/Core` |
+| `autoSavesCount` | `AutoSavesCount` | the SaveLoad package (`AutoSaveWriter`) | `3`; declared by `Sdk/Core` |
 
 `reactors` — outdated-save correction blocks (`SaveReactor`, `[SerializeReference]`). The list is not copied into `SettingsModel`: the model extension compiles into the settings assembly, which knows nothing about SaveSystem — a reference would create an assembly cycle. Drivers take the list from the preset itself via `SaveSettings.GetReactors()` (lazy load from `Resources/Settings`; no asset — an empty list). The mechanism is described in the Core SaveSystem README.
 
@@ -345,9 +417,9 @@ Key write atomicity is provided by the platform's PlayerPrefs implementation.
 
 ## Compression and correction
 
-Both drivers compress save body via `string.Compress(guid)` and decompress via `string.Decompress(guid)`. The GUID serves as the compression key. Metadata (`SaveSummary`) and the increment file (`.in`) are **not compressed**.
+All slot drivers compress the save body via `string.Compress(guid)` and decompress via `string.Decompress(guid)`. The GUID serves as the compression key. Metadata (`SaveSummary`) and the increment file (`.in`) are **not compressed**.
 
-Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, SaveSettings.GetReactors())` → XML parsing. The version comes from the summary read at `Init`, so no extra disk access is added; with no summary the save is treated as the oldest. The rule and the reactor format are in the Core SaveSystem README.
+Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, SaveSettings.GetReactors())` → XML parsing. The version comes from the summary. `PlayerPrefsDriver` and `FileSystemDriver` read summaries at `Init`, so no extra disk access is added; with no summary the save is treated as the oldest. `SlotFileDriver` reads the summary on load if it is not in memory; if the summary is unreadable, the load fails. The rule and the reactor format are in the Core SaveSystem README.
 
 ---
 
@@ -357,13 +429,15 @@ Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, Sa
 
 - Drivers register automatically via `[RuntimeInitializeOnLoadMethod]`
 - Active driver is selected via `DriverConfig` → `DriversGenericList.WhiteList`
-- `SaveController.Save/Load/Remove` delegate to the active driver
+- `SaveController.Save/Load/Remove` delegate to the active driver. The driver's `Save` and `Load` return `bool`: `false` — the save was not written or not read
 - Saves folder, backup count and global storage folder — `SaveSettings`
 
 ### Output
 
 - Data stored according to the active driver's format (PlayerPrefs or files)
-- `GetIndex()` — `Dictionary<string, SaveSummary>` from driver memory
+- `GetIndex()` — `Dictionary<string, SaveSummary>`: from memory in `PlayerPrefsDriver` and `FileSystemDriver`; `SlotFileDriver` reads the missing summaries from files
+- `GetIndex(true)` — keys only, `TryGetSummary` — the summary of one save
+- `ReleaseSummaries` — releases the summaries in `SlotFileDriver`; the other drivers do nothing
 
 ### Constraints
 
@@ -371,7 +445,8 @@ Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, Sa
 |------------|--------|
 | `PlayerPrefs` storage (PlayerPrefsDriver) | Size limit depends on platform |
 | Compression uses GUID as key | `Compress`/`Decompress` from `StringExtensions` |
-| Synchronous file operations (FileSystemDriver) | Simplicity; can be made async later for large saves |
+| Synchronous file operations (FileSystemDriver, SlotFileDriver) | Simplicity; can be made async later for large saves |
+| A full `GetIndex()` in SlotFileDriver reads all missing summaries in one frame | With many saves — `GetIndex(true)` and `TryGetSummary` one by one with pauses between frames |
 | Increment file name — `.in` | Hidden on Unix/Mac, regular on Windows |
 | Only one active driver | Enforced by codegen whitelist `DriversGenericList` |
 | `UISaveLoadComponent` uses Coroutine | Per-frame update, not UniTask |
@@ -385,8 +460,8 @@ Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, Sa
 | Scenario | Behavior |
 |----------|----------|
 | No active driver in `DriverConfig` | Whitelist is empty, no driver passes `SetDriver`; `SaveController` ends up with no driver |
-| Duplicate GUID on `Save` | PlayerPrefsDriver: `Saves.Add` is wrapped in try/catch — the exception is logged (`Debug.LogException`) and not propagated; FileSystemDriver: `Saves[guid] = summary` overwrites, file is rewritten |
-| Corrupted XML on deserialization | `SavePreset = null`, `LogError` |
+| `Save` with the GUID of an existing save | The driver overwrites the data and the summary; the increment does not grow |
+| Corrupted XML on deserialization | File drivers: `LogError`, `Load` → `false`. `PlayerPrefsDriver`: an exception, logged by `SaveController`, the modules' `OnLoad` is not called. In both cases `OnLoaded` fires with `false` |
 | `UISaveLoadComponent` disabled during process | `OnDisable` → `StopAllCoroutines` |
 | Meta block disabled in `SaveSettings` | `AddMeta` discards it, the summary has no such block |
 | `Save` without a preceding `BeginSummary` (driver called bypassing `SaveController`) | The previous cycle's summary is written with its meta blocks — the driver is called only through `SaveController` |
@@ -397,6 +472,7 @@ Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, Sa
 |----------|----------|
 | GUID not found in `PlayerPrefs` on `Load` | `LogError`, `_saveDataIndex` remains empty |
 | GUID not found on `Remove` | `LogError`, no-op |
+| Exception while writing (`Save`) | `Debug.LogException`, `Save` → `false` |
 | `PlayerPrefs` overflow | Platform-dependent behavior |
 | Empty `SavesData` on `Init` | Empty `Saves`, correct behavior |
 
@@ -409,8 +485,23 @@ Load order: read → `Decompress(guid)` → `SaveReactors.Apply(raw, version, Sa
 | `.in` missing on `GetNumberLastSave` | Created with content `0`, returns `0` |
 | Corrupted `{guid}.save` on `Load` | Decompress/XML parser throws, caught with `LogError` |
 | `Remove` for non-existent GUID | `LogError`, no-op |
-| Disk write error on `Save` | `LogError` via `Debug.LogException`, `Saves` state not updated |
+| Disk write error on `Save` | `LogError` and `Debug.LogException`, `Saves` state not updated, `Save` → `false` |
 | `savesFolder` changed | Old saves stay in the previous folder and do not appear in the list: no migration |
+
+### SlotFileDriver
+
+| Scenario | Behavior |
+|----------|----------|
+| Unreadable summary: the file is truncated or empty, no `<!--BODY-->`, the format is newer than known | `LogError` on the first read, the save is hidden until restart, the file is not changed |
+| The summary is intact, the body is corrupted | The save is shown in the list, `Load` → `false`, `LogError` and `Debug.LogException` |
+| The save file is renamed | Shown in the list under the new name, `Load` → `false`: the body is compressed with the previous GUID |
+| `.summary` exists but `.save` does not | `LogError` at startup, the save is not shown |
+| Disk write error on `Save` | `LogError` and `Debug.LogException`, the previous save is intact, `Save` → `false` |
+| The file fails to delete on `Remove` | Exception, logged by `SaveController`; the key stays, `OnRemove` does not fire |
+| `Remove` when the file is already gone | `LogError`, the key is removed from the index |
+| `.in` missing on `GetNumberLastSave` | Returns `0`, the file is not created |
+| `ReleaseSummaries` several times per frame | One clearing in the nearest `LateUpdate` |
+| `savesFolder` changed | Same as `FileSystemDriver`: no migration |
 
 ### Global storage drivers
 

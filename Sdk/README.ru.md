@@ -2,7 +2,7 @@
 
 **Namespace:** `Vortex.Sdk.*`
 **Слой:** 3 (AppSDK)
-**Пакетов:** 15 (Core, Quests, MiniGamesSystem, AudioLocalizationSystem, CharacterViewSystem, EffectSpawnSystem, ItemsSystem, InventorySystem, MapLevels, RewardsSystem, ShopSystem, RebindSystem, SdkSettingsSystem, UIs/RoofTransparentSystem, UIs/SaveLoad)
+**Пакетов:** 16 (Core, Quests, MiniGamesSystem, AudioLocalizationSystem, CharacterViewSystem, EffectSpawnSystem, ItemsSystem, InventorySystem, MapLevels, RewardsSystem, ShopSystem, OnlineShopSystem, RebindSystem, SdkSettingsSystem, UIs/RoofTransparentSystem, UIs/SaveLoad)
 
 ---
 
@@ -63,6 +63,7 @@ SDK — это контракт: «в наших проектах игра ус�
 | **MapLevels** | `ru.vortex.sdk.maplevels` | Стриминговые уровни на карте: переключение, загрузка/выгрузка |
 | **RewardsSystem** | `ru.vortex.sdk.game.rewards` | Система наград |
 | **ShopSystem** | `ru.vortex.sdk.shopsystem` | Транзакционный движок покупок: заказ → оплата → выдача, журнал в сейве, восстановление и отмена |
+| **OnlineShopSystem** | `ru.vortex.sdk.onlineshopsystem` | Покупки за реальные деньги через площадку издания: права на товары в глобальном хранилище, сверка со списком оплаченного, выдача логиками `ShopSystem` |
 | **RebindSystem** | `ru.vortex.sdk.rebind` | Ядро переназначения клавиш: слоты по группам устройств, конфликты в пределах карты, перехват нажатия, снимок отличий |
 | **SdkSettingsSystem** | `sdk.settings.system` | Конфиг активации SDK-пакетов через define-символы |
 | **UIs/RoofTransparentSystem** | `ru.vortex.sdk.ui.rooftransparent` | Прозрачность крыш при заслонении персонажа |

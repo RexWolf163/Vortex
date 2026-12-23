@@ -5,18 +5,17 @@
 
 ## Назначение
 
-Unity-расширения ядра: абстракции для MonoBehaviour-синглтонов, конвертация текстур, маркировка платформенных типов для DeepCopy, редакторные утилиты (поиск ассетов, управление define-символами, кодогенерация из шаблонов, Odin-dropdown).
+Unity-расширения ядра: абстракции для MonoBehaviour-синглтонов, данные по строковому значению и хранилище файлов, маркировка платформенных типов для DeepCopy, редакторные утилиты (поиск ассетов, управление define-символами, кодогенерация из шаблонов, Odin-dropdown).
 
 - `MonoBehaviourSingleton<T>` — синглтон на базе `MonoBehaviour`
 - `SoData` / `SoDataController` — абстракция ScriptableObject с рефлексией свойств
-- `TextureExtBase64` — конвертация `Texture2D` ↔ Base64 с GZip-сжатием
-- `StringExtFile` — выдача данных по строковому значению (base64 или ссылка `rsfile:` на файл): байты, текстура, спрайт; хранилище файлов с отложенной чисткой
+- `StringExtFile` — выдача байтов по строковому значению (base64 или ссылка `rsfile:` на файл); хранилище файлов с отложенной чисткой
 - `Vector2Data` (`Vortex.Unity.Extensions.ReactiveValues`) — `ReactiveValue<Vector2>` для Unity-векторов
 - `SimpleTypeMarkerExtUnity` — partial-расширение маркера платформенных типов
 - `DefineSymbolManager` — автоматическое управление define-символами по наличию пакетов
 - VTP Template System — генерация и развёртывание `.vtp` шаблонов кода
 
-Вне ответственности: бизнес-логика, UI-компоненты, системные драйверы.
+Вне ответственности: бизнес-логика, UI-компоненты, системные драйверы, работа с текстурами (кодирование в base64, декодирование, спрайт, изменение размера — пакет `Vortex.Unity.TextureProcessingSystem`).
 
 ## Зависимости
 
@@ -60,49 +59,9 @@ MonoBehaviourSingleton<T> : MonoBehaviour
 
 ## CoreExt
 
-### TextureExtBase64
-
-Конвертация `Texture2D` ↔ Base64-строка с опциональным GZip-сжатием.
-
-**Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial-расширение Core-пакета).
-
-#### API
-
-| Метод | Описание |
-|-------|----------|
-| `texture.TextureToBase64(encodingRules, compress)` | Кодирование текстуры в Base64-строку |
-| `texture.Base64ToTexture(base64)` | Восстановление текстуры из Base64-строки |
-
-**Параметры `TextureToBase64`:**
-- `encodingRules` — формат: `PNG`, `JPEGLow` (25%), `JPEGMedium` (50%), `JPEGHigh` (75%), `JPEGMax` (100%). Default: `PNG`
-- `compress` — GZip-сжатие `byte[]` перед конвертацией в Base64. Default: `false`
-
-**`Base64ToTexture`** автоматически определяет GZip по magic bytes (`0x1F 0x8B`) — явный параметр декомпрессии не нужен.
-
-#### Использование
-
-```csharp
-// Без сжатия
-var base64 = texture.TextureToBase64(TextureEncodingRules.JPEGHigh);
-targetTexture.Base64ToTexture(base64);
-
-// Со сжатием
-var base64 = texture.TextureToBase64(TextureEncodingRules.JPEGHigh, compress: true);
-targetTexture.Base64ToTexture(base64); // автодетект GZip
-```
-
-#### Граничные случаи
-
-- `texture == null` → `ArgumentNullException`
-- `base64` пустой или `null` → лог ошибки, return `false`
-- `LoadImage` не распознал формат → лог ошибки, return `false`
-- PNG уже сжат — GZip поверх даёт минимальный выигрыш; для JPEG выигрыш заметнее
-- Ошибки перехватываются `try/catch` с `Debug.LogError`, без выброса исключений наружу
-- Разбор base64 — общий (`StringExtFile.TryGetFile`): ссылку `rsfile:` на файл метод тоже понимает
-
 ### StringExtFile
 
-Единая точка выдачи данных, хранящихся строкой (кэш ResourceSync, записи баннеров, превью сохранений): значение → байты → текстура → спрайт; хранилище файлов для картинок, вынесенных из строк.
+Единая точка выдачи данных, хранящихся строкой (кэш ResourceSync, записи баннеров, превью сохранений): значение → байты; хранилище файлов для картинок, вынесенных из строк.
 
 **Namespace:** `Vortex.Core.Extensions.LogicExtensions` (partial-расширение Core-пакета).
 
@@ -116,9 +75,6 @@ targetTexture.Base64ToTexture(base64); // автодетект GZip
 | Метод | Описание |
 |-------|----------|
 | `value.TryGetFile(out bytes, out error)` | Значение → байты: base64 декодируется, ссылка читает файл |
-| `value.TryGetTexture(out texture, out error, markNonReadable = true)` | Значение → новая текстура (`TryGetFile` + декодирование) |
-| `bytes.TryGetTexture(out texture, out error, markNonReadable = true)` | Байты PNG/JPG → новая текстура; при сбое созданная уничтожается |
-| `texture.CreateSprite()` | Спрайт на всю текстуру: центр, 100 пикселей на единицу, `FullRect`; режим текстуры `Clamp` |
 | `bytes.PutFile()` | Положить байты в хранилище → ссылка `rsfile:<sha256>` |
 | `StringExtFile.RegisterLinkSource(owner, source)` | Зарегистрировать источник ссылок: функция, отдающая в момент чистки все действующие значения владельца. Повтор владельца — ошибка в лог и исключение |
 | `StringExtFile.CleanFiles()` | Удалить файлы, на которые не ссылается ни один зарегистрированный источник; число удалённых. Сбой источника — ошибка в лог с владельцем, чистка не выполняется, 0 |
@@ -127,8 +83,8 @@ targetTexture.Base64ToTexture(base64); // автодетект GZip
 
 #### Правила
 
-- Ожидаемый отказ (пусто, не base64, нет файла, не PNG/JPG) — `false` с причиной. Методы выдачи и записи не логируют; в лог пишут только `RegisterLinkSource` (повтор владельца) и `CleanFiles()` (сбой источника).
-- Текстура и спрайт принадлежат вызывающему: уничтожать спрайт, затем текстуру. `markNonReadable = true` экономит память, но текстуру нельзя перекодировать (`TextureToBase64`).
+- Ожидаемый отказ (пусто, не base64, нет файла) — `false` с причиной. Методы выдачи и записи не логируют; в лог пишут только `RegisterLinkSource` (повтор владельца) и `CleanFiles()` (сбой источника).
+- Текстуру и спрайт из значения или байтов создают `TryGetTexture` и `CreateSprite` пакета `Vortex.Unity.TextureProcessingSystem`; значение они читают через `TryGetFile`, поэтому понимают и ссылку `rsfile:`.
 - `PutFile`: имя — SHA-256 содержимого, одинаковые байты — один файл; существующий файл не перезаписывается; запись через `<hash>.tmp`. Сбой записи — исключение вызывающему.
 - **Время жизни файла — по источникам ссылок.** Файл живёт, пока на него ссылается хотя бы один зарегистрированный источник. Кто кладёт файлы через `PutFile` и хранит ссылки на них, обязан зарегистрировать источник — иначе его файлы удалит чистка. Источники сейчас: ResourceSync (записи провайдеров), пакет баннеров (файлы манифестов).
 - Регистрироваться — в `BeforeSceneLoad` (не в `SubsystemRegistration`: там реестр сбрасывается) и до первой чистки. Источник только читает: методы хранилища из него не вызывать (`CleanFiles()` из источника — бесконечная рекурсия).
@@ -141,21 +97,13 @@ targetTexture.Base64ToTexture(base64); // автодетект GZip
 #### Использование
 
 ```csharp
-if (value.TryGetTexture(out var texture, out var error))
-    sprite = texture.CreateSprite();       // владелец — вызывающий
-else
+if (!value.TryGetFile(out var data, out var error))
     Debug.LogWarning(error);
 
 var link = bytes.PutFile();               // "rsfile:<sha256>" — в запись вместо base64
 
 // Владелец ссылок — в самозапуске, до первой чистки
 StringExtFile.RegisterLinkSource("MyPackage", () => CollectMyLinks());
-```
-
-### TextureEncodingRules
-
-```csharp
-enum TextureEncodingRules { PNG, JPEGLow, JPEGMedium, JPEGHigh, JPEGMax }
 ```
 
 ### SimpleTypeMarkerExtUnity
@@ -299,8 +247,6 @@ Editor-окно для развёртывания шаблона. Ввод им�
 |----------|-----------|
 | Два `MonoBehaviourSingleton<T>` на сцене | Второй логирует `LogError`, перезаписывает `_instance` |
 | `Instance` до `Awake` | Fallback на `FindAnyObjectByType` |
-| `TextureToBase64` с `compress: true` для PNG | Работает, но выигрыш минимален (PNG уже сжат) |
-| `Base64ToTexture` с несжатыми данными | GZip-автодетект не срабатывает, данные передаются в `LoadImage` как есть |
 | `DefineSymbolManager` — пакет удалён | Define-символ автоматически удаляется при следующем сканировании |
 | `DefineSymbolManager` — нет реализаций `INeedPackage` | Ничего не происходит |
 | VTP шаблон без маркеров `//---{...}---` | Предупреждение в консоль, файлы не создаются |

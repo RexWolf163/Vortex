@@ -1,11 +1,11 @@
 using System;
 using UnityEngine;
-using Vortex.Core.Extensions.LogicExtensions;
 using Vortex.Core.ResourceSyncSystem.Bus;
 using Vortex.Core.ResourceSyncSystem.Model;
 using Vortex.Unity.EditorTools.Attributes;
 using Vortex.Unity.ResourceSyncSystem.Attributes;
 using Vortex.Unity.ResourceSyncSystem.Model.Content;
+using Vortex.Unity.TextureProcessingSystem;
 using Vortex.Unity.UI.UIComponents;
 using Vortex.Unity.UI.UIComponents.Attributes;
 using Vortex.Unity.UI.UIComponents.Parts;

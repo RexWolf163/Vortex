@@ -18,7 +18,7 @@ namespace Vortex.NaniExtensions.Core
     /// </remarks>
     public static partial class NaniWrapper
     {
-        /// <summary>Владелец шлюза; <c>null</c> — свободен</summary>
+        /// <summary>Владелец шлюза; <c>null</c> — свободен. Меняет только <see cref="SetGateOwner"/></summary>
         private static NaniStartTicket _gateOwner;
 
         /// <summary>Эпоха сессии: меняется на каждой границе сессии</summary>
@@ -44,8 +44,15 @@ namespace Vortex.NaniExtensions.Core
         {
             if (_gateOwner != null)
                 return null;
-            _gateOwner = new NaniStartTicket();
+            SetGateOwner(new NaniStartTicket());
             return _gateOwner;
+        }
+
+        // Шлюз входит в условия запрошенного сейва — замок пересчитывается с каждой сменой владельца
+        private static void SetGateOwner(NaniStartTicket ticket)
+        {
+            _gateOwner = ticket;
+            RefreshSaveLock();
         }
 
         /// <summary>Владеет ли билет шлюзом сейчас</summary>
@@ -56,7 +63,7 @@ namespace Vortex.NaniExtensions.Core
         public static void ReleaseStartGate(NaniStartTicket ticket)
         {
             if (HoldsStartGate(ticket))
-                _gateOwner = null;
+                SetGateOwner(null);
         }
 
         /// <summary>
@@ -128,7 +135,7 @@ namespace Vortex.NaniExtensions.Core
             // Подписчики OnPlay внутри Play могли поднять границу сессии и новый захват — чужой шлюз не трогаем
             if (!HoldsStartGate(ticket))
                 return;
-            _gateOwner = null;
+            SetGateOwner(null);
             if (restored)
                 RaiseSceneRestored();
         }
@@ -137,7 +144,7 @@ namespace Vortex.NaniExtensions.Core
         private static void EndSession()
         {
             _sessionEpoch++;
-            _gateOwner = null;
+            SetGateOwner(null);
         }
 
         private static void RaiseSceneRestored()

@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEngine;
-using Object = UnityEngine.Object;
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System.Runtime.InteropServices;
 #endif
@@ -13,9 +12,9 @@ using System.Runtime.InteropServices;
 namespace Vortex.Core.Extensions.LogicExtensions
 {
     /// <summary>
-    /// Выдача данных по строковому значению: строка → байты файла, байты → текстура, текстура → спрайт; хранилище
-    /// файлов по ссылке <c>rsfile:&lt;sha256&gt;</c>. Единая точка для потребителей, хранящих картинки строкой
-    /// (кэш ResourceSync, записи баннеров, превью сохранений).
+    /// Выдача данных по строковому значению: строка → байты файла; хранилище файлов по ссылке
+    /// <c>rsfile:&lt;sha256&gt;</c>. Единая точка для потребителей, хранящих файлы строкой (кэш ResourceSync, записи
+    /// баннеров, превью сохранений). Текстуры и спрайты из этих байтов — пакет TextureProcessingSystem.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -29,11 +28,9 @@ namespace Vortex.Core.Extensions.LogicExtensions
     /// источник ссылок — иначе его файлы удалит чистка.</item>
     /// <item>WebGL: после записи и удаления хранилище синхронизируется с IndexedDB (<c>FS.syncfs</c>); чтение —
     /// синхронно из смонтированной папки.</item>
-    /// <item>Ожидаемый отказ (пусто, не base64, нет файла, не PNG/JPG) — <c>false</c> с причиной для лога. Методы
+    /// <item>Ожидаемый отказ (пусто, не base64, нет файла) — <c>false</c> с причиной для лога. Методы
     /// выдачи и записи не логируют; в лог пишут только <see cref="RegisterLinkSource"/> (повтор владельца) и
     /// <see cref="CleanFiles()"/> (сбой источника).</item>
-    /// <item>Созданные текстура и спрайт принадлежат вызывающему: он их и уничтожает (спрайт, затем текстура).
-    /// При отказе созданное уничтожается здесь.</item>
     /// <item>Синхронно, главный поток.</item>
     /// </list>
     /// </remarks>
@@ -128,65 +125,6 @@ namespace Vortex.Core.Extensions.LogicExtensions
             if (removed > 0)
                 SyncStorage();
             return removed;
-        }
-
-        /// <summary>Получить текстуру из строкового значения: <see cref="TryGetFile"/>, затем декодирование.</summary>
-        /// <param name="value">Значение: base64 байтов PNG/JPG или ссылка на файл.</param>
-        /// <param name="texture">При успехе — текстура вызывающего; при отказе — <c>null</c>.</param>
-        /// <param name="error">При отказе — причина для лога; при успехе — <c>null</c>.</param>
-        /// <param name="markNonReadable"><c>true</c> — без копии для чтения на процессоре (экономия памяти; текстуру
-        /// нельзя потом перекодировать).</param>
-        public static bool TryGetTexture(this string value, out Texture2D texture, out string error,
-            bool markNonReadable = true)
-        {
-            texture = null;
-            return value.TryGetFile(out var bytes, out error) && bytes.TryGetTexture(out texture, out error, markNonReadable);
-        }
-
-        /// <summary>Декодировать байты PNG/JPG в новую текстуру.</summary>
-        /// <param name="bytes">Байты картинки.</param>
-        /// <param name="texture">При успехе — текстура вызывающего; при отказе — <c>null</c>.</param>
-        /// <param name="error">При отказе — причина для лога; при успехе — <c>null</c>.</param>
-        /// <param name="markNonReadable"><c>true</c> — без копии для чтения на процессоре.</param>
-        public static bool TryGetTexture(this byte[] bytes, out Texture2D texture, out string error,
-            bool markNonReadable = true)
-        {
-            texture = null;
-            var created = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            bool loaded;
-            try
-            {
-                loaded = created.LoadImage(bytes, markNonReadable);
-            }
-            catch (Exception exception)
-            {
-                Object.Destroy(created);
-                error = $"картинка не декодирована: {exception.Message}";
-                return false;
-            }
-
-            if (!loaded)
-            {
-                Object.Destroy(created);
-                error = "картинка не PNG/JPG";
-                return false;
-            }
-
-            texture = created;
-            error = null;
-            return true;
-        }
-
-        /// <summary>
-        /// Спрайт на всю текстуру: центр, 100 пикселей на единицу, без отступа, полный прямоугольник; режим
-        /// повторения текстуры — <see cref="TextureWrapMode.Clamp"/> (без кромки соседнего края).
-        /// </summary>
-        /// <remarks>Спрайт не владеет текстурой: уничтожать оба — спрайт, затем текстуру.</remarks>
-        public static Sprite CreateSprite(this Texture2D texture)
-        {
-            texture.wrapMode = TextureWrapMode.Clamp;
-            return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f),
-                100f, 0, SpriteMeshType.FullRect);
         }
 
         private static bool TryDecodeBase64(string value, out byte[] bytes, out string error)
