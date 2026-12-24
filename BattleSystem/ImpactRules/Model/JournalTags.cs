@@ -26,7 +26,8 @@ namespace Vortex.BattleSystem.ImpactRules.Model
 
         /// <summary>
         /// Вид расчёта: первая запись журнала каждого кадра, содержимое —
-        /// <see cref="Vortex.Core.ImpactWaveSystem.Model.Enums.CalculationKind"/>: бой или проба. Добавляет только основа
+        /// <see cref="Vortex.BattleSystem.ImpactRules.Model.Enums.CalculationKind"/>: бой или превью. Добавляет только
+        /// основа
         /// </summary>
         public const string CalculationKind = "base.tag.calculation.kind";
 

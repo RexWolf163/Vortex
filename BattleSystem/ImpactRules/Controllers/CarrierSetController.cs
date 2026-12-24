@@ -32,6 +32,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
 
             var entry = new CarrierEntry(carrier, status);
             pawn.CarrierEntries.Add(entry);
+            CarrierNotifyController.MarkChanged(pawn);
             return entry;
         }
 
@@ -47,12 +48,20 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             }
 
             pawn.CarrierEntries.RemoveAt(index);
+            CarrierNotifyController.MarkChanged(pawn);
             return true;
         }
 
         /// <summary>Убрать саму запись из набора (по ссылке на запись, не на носитель)</summary>
         /// <returns>Убрана; нет — записи уже нет в наборе</returns>
-        internal static bool RemoveEntry(this BasePawn pawn, CarrierEntry entry) => pawn.CarrierEntries.Remove(entry);
+        internal static bool RemoveEntry(this BasePawn pawn, CarrierEntry entry)
+        {
+            if (!pawn.CarrierEntries.Remove(entry))
+                return false;
+
+            CarrierNotifyController.MarkChanged(pawn);
+            return true;
+        }
 
         /// <summary>Запись в наборе пешки (по ссылке на запись)</summary>
         internal static bool ContainsEntry(this BasePawn pawn, CarrierEntry entry) => pawn.CarrierEntries.Contains(entry);
@@ -80,11 +89,12 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// Сменить членство записи; выход из призрака отпускает корень наложения — он нужен только для проверки
         /// наложения, а держать метаданные прошлого корня действующему носителю незачем
         /// </summary>
-        internal static void SetStatus(this CarrierEntry entry, CarrierStatus status)
+        internal static void SetStatus(this BasePawn pawn, CarrierEntry entry, CarrierStatus status)
         {
             if (entry.Status == CarrierStatus.Ghost && status != CarrierStatus.Ghost)
                 entry.ApplyRoot = null;
             entry.Status = status;
+            CarrierNotifyController.MarkChanged(pawn);
         }
 
         /// <summary>Запись получила идущий переход — ставит капсула корня наложения или снятия</summary>

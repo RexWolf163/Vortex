@@ -6,7 +6,6 @@ using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.ImpactRules.Model.Enums;
 using Vortex.BattleSystem.ImpactRules.Model.Runtime;
 using Vortex.Core.Extensions.LogicExtensions;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.ImpactRules.Controllers
 {
@@ -29,18 +28,17 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// действию источника (завершённое — ошибка), иначе — новое действие без наборов счётчиков (их подключает
         /// команда после постановки). В конец — подпись корня (исполнитель + вид). Исполнителя может не быть — капсула
         /// запишет «цель недоступна», а в подписи корня автором стоит носитель основы: цепочка растёт и без исполнителя;
-        /// вид обязателен. Вид расчёта корня — вид его действия, у нового действия — запрошенный. При отказе ничего не
-        /// изменено, кроме одного: отказ по пределу цепочки отмечает пробу испорченной.
+        /// вид обязателен. Вид расчёта корня — вид его действия, у нового действия — по признаку превью. При отказе ничего
+        /// не изменено, кроме одного: отказ по пределу цепочки отмечает превью испорченным.
         /// </summary>
         /// <param name="roster">Список доступных пешек — приёмник фактов и фаза свежего корня</param>
         /// <param name="fieldSnapshot">Снимок доступных пешек на момент постановки — по нему проверяются фактические цели</param>
         /// <param name="inherit">Части метаданных другого корня; только вне логик</param>
         /// <param name="baseOwned">Ставит сама основа — вид обязан быть из резерва; иначе — обязан быть не из резерва</param>
-        /// <param name="kind">Вид расчёта нового действия</param>
         /// <returns>Метаданные (со ссылкой на новый корень и действием) или null — нарушение контракта (ошибка в лог)</returns>
         internal static CallMetadata ForRoot(IPawnRoster roster, IReadOnlyList<BasePawn> fieldSnapshot,
             in RootInheritance inherit, ILogicCarrier executor, string callKind, IReadOnlyList<BasePawn> actualTargets,
-            object executorData, bool baseOwned, CalculationKind kind = CalculationKind.Live)
+            object executorData, bool baseOwned)
         {
             if (!CheckKind(callKind, baseOwned ? KindOwner.BaseRoot : KindOwner.Consumer) ||
                 !ValidateTargets(actualTargets, fieldSnapshot))
@@ -61,7 +59,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                     return null;
                 }
 
-                if (!PreviewController.CheckRoot(frame.Metadata.Action, kind, baseOwned))
+                if (!PreviewController.CheckRoot(frame.Metadata.Action, baseOwned))
                     return null;
 
                 metadata = BuildFromFrame(frame, true, executor, callKind, actualTargets, executorData);
@@ -79,18 +77,18 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
 
                 if (joinsChain && source.Action.IsCancelled)
                 {
-                    BattleBaseTools.Error("Переданная цепочка принадлежит отменённой пробе: корень не ставится.");
+                    BattleBaseTools.Error("Переданная цепочка принадлежит отменённому превью: корень не ставится.");
                     return null;
                 }
 
-                if (!PreviewController.CheckRoot(joinsChain ? source.Action : null, kind, baseOwned))
+                if (!PreviewController.CheckRoot(joinsChain ? source.Action : null, baseOwned))
                     return null;
 
                 metadata = Build(joinsChain ? source.Chain : null, null,
                     (parts & InheritedParts.FactSink) != 0 ? source.FactSink : roster.FactSink,
                     (parts & InheritedParts.Phase) != 0 ? source.Phase : roster.Phase,
                     executor, callKind, actualTargets, executorData, null,
-                    joinsChain ? source.Action : new BattleAction(kind));
+                    joinsChain ? source.Action : new BattleAction(PreviewController.CurrentKind));
             }
 
             return metadata;
@@ -110,7 +108,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
 
         /// <summary>
         /// Метаданные дочернего кадра: общая часть кадра реакции, его корень и действие, цепочка + подпись реакции.
-        /// При отказе ничего не изменено, кроме одного: отказ по пределу цепочки отмечает пробу испорченной.
+        /// При отказе ничего не изменено, кроме одного: отказ по пределу цепочки отмечает превью испорченным.
         /// </summary>
         /// <param name="frame">Кадр реакции, которая ставит запрос</param>
         /// <param name="framePawns">Цели дочернего кадра — по ним проверяются фактические цели</param>

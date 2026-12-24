@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Vortex.BattleSystem.ImpactRules.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
+using Vortex.BattleSystem.ImpactRules.Model.Enums;
 
 namespace Vortex.BattleSystem.Traits.Model
 {
@@ -57,8 +57,8 @@ namespace Vortex.BattleSystem.Traits.Model
         public object CallerData { get; }
 
         /// <summary>
-        /// Вид расчёта: бой или проба. Со второго вопроса план пробы читает поля в слотах превью; на шаге 0 — настоящие
-        /// значения: слоты ещё не сброшены. У запуска, поставленного логикой изнутри пробы, — слоты и на шаге 0
+        /// Вид расчёта: бой или проба. <c>Value</c> полей у пробы на любом шаге, и на шаге 0, — с учётом всего, что уже
+        /// посчитано при поднятом признаке, в том числе прошлых проб; настоящее значение — <c>RealValue</c>
         /// </summary>
         public CalculationKind Kind { get; }
 

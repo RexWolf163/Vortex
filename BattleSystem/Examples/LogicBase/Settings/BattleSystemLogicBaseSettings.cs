@@ -1,6 +1,10 @@
 using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Unity.CoreAssetsSystem;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.BattleSystem.Examples.LogicBase.Settings
 {
@@ -15,7 +19,15 @@ namespace Vortex.BattleSystem.Examples.LogicBase.Settings
     /// </remarks>
     [CreateAssetMenu(fileName = nameof(BattleSystemLogicBaseSettings), menuName = "Vortex/Settings/Battle Logic Base")]
     public sealed partial class BattleSystemLogicBaseSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         /// <summary>Путь ассета внутри Resources</summary>
         public const string ResourcePath = "Settings/" + nameof(BattleSystemLogicBaseSettings);
 

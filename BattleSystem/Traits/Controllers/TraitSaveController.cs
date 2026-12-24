@@ -21,7 +21,7 @@ namespace Vortex.BattleSystem.Traits.Controllers
     {
         /// <summary>
         /// Снимок черт пешки: только при пустой очереди ImpactWave (иначе ошибка в лог и null); проход по набору пешки в
-        /// порядке подключения, призраки не попадают; значения — текущие значения полей
+        /// порядке подключения, призраки не попадают; значения — настоящие значения полей, и при поднятом признаке превью
         /// </summary>
         /// <param name="pawn">Пешка</param>
         /// <returns>Новый список снимков; null — отказ</returns>
@@ -52,8 +52,8 @@ namespace Vortex.BattleSystem.Traits.Controllers
         }
 
         /// <summary>
-        /// Восстановление черт: отказ (ошибка в лог, false) — до любых изменений набора: расчёт идёт, набор пешки не
-        /// пуст, снимки битые (список или элемент null, статус не «действует» и не «отключён», пустой или повторный id,
+        /// Восстановление черт: отказ (ошибка в лог, false) — до любых изменений набора: расчёт идёт, поднят признак
+        /// превью, набор пешки не пуст, снимки битые (список или элемент null, статус не «действует» и не «отключён», пустой или повторный id,
         /// значения отсутствуют — тихая ветка стартовых значений для них не применяется; все снимки проверяются до
         /// первого заполнения); иначе по порядку снимков — пресета нет в Database: черта пропущена с предупреждением; экземпляр с id из снимка,
         /// значения объявленных ключей — из снимка, лишние ключи — отброшены с предупреждением, недостающие — стартовые
@@ -79,6 +79,12 @@ namespace Vortex.BattleSystem.Traits.Controllers
             if (ImpactWaveBus.IsBusy)
             {
                 TraitsTools.Error($"Восстановление черт пешки {pawn} во время расчёта.");
+                return false;
+            }
+
+            if (ImpactWaveBus.IsPreview)
+            {
+                TraitsTools.Error($"Восстановление черт пешки {pawn} при поднятом признаке превью.");
                 return false;
             }
 
@@ -122,13 +128,13 @@ namespace Vortex.BattleSystem.Traits.Controllers
             return true;
         }
 
-        /// <summary>Снимок одной черты: значения полей на момент снимка</summary>
+        /// <summary>Снимок одной черты: настоящие значения полей на момент снимка</summary>
         private static TraitSnapshot Snap(TraitInstance trait, CarrierStatus status)
         {
             var fields = trait.Fields;
             var values = new Dictionary<string, long>(fields.Count, StringComparer.Ordinal);
             for (var i = 0; i < fields.Count; i++)
-                values.Add(fields[i].Key, fields[i].Field.Value);
+                values.Add(fields[i].Key, fields[i].Field.RealValue);
             return new TraitSnapshot(trait.PresetId, trait.Id, status, values);
         }
 

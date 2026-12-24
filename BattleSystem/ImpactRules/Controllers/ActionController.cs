@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Vortex.BattleSystem.ImpactRules.Model;
-using Vortex.Core.ImpactWaveSystem.Bus;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.ImpactRules.Controllers
 {
@@ -12,11 +10,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
     /// </summary>
     internal static class ActionController
     {
-        /// <summary>
-        /// Подключить наборы счётчиков действия пешкам, у которых их нет. У пробы пешка вместе с набором получает сброс
-        /// слотов превью: набор даётся один раз за действие, поэтому до первого корня сбрасываются все доступные пешки, а
-        /// по ходу — только появившиеся
-        /// </summary>
+        /// <summary>Подключить наборы счётчиков действия пешкам, у которых их нет</summary>
         /// <param name="action">Действие</param>
         /// <param name="pawns">Пешки (снимок доступных пешек)</param>
         /// <param name="added">Пешки, получившие набор сейчас, — дописываются (для отката)</param>
@@ -33,8 +27,6 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 pawn.CounterSets.Add(counters);
                 added?.Add(pawn);
                 PendingFieldsController.Changed(pawn);
-                if (action.Kind == CalculationKind.Preview)
-                    PreviewController.ResetSlots(pawn);
             }
         }
 
@@ -45,58 +37,56 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 Detach(action, pawn);
         }
 
-        /// <summary>Корень поставлен в действие</summary>
+        /// <summary>Корень поставлен в действие; действие превью с этого момента следит за признаком</summary>
         internal static void RootPlaced(BattleAction action)
         {
-            PreviewController.RootPlaced(action);
+            PreviewController.Watch(action);
             action.RunningRoots++;
         }
 
-        /// <summary>Корень не поставлен — откат учёта, без конца действия</summary>
+        /// <summary>
+        /// Корень не поставлен — откат учёта, без конца действия. Новое действие осталось без корней — за признаком оно
+        /// больше не следит
+        /// </summary>
         internal static void RootWithdrawn(BattleAction action)
         {
-            if (action.RunningRoots <= 0)
-                throw new InvalidOperationException("Откат корня действия без поставленного корня.");
-            action.RunningRoots--;
-            PreviewController.RootWithdrawn(action);
+            Release(action);
+            if (action.RunningRoots == 0)
+                PreviewController.Unwatch(action);
         }
 
         /// <summary>
         /// Корень прошёл делегат: −1 идущий; стало 0 — конец действия: наборы сняты с пешек (поля пересобраны), учёт
-        /// очищен, «завершено», рассылка: сначала подписчикам изнутри пробы, затем внешним
+        /// очищен, «завершено», рассылка. За признаком превью действие следит до конца рассылки: опустил признак один из
+        /// её подписчиков — остальные видят действие отменённым, у них <c>Value</c> уже настоящее
         /// </summary>
         internal static void RootDone(BattleAction action)
         {
-            RootWithdrawn(action);
+            Release(action);
             if (action.RunningRoots > 0)
                 return;
 
             var pawns = new List<BasePawn>(action.Counters.Keys);
             foreach (var pawn in pawns)
                 Detach(action, pawn);
+            PreviewController.CancelIfLowered(action);
             action.Complete();
-            if (action.TakeInsideSubscribers() is { } inside)
-                CallInside(action, inside);
-            action.CallOnCompleted();
+            try
+            {
+                action.CallOnCompleted();
+            }
+            finally
+            {
+                PreviewController.Unwatch(action);
+            }
         }
 
-        /// <summary>
-        /// Завершение пробы — подписчикам изнутри неё, в области превью. Исключение каждого — ошибка в лог и проба испорчена:
-        /// остальные подписчики, в том числе внешние, завершение получают
-        /// </summary>
-        private static void CallInside(BattleAction action, Action<BattleAction> subscribers)
+        /// <summary>−1 идущий корень</summary>
+        private static void Release(BattleAction action)
         {
-            using var scope = ImpactWaveBus.OpenPreview();
-            foreach (var subscriber in subscribers.GetInvocationList())
-                try
-                {
-                    ((Action<BattleAction>)subscriber).Invoke(action);
-                }
-                catch (Exception exception)
-                {
-                    PreviewController.MarkIncomplete(action);
-                    BattleBaseTools.Error($"Исключение подписчика завершения изнутри пробы: {exception}");
-                }
+            if (action.RunningRoots <= 0)
+                throw new InvalidOperationException("Снятие с учёта корня, которого у действия нет.");
+            action.RunningRoots--;
         }
 
         private static void Detach(BattleAction action, BasePawn pawn)

@@ -39,7 +39,6 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             forecast.Answer = draft.Answer;
             forecast.SelectableTargets = draft.SelectableTargets;
             forecast.Numbers = draft.Numbers;
-            forecast.Trials = draft.Trials;
             forecast.IsActual = true;
             if (isNew)
                 registry.ByAbility.Add(draft.Ability, forecast);

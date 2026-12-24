@@ -5,7 +5,6 @@ using Vortex.BattleSystem.Examples.Pawn.Model.Enums;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.Core.Extensions.LogicExtensions.Actions;
-using Vortex.Core.ImpactWaveSystem.Model;
 
 namespace Vortex.BattleSystem.Examples.Pawn.Model
 {
@@ -32,24 +31,19 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
 
         private readonly Dictionary<string, long> _moments = new(StringComparer.Ordinal);
 
-        private readonly IReadOnlyList<ImpactCounter> _waveCounters;
-
         /// <summary>Пешка с картой образца; имя и класс сохраняются как есть — их проверяет операция создания</summary>
         /// <param name="id">Имя пешки</param>
         /// <param name="classKey">Ключ класса; null — класс не задан</param>
         /// <param name="extensions">Набор расширений этой пешки: точный тип → модель</param>
-        /// <param name="waveCounters">Волновые счётчики этого же набора расширений</param>
         /// <param name="values">Игровые значения и значения ресурсов ×100 по ключам карты</param>
         /// <param name="pureValues">Чистая база ×100 по ключам карты, кроме ресурсов</param>
         internal ExamplePawn(string id, string classKey, IReadOnlyDictionary<Type, IPawnExtension> extensions,
-            IReadOnlyList<ImpactCounter> waveCounters, IReadOnlyDictionary<string, long> values,
-            IReadOnlyDictionary<string, long> pureValues)
+            IReadOnlyDictionary<string, long> values, IReadOnlyDictionary<string, long> pureValues)
             : base(ExamplePawnMap.Definitions, NoCounters, values, pureValues)
         {
             Id = id;
             ClassKey = classKey;
             Extensions = extensions;
-            _waveCounters = waveCounters;
             foreach (var key in MomentKeys)
                 _moments.Add(key, 0);
             Moments = new ReadOnlyDictionary<string, long>(_moments);
@@ -104,11 +98,6 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
                 ? (T)extension
                 : throw new KeyNotFoundException(
                     $"У пешки {Id} нет расширения {typeof(T).Name} — добавьте его в список расширений пешки.");
-
-        /// <summary>
-        /// Волновые счётчики всех расширений — собраны при создании, в бою состав не меняется. Своих счётчиков у пешки нет
-        /// </summary>
-        protected override IReadOnlyList<ImpactCounter> GetWaveCounters() => _waveCounters;
 
         /// <summary>Строковое представление — имя пешки</summary>
         public override string ToString() => Id;

@@ -1,15 +1,17 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Vortex.Core.ImpactWaveSystem.Abstractions;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
 {
     /// <summary>
-    /// Одна цепочка от внешнего запроса до выдачи лога: вход, токен прерывания, участники корня, счётчик кадров,
-    /// записи кадров, обработчики итога, место в очереди и регистрация отмены.
+    /// Одна цепочка от внешнего запроса до выдачи лога: вход, участники корня, счётчик кадров, записи кадров,
+    /// обработчики итога.
     /// </summary>
+    /// <remarks>
+    /// Превью это или нет, у корня не записано: корень не переживает смены признака превью, поэтому вид всех
+    /// существующих корней — это сам признак.
+    /// </remarks>
     internal sealed class ImpactRoot
     {
         /// <summary>Источник корневого кадра.</summary>
@@ -23,15 +25,6 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
 
         /// <summary>Метаданные корневого кадра.</summary>
         internal object Metadata { get; }
-
-        /// <summary>
-        /// Токен внешнего прерывания; проверяется в очереди, на старте корня и на границе кадров асинхронного разбора. У
-        /// синхронного вызова токена нет.
-        /// </summary>
-        internal CancellationToken Token { get; }
-
-        /// <summary>Вид расчёта — один на все кадры корня.</summary>
-        internal CalculationKind Kind { get; }
 
         /// <summary>
         /// Уникальные участники корня: источник первым, затем цели по порядку. Они же — участники корневого кадра; после
@@ -54,15 +47,9 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
         /// <summary>Число открытых кадров корня.</summary>
         internal int FrameCount { get; set; }
 
-        /// <summary>Узел корня в очереди ожидающих; <c>null</c>, если корень не в очереди.</summary>
-        internal LinkedListNode<ImpactRoot> QueueNode { get; set; }
-
-        /// <summary>Регистрация отмены по токену; освобождается при старте корня и при выдаче лога.</summary>
-        internal CancellationTokenRegistration CancelRegistration { get; set; }
-
         internal ImpactRoot(IImpactSource source, IImpactCapsule capsule, IReadOnlyList<IImpactParticipant> targets,
             List<IImpactParticipant> participants, object metadata, Action<ImpactRootLog> onLog,
-            Action<Exception> onFailed, CancellationToken token, CalculationKind kind)
+            Action<Exception> onFailed)
         {
             Source = source;
             Capsule = capsule;
@@ -71,8 +58,6 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
             Metadata = metadata;
             OnLog = onLog;
             OnFailed = onFailed;
-            Token = token;
-            Kind = kind;
         }
     }
 }

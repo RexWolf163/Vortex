@@ -8,6 +8,9 @@ using Vortex.Core.NetworkSystem.Model;
 using Vortex.Core.NetworkSystem.Model.Enums;
 using Vortex.Core.NetworkSystem.Providers;
 using Vortex.Unity.NetworkSystem.Providers;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.NetworkSystem.Config
 {
@@ -24,7 +27,18 @@ namespace Vortex.Unity.NetworkSystem.Config
     /// <see cref="DefaultRetryPolicy"/>: их проверяют конструктор политики и фабрики условий.
     /// </remarks>
     public abstract class NetworkSettingsAsset : ScriptableObject, INetworkSettings
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>
+        /// Самопроверка для Data Tests: ассет настроек драйвера в папках <c>Resources</c> должен быть один. Состав
+        /// хостов и окружений проверяет Network Hosts.
+        /// </summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         private const string EndpointGroup = "Куда обращаться";
         private const string DefaultsGroup = "Значения запроса по умолчанию";
         private const string LimitsGroup = "Ограничения нагрузки";

@@ -30,6 +30,7 @@ namespace Vortex.Sdk.OnlineShopSystem.Presets
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
             var issues = new List<SelfCheckIssue>();
+            issues.AddResourcesDuplicates(this);
 
             // Поле с утраченным классом читается пустым: пустое поле и запись об утрате вместе — провайдер, скорее всего, пропал
             var hasEmptySlot = provider == null || testProvider == null;

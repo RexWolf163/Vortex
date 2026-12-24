@@ -10,7 +10,8 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
     /// <summary>
     /// Расчёт корня по кадрам: старт корня и шаг кадра — капсулы, реакции по приоритету, закрытие, фильтр запросов по
     /// цепочке, лимиты, дочерние кадры в глубину. Когда и какой корень считать, решает контроллер расчёта; шаги для
-    /// асинхронного и синхронного разбора одни. Единственный, кто пишет фазу кадра во время расчёта.
+    /// асинхронного и синхронного разбора одни. Единственный, кто пишет во время расчёта фазу кадра и отметку «идёт шаг
+    /// кадра».
     /// </summary>
     /// <remarks>
     /// Шаг возвращает <see cref="RootStatus.None"/>, если корень не прерван; цепочка закончена, когда стек пуст. Лимиты сравниваются «больше значения»
@@ -19,29 +20,35 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
     /// </remarks>
     internal static class ImpactFrameController
     {
-        /// <summary>
-        /// Старт корня: отменён токен — «отменён токеном»; иначе корневой кадр в стек. Накопители участников проверяет шаг
-        /// кадра.
-        /// </summary>
-        internal static RootStatus StartRoot(ImpactRoot root, Stack<ImpactFrame> frames)
+        /// <summary>Старт корня: корневой кадр в стек. Накопители участников проверяет шаг кадра.</summary>
+        internal static void StartRoot(ImpactRoot root, Stack<ImpactFrame> frames)
         {
-            if (root.Token.IsCancellationRequested)
-                return RootStatus.Cancelled;
-
             root.FrameCount = 0;
             frames.Push(new ImpactFrame(root.Source, root.Capsule, root.Targets, root.Participants, root.Metadata,
                 ImpactChain.Empty));
-            return RootStatus.None;
         }
 
         /// <summary>
         /// Шаг кадра со стека. <see cref="RootStatus.None"/> — корень не прерван: следующий кадр — на вершине стека, пустой
-        /// стек — цепочка разрешена до конца. Иначе — итог прерванного корня. Весь шаг, вместе с закрытием и записью кадра,
-        /// идёт в области чтения по виду корня; область закрывается и при исключении.
+        /// стек — цепочка разрешена до конца. Иначе — итог прерванного корня. На весь шаг, вместе с подготовкой и закрытием
+        /// кадра, поднята отметка «идёт шаг кадра»; она снимается и при исключении.
         /// </summary>
         internal static RootStatus StepFrame(ImpactRoot root, Stack<ImpactFrame> frames)
         {
-            using var scope = new CalculationScope(root.Kind);
+            ImpactWaveState.IsFrameStep = true;
+            try
+            {
+                return ComputeFrame(root, frames);
+            }
+            finally
+            {
+                ImpactWaveState.IsFrameStep = false;
+            }
+        }
+
+        /// <summary>Расчёт кадра со стека: от проверки лимита кадров до дочерних кадров в стеке.</summary>
+        private static RootStatus ComputeFrame(ImpactRoot root, Stack<ImpactFrame> frames)
+        {
             var frame = frames.Pop();
             var limits = ImpactWaveState.Limits;
             root.FrameCount++;

@@ -21,6 +21,7 @@ namespace Vortex.Sdk.BannersSystem.Presets
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
             var issues = new List<SelfCheckIssue>();
+            issues.AddResourcesDuplicates(this);
             var seenKeys = new HashSet<string>(StringComparer.Ordinal);
 
             for (var i = 0; i < banners.Length; i++)

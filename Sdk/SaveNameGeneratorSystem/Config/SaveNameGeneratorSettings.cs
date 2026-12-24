@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using Vortex.Sdk.SaveNameGeneratorSystem.Logics;
 using Vortex.Unity.CoreAssetsSystem;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.SaveNameGeneratorSystem.Config
 {
@@ -12,7 +15,15 @@ namespace Vortex.Sdk.SaveNameGeneratorSystem.Config
     /// Core Assets (<c>Tools → Vortex → Debug → Check Core Assets</c> либо при авторежиме — на перезагрузке домена).
     /// </summary>
     public class SaveNameGeneratorSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         [SerializeField, Tooltip("Ключ метаблока сводки сейва, в который пишется имя.")]
         private string metaKey = "saveName";
 

@@ -6,8 +6,9 @@ using Vortex.BattleSystem.Traits.Model;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
 {
     /// <summary>
-    /// Предрасчёт способности для интерфейса и ИИ: можно ли её применить, сколько это стоит, кого выбирать и что
-    /// получится. Снаружи только чтение; событий в модели нет, в сохранение она не входит.
+    /// Предрасчёт способности для интерфейса и ИИ: можно ли её применить, сколько это стоит, кого выбирать и с какими
+    /// шансами. Что получится при выбранных целях, показывает проба (<see cref="AbilityTrial"/>), её просят отдельно.
+    /// Снаружи только чтение; событий в модели нет, в сохранение она не входит.
     /// </summary>
     /// <remarks>
     /// Объект один на способность: пересчёт меняет содержимое, а не ссылку. Запуск предрасчёту не верит — цену и ответ он
@@ -23,7 +24,6 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
             Ability = ability ?? throw new ArgumentNullException(nameof(ability));
             SelectableTargets = new TargetsByKind(new TargetGroup[0]);
             Numbers = new ReadOnlyCollection<ImpactNumber>(new ImpactNumber[0]);
-            Trials = new ReadOnlyCollection<AbilityTrial>(new AbilityTrial[0]);
         }
 
         /// <summary>Способность</summary>
@@ -47,15 +47,14 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
 
         /// <summary>
         /// Кого можно выбрать: только виды цели, которые выбирает игрок, → допустимые пешки. Пустая строка вида — выбирать
-        /// некого. Пешка, применение к которой запретила черта, здесь остаётся: выбирать только среди проб с ответом
-        /// «можно»
+        /// некого. Пешка, применение к которой запретила черта, здесь остаётся: запрет показывает ответ пробы, а запуск на
+        /// такую цель закончится, ничего не сделав
         /// </summary>
         public TargetsByKind SelectableTargets { get; internal set; }
 
-        /// <summary>Числа запроса: удары, цели и шансы; при ответе «нельзя» без расчёта — пусто</summary>
+        /// <summary>
+        /// Числа запроса: удары, цели и шансы; при ответе «нельзя» без расчёта — пусто. Есть проба — шансы читать в ней
+        /// </summary>
         public IReadOnlyList<ImpactNumber> Numbers { get; internal set; }
-
-        /// <summary>Пробы — по одной на каждое сочетание целей, которые выбирает игрок; при ответе «нельзя» — пусто</summary>
-        public IReadOnlyList<AbilityTrial> Trials { get; internal set; }
     }
 }

@@ -2,6 +2,10 @@ using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.Unity.CoreAssetsSystem;
 using Vortex.Unity.EditorTools.Attributes;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Sdk.GallerySystem.View.Config
 {
@@ -30,7 +34,15 @@ namespace Vortex.Sdk.GallerySystem.View.Config
     /// </remarks>
     [CreateAssetMenu(fileName = nameof(GallerySettings), menuName = "Vortex/Settings/Gallery")]
     internal sealed class GallerySettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         /// <summary>
         /// Путь для <c>Resources.Load</c>. Совпадает с местом, куда CoreAssets создаёт ассет: <c>Settings/</c> + имя типа.
         /// </summary>

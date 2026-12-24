@@ -17,6 +17,7 @@ Features:
 
 - **Characteristic** — a new parameter value: pure base, additions and percents of active effects
 - **Damage** — with target resistances, or without a target for descriptions and ability evaluation; takes the share of the basic attack and the crit into account
+- **Ready damage on a target** — the damage was calculated earlier, only the target's resistances are applied now; bleeding is calculated this way
 - **Resistance** — to one type or to any damage, for display and your own logics
 - **Damage share** — a part of the damage dealt
 - **Healing** — a share of an amount with boosts and reductions of received healing; life steal is calculated the same way
@@ -90,7 +91,7 @@ var shown = CombatMathBus.GetDamage(self, ExampleParameterKeys.Ability,
 Applying a buff with a chance has its own branch in a probe: a probe does not apply buffs even at 100%.
 
 ```csharp
-if (ImpactWaveBus.IsPreviewRead)
+if (ImpactWaveBus.IsPreview)
     CombatMathBus.WriteChanceEvent(metadata, target, "buff", chance, buffId);
 else if (CombatMathBus.RollChance(metadata, target, "buff", chance))
     ApplyBuff(target);
@@ -99,8 +100,25 @@ else if (CombatMathBus.RollChance(metadata, target, "buff", chance))
 Recalculating a characteristic after effects change — in the next root, once the apply, remove, disable or enable root has finished:
 
 ```csharp
-var attack = CombatMathBus.GetCharacteristic(pawn, ExampleParameterKeys.Attack);
-// write the new parameter value — in a frame of your own root
+foreach (var key in CombatMathBus.GetCharacteristicKeys(pawn))
+{
+    var value = CombatMathBus.GetCharacteristic(pawn, key);
+    // write the new parameter value — in a frame of your own root
+}
+```
+
+In battle the [Buff logics](../BuffLogics/README.en.md) package already does this: there is no need to recalculate a second time.
+
+Damage calculated in advance — bleeding, for example: the attacker's power is taken when the effect is applied, the target's resistances — when it triggers:
+
+```csharp
+// on apply: damage without a target and the type number — the effect stores them
+var damage = CombatMathBus.GetDamage(self, ExampleParameterKeys.Attack,
+    multiplierPercent: 100, sharePercent: 50, isCritical: false, damageType);
+var number = CombatMathBus.GetDamageTypeNumber(damageType);
+
+// on trigger
+var taken = CombatMathBus.GetResistedDamage(target, damage, CombatMathBus.GetDamageType(number));
 ```
 
 A "damage boost" effect — a trait modifier logic with a damage type field:
@@ -140,6 +158,9 @@ public sealed class FlatDamage : DamageFormula
     protected override long Calculate(in DamageInput input) =>
         (long)Math.Floor((decimal)input.Power * input.MultiplierPercent * input.SharePercent *
                          input.CritMultiplierPercent / 100_000_000m);   // power ×100 and three percents
+
+    protected override long CalculateResisted(in ResistedDamageInput input) =>
+        input.Damage / 100;                                             // ready damage ×100 — unchanged
 }
 ```
 
@@ -152,6 +173,7 @@ CombatMathBus                          — access point: operations only, no dat
 Model
   DamageType                           — damage type: a key from the settings list; "Undefined" is an empty key
   DamageInput                          — numbers of one damage calculation for the formula
+  ResistedDamageInput                  — ready damage and the target's resistances for the formula
   ChanceEvent                          — an event with a chance in a probe journal: target, indicator, chance, buff, amount
   DamageModifierKeys, ChanceModifierKeys, HealingModifierKeys — modifier keys
 Abstractions
@@ -176,7 +198,11 @@ Rules only calculate: the operation collects numbers from pawns and passes them 
 | `GetCharacteristic(pawn, parameterKey)` | floor((pure base + additions) × (1 + sum of percents)) | ×100, not below 0 |
 | `GetDamage(attacker, target, powerKey, multiplierPercent, sharePercent, isCritical, type)` | damage formula | ×100, whole units, not below 0 |
 | `GetDamage(attacker, powerKey, multiplierPercent, sharePercent, isCritical, type)` | the same, resistances are 0 | the same |
+| `GetResistedDamage(target, damage, type)` | damage formula: ready damage after the target's resistances | ×100, whole units, not below 0 |
+| `GetCharacteristicKeys(pawn)` | which pawn parameters have a characteristic | keys in the order of the parameter map |
 | `HasDamageType(type)` | whether the type is in the settings list | `bool`; "Undefined" — `false` |
+| `GetDamageTypeNumber(type)` | the place of the type in the settings list | a number from 1, not ×100; a type that is "Undefined" or not in the list — exception |
+| `GetDamageType(number)` | the type by its number | `DamageType`; no such number in the list — exception |
 | `GetResistance(pawn, type)` | sum of resistances of one key; "Undefined" — resistance to any damage | whole percents, below 0 — vulnerability |
 | `GetDamageShare(damage, sharePercent)` | floor(damage × share) | ×100, whole units: 20% of 9 is 1 |
 | `GetHealing(recipient, amount, sharePercent)` | floor(amount × share × (1 + change of received healing)) | ×100, whole units, not below 0 |
@@ -189,7 +215,9 @@ Rules only calculate: the operation collects numbers from pawns and passes them 
 - The caller decides on the crit in `GetDamage`: `GetCritChance` gives the chance, `RollChance` rolls. The crit multiplier is the base one from the settings plus the attacker's additions, not below 100%.
 - For life steal use only `GetHealing` from the health taken: with `GetDamageShare` rounding down happens twice. Revival and mana do not go through `GetHealing`.
 - Rounding is always down. A characteristic — to whole units for a whole-unit parameter (all of them are in the sample map), otherwise to 0.01.
-- `GetCharacteristic` — for `hp.max`, `mana.max`, `attack`, `ability`, `luck`, `speed`. A resource or the turn countdown — exception. It calculates a new value, it does not read the current one; the moment value is not included.
+- `GetResistedDamage` does not add the attacker's boosts: the first calculation already took them. Rounding down happens twice, there and here, so the answer may be lower than the same direct hit.
+- The damage type number is for fields that can store only a number. It relies on the order of the settings list: after rows are reordered, a stored number points to another type.
+- `GetCharacteristic` — for the parameters from `GetCharacteristicKeys`: `hp.max`, `mana.max`, `attack`, `ability`, `luck`, `speed`. A resource or the turn countdown — exception. It calculates a new value, it does not read the current one; the moment value is not included.
 - Damage and chances take power and luck from the pawn and do not recalculate them: whoever changed the set of effects writes the `GetCharacteristic` result to the pawn. If it is not written, the calculation silently uses the old value.
 - Damage power and luck are taken as the game value of the parameter plus the moment value (`GetMoment`): do not add it a second time. `powerKey` is any parameter with a moment value, usually `attack` or `ability`.
 - Values are read with the current frame accumulator: inside a wave calculation the answer includes what this frame has already written.
@@ -200,7 +228,7 @@ Rules only calculate: the operation collects numbers from pawns and passes them 
 
 | Rule | Calculation | Parameter |
 |---|---|---|
-| `DefaultDamageFormula` | floor(0.1 × power × multiplier × share × crit multiplier × (1 + type boost) × (1 + any boost) × (1 − type resistance) × (1 − any resistance)); each bracket is not below 0 | `coefficient` = 10 (×100), above 0 |
+| `DefaultDamageFormula` | floor(0.1 × power × multiplier × share × crit multiplier × (1 + type boost) × (1 + any boost) × (1 − type resistance) × (1 − any resistance)); each bracket is not below 0. Ready damage: floor(damage × the same two resistance brackets) | `coefficient` = 10 (×100), above 0 |
 | `DefaultDodgeChanceFormula` | floor(luck × 0.5) + additions + adjustment | `coefficient` = 50 (×100), not below 0 |
 | `DefaultCritChanceFormula` | standard chance + additions + adjustment; luck is not used | `standardChance` = 5 (whole percents), from 0 to 100 |
 | `DefaultChanceCheck` | one 100-sided die: "yes" if the result is not above the chance | — |
@@ -225,7 +253,7 @@ Contributions of one key add up, contributions of different damage keys multiply
 ### Damage type
 
 - `DamageType` is a field of an ability or a buff. Declare it with the initial value `new()`: `null` is not "Undefined".
-- "Undefined" on a boost or resistance means damage of any type; on an ability its logic defines the meaning. `GetDamage` accepts a defined type only.
+- "Undefined" on a boost or resistance means damage of any type; on an ability its logic defines the meaning. `GetDamage`, `GetResistedDamage` and `GetDamageTypeNumber` accept a defined type only.
 - The key is stored in the field data. After a type is renamed in the settings, it has to be picked again.
 - **The field owner must connect the type self-check to its own** (`AddNested`). Otherwise a lost type is visible only in the inspector, and in the game boosts and resistances with it silently do nothing.
 
@@ -238,7 +266,8 @@ An heir of `DamageFormula`, `DodgeChanceFormula`, `CritChanceFormula` or `Chance
 - **does not call `CombatMathBus`** — neither from the calculation nor from the violation list: the operation would call the rule again. Re-entering the same rule throws; inside a wave computation that sends the battle to "faulted";
 - calculates in integers and `decimal`, no `float` or `double`; `long` arithmetic — in `checked`;
 - lists fields with constraints in `Violations()`;
-- a `DamageFormula` answer is damage in whole units, from 0 to `long.MaxValue / 100`;
+- `DamageFormula` answers two questions: `Calculate` — damage from power, `CalculateResisted` — ready damage after resistances. Treat resistances the same way in both;
+- a `DamageFormula` answer in both cases is damage in whole units, from 0 to `long.MaxValue / 100`;
 - a `ChanceCheck` calls the roll exactly once;
 - moving or renaming the class — only with `[MovedFrom]`, otherwise the slot in the asset becomes empty.
 
@@ -257,14 +286,14 @@ An heir of `DamageFormula`, `DodgeChanceFormula`, `CritChanceFormula` or `Chance
 
 A failure is an exception, not an answer: an empty argument, an unsuitable input, a broken modifier collection, a rule failure, an overflow, invalid settings. The message names the operation and, where they exist, the pawn and the key; an exception of a modifier source or a rule is kept in `InnerException`. From a wave calculation the exception takes the battle to "Faulted".
 
-Settings are checked before the first calculation of a session. On a violation every operation fails except `GetResistance` and `WriteChanceEvent`, which do not need the settings; the message lists all violations at once.
+Settings are checked before the first calculation of a session. On a violation every operation fails except `GetResistance`, `GetCharacteristicKeys` and `WriteChanceEvent`, which do not need the settings; the message lists all violations at once.
 
 ### Checks
 
 | Where | What is checked | Finding |
 |---|---|---|
 | battle settings asset self-check | type list, slots, rule classes and parameters | error |
-| Data Tests **Battle** ([DataTests](../DataTests/README.en.md)) | the combat math element is in the battle settings | no asset or element — error |
+| Data Tests **Battle** ([DataTests](../DataTests/README.en.md)) | the combat math element is in the battle settings; every damage type in trait presets is in the list | no asset, element or type — error |
 | `DamageType` inspector | the picked type is in the settings list | error under the field |
 
 ---
@@ -278,7 +307,7 @@ Settings are checked before the first calculation of a session. On a violation e
 - Every call rounds down: a series of weak hits and healing in shares lose the fraction each time; a hit below one unit gives 0.
 - A calculation from a modifier source during collection is forbidden: both the nested and the outer one fail.
 - `DefaultChanceCheck` is meant for the "sum of dice" battle roll logic: another distribution within 1–100 cannot be detected.
-- A lost type in a modifier key is not checked in the game, only by the field owner's self-check.
+- A lost type in a modifier key is not checked in the game: the field owner's self-check and the **Battle** data check find it.
 - Settings do not change in battle: an edit of the same element in Play Mode is not checked again.
 
 ---
@@ -288,7 +317,7 @@ Settings are checked before the first calculation of a session. On a violation e
 | Situation | Behaviour |
 |---|---|
 | No combat math element in the battle settings | exception on the first calculation, chance edges included |
-| Damage type "Undefined" or not in the list in `GetDamage` | exception |
+| Damage type "Undefined" or not in the list in `GetDamage`, `GetResistedDamage`, `GetDamageTypeNumber` | exception |
 | Multiplier, damage, healing amount or share below 0 | exception |
 | `RollChance` without metadata, a target or an indicator | exception, in battle too, where no event is written |
 | `RollChance` in a probe with another frame's metadata | the base rejects the record — exception; in battle the mistake is not visible |

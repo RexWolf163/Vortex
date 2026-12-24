@@ -8,32 +8,38 @@ using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.Traits.Model;
-using Vortex.Core.ImpactWaveSystem.Bus;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
-    /// Чтение завершённой пробы: ответ, итоги пешек из слотов превью, события с шансом и доли из журналов её кадров.
+    /// Чтение завершённой пробы: ответ, итоги пешек, события с шансом и доли из журналов её кадров.
     /// Ничего не ставит и не пишет.
     /// </summary>
     internal static class TrialResultController
     {
-        /// <summary>Итог пробы. Читать до постановки следующей пробы и вне области превью</summary>
-        /// <param name="launch">Проба, оконченная штатно, с действием</param>
+        /// <summary>
+        /// Итог пробы. Читать в её событии «окончен», пока признак превью поднят: опустили — изменения уже не видны
+        /// </summary>
+        /// <param name="launch">Оконченная проба; отменённую не читают</param>
         /// <param name="selection">Цели, с которыми её запускали</param>
         /// <exception cref="InvalidOperationException">
-        /// Проба не дала ответа о доступности, или снятое ударом здоровье не сошлось с записью об уроне
+        /// Проба оборвана, не дала ответа о доступности, или снятое ударом здоровье не сошлось с записью об уроне
         /// </exception>
         internal static AbilityTrial Read(AbilityLaunch launch, IReadOnlyList<ExamplePawn> selection)
         {
+            if (launch.Outcome != LaunchOutcome.Completed || launch.Action == null)
+                throw new InvalidOperationException(
+                    $"{launch.Ability}: проба кончилась исходом «{launch.Outcome}» — итога нет, причина в логе выше.");
+
             var forecast = launch.Action.FirstRoot.Metadata;
             var answer = AvailabilityController.FindAnswer(forecast) ?? throw new InvalidOperationException(
                 $"{launch.Ability}: проба не дала ответа о доступности.");
             if (!answer.IsAllowed)
-                return new AbilityTrial(answer, selection, new PawnOutcome[0], new ChanceEvent[0], new RandomShare[0]);
+                return new AbilityTrial(launch.Ability, answer, selection, new PawnOutcome[0], new ChanceEvent[0],
+                    new RandomShare[0]);
 
             var events = new List<ChanceEvent>();
-            foreach (var log in launch.Action.PreviewLogs)
+            foreach (var log in launch.Action.RootLogs)
             foreach (var frame in log.Frames)
             {
                 HitSummaryController.CheckDealt(frame);
@@ -42,7 +48,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                     Merge(events, found);
             }
 
-            return new AbilityTrial(answer, selection, GetOutcomes(), events,
+            return new AbilityTrial(launch.Ability, answer, selection, GetOutcomes(), events,
                 RandomTargetsJournal.ReadShares(forecast, launch.Ability));
         }
 
@@ -59,7 +65,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         }
 
         /// <summary>
-        /// Изменившиеся пешки в порядке состава боя. Изгнанных нет: перед пробой слоты им не сбрасывают, там старые числа
+        /// Изменившиеся пешки в порядке состава боя: ожидаемое против настоящего. Изгнанных нет — в расчёте они не
+        /// участвуют
         /// </summary>
         private static List<PawnOutcome> GetOutcomes()
         {
@@ -71,18 +78,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                 var pawn = entry.Pawn;
                 var health = pawn.GetParameter(ExampleParameterKeys.Hp).Value;
                 var mana = pawn.GetParameter(ExampleParameterKeys.Mana).Value;
-                var healthBefore = health.Value;
-                var manaBefore = mana.Value;
-                var wasDead = pawn.IsDead();
-
-                using (ImpactWaveBus.OpenPreview())
-                {
-                    var healthChange = health.Value - healthBefore;
-                    var manaChange = mana.Value - manaBefore;
-                    var isKilled = !wasDead && pawn.IsDead();
-                    if (healthChange != 0 || manaChange != 0 || isKilled)
-                        outcomes.Add(new PawnOutcome(pawn, healthChange, manaChange, isKilled));
-                }
+                var healthChange = health.Value - health.RealValue;
+                var manaChange = mana.Value - mana.RealValue;
+                var isKilled = !pawn.IsReallyDead() && pawn.IsDead();
+                if (healthChange != 0 || manaChange != 0 || isKilled)
+                    outcomes.Add(new PawnOutcome(pawn, healthChange, manaChange, isKilled));
             }
 
             return outcomes;

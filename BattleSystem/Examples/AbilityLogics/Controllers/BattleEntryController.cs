@@ -5,8 +5,9 @@ using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
-    /// Вход пакета из чужой рассылки или с кадра: работа идёт, только пока бой в «бою», а исключение уводит бой в
-    /// «Отказ». Без этого завершения корней и действий только пишут исключение в лог, и ожидающий не узнал бы о сбое.
+    /// Вход пакета из чужой рассылки, из расчёта или с кадра: работа идёт, только пока бой в «бою» (кроме ответа об
+    /// отмене), а исключение уводит бой в «Отказ». Без этого завершения корней и действий только пишут исключение в лог, и
+    /// ожидающий не узнал бы о сбое.
     /// </summary>
     /// <remarks>
     /// Не для подписчиков факта, изгнания, простоя боя, хода и смены этапа: бой там отказывает сам, а его операции
@@ -19,19 +20,28 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// <param name="work">Работа</param>
         internal static void Run(string entry, Action work)
         {
-            if (BattleBus.Data.State != BattleState.Battle)
-                return;
+            if (BattleBus.Data.State == BattleState.Battle)
+                RunAtAnyState(entry, work);
+        }
 
+        /// <summary>
+        /// Выполнить работу на любом этапе боя — для ответа, который ждут и после выхода из него. Исключение вне «боя»
+        /// или когда бой отклонил перевод в «Отказ» — ошибка в лог
+        /// </summary>
+        /// <param name="entry">Название входа для сообщения об отказе</param>
+        /// <param name="work">Работа</param>
+        internal static void RunAtAnyState(string entry, Action work)
+        {
             try
             {
                 work();
             }
             catch (Exception exception)
             {
-                if (BattleBus.Data.State == BattleState.Battle)
-                    BattleBus.Fault($"Способности: {entry}.", exception);
-                else
-                    AbilityLogicsTools.Error($"Способности, бой уже не в «бою»: {entry}. {exception}");
+                // Изнутри шага и рассылки боя «Отказ» отклоняется — тогда причина остаётся хотя бы в логе
+                if (BattleBus.Data.State == BattleState.Battle && BattleBus.Fault($"Способности: {entry}.", exception))
+                    return;
+                AbilityLogicsTools.Error($"Способности, бой в «{BattleBus.Data.State}»: {entry}. {exception}");
             }
         }
     }

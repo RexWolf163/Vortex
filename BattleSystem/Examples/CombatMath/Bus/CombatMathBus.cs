@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.CombatMath.Controllers;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
@@ -7,9 +8,10 @@ using Vortex.BattleSystem.ImpactRules.Model;
 namespace Vortex.BattleSystem.Examples.CombatMath.Bus
 {
     /// <summary>
-    /// Математика боя для способностей, баффов, ИИ и показа: характеристика, урон, доля урона, наличие типа урона в
-    /// настройках, лечение, шансы уклонения и крита, проверка шанса и запись события с шансом. Каждая операция — один
-    /// вызов контроллера; данных, событий C# и состояния у шины нет.
+    /// Математика боя для способностей, баффов, ИИ и показа: характеристика и их перечень, урон, готовый урон по цели,
+    /// доля урона, тип урона в настройках — наличие, номер и тип по номеру, лечение, шансы уклонения и крита, проверка
+    /// шанса и запись события с шансом. Каждая операция — один вызов контроллера; данных, событий C# и состояния у шины
+    /// нет.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -53,6 +55,15 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Bus
         /// <returns>Значение ×100, не меньше 0; целый параметр — вниз до целых единиц, прочие — до 0,01</returns>
         public static long GetCharacteristic(ExamplePawn pawn, string parameterKey) =>
             CharacteristicController.GetCharacteristic(pawn, parameterKey);
+
+        /// <summary>
+        /// Перечень характеристик пешки — ключи параметров, для которых отвечает <see cref="GetCharacteristic"/>: все,
+        /// кроме ресурсов и отсчёта хода
+        /// </summary>
+        /// <param name="pawn">Пешка; пустая — исключение</param>
+        /// <returns>Новый список ключей в порядке карты параметров пешки</returns>
+        public static IReadOnlyList<string> GetCharacteristicKeys(ExamplePawn pawn) =>
+            CharacteristicController.GetCharacteristicKeys(pawn);
 
         /// <summary>
         /// Урон атакующего по цели: с усилениями атакующего и сопротивлениями цели. Жива ли цель и увернулась ли она,
@@ -103,6 +114,34 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Bus
         public static long GetDamage(ExamplePawn attacker, string powerKey, int multiplierPercent, int sharePercent,
             bool isCritical, DamageType type) =>
             DamageController.GetDamage(attacker, powerKey, multiplierPercent, sharePercent, isCritical, type);
+
+        /// <summary>
+        /// Готовый урон по цели: сколько останется от уже посчитанного урона после её сопротивлений — для урона, который
+        /// запомнили и наносят позже. Считает та же формула настроек, что и урон атакующего
+        /// </summary>
+        /// <remarks>
+        /// Урон на входе — посчитанный без цели: иначе её сопротивления учтутся дважды. Усиления атакующего здесь не
+        /// применяются. Жива ли цель, не проверяется.
+        /// </remarks>
+        /// <param name="target">Цель; пустая — исключение</param>
+        /// <param name="damage">Урон ×100: 25 единиц = 2500; меньше 0 — исключение</param>
+        /// <param name="type">Тип урона; «Не определён» или тип не из списка настроек — исключение</param>
+        /// <returns>Урон ×100, вниз до целых единиц, не меньше 0; при уязвимости цели бывает больше входа</returns>
+        public static long GetResistedDamage(ExamplePawn target, long damage, DamageType type) =>
+            DamageController.GetResistedDamage(target, damage, type);
+
+        /// <summary>
+        /// Номер типа урона — его место в списке настроек, от 1. Для хранения типа числом: в поле черты. Обратно —
+        /// <see cref="GetDamageType"/>
+        /// </summary>
+        /// <param name="type">Тип урона; пустая ссылка, «Не определён» или тип не из списка настроек — исключение</param>
+        /// <returns>Номер, от 1; не ×100. После перестановки строк списка прежний номер укажет на другой тип</returns>
+        public static int GetDamageTypeNumber(DamageType type) => DamageController.GetDamageTypeNumber(type);
+
+        /// <summary>Тип урона по номеру, который дала <see cref="GetDamageTypeNumber"/></summary>
+        /// <param name="number">Номер, от 1; номера нет в списке настроек, в том числе 0 — исключение</param>
+        /// <returns>Тип из списка настроек, всегда определённый</returns>
+        public static DamageType GetDamageType(int number) => DamageController.GetDamageType(number);
 
         /// <summary>
         /// Тип урона есть в списке настроек, и расчёт урона его примет. Спрашивают в бою до расчёта урона; в редакторе

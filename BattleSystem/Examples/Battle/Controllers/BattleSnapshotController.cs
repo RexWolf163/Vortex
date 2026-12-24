@@ -1,7 +1,6 @@
 using Vortex.BattleSystem.Examples.Battle.Model;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 using Vortex.BattleSystem.Examples.Pawn.Controllers;
-using Vortex.Core.ImpactWaveSystem.Bus;
 
 namespace Vortex.BattleSystem.Examples.Battle.Controllers
 {
@@ -18,8 +17,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
     {
         /// <summary>
         /// Собрать снимок без записи: состояние каждой пешки по номерам, состояние хода от поставщика, зерно и журнал
-        /// бросков. Отказ любого —
-        /// null, ошибка в лог; поставщика нет — слот хода пуст. Собирается на простое ImpactWave
+        /// бросков, копии расширений боя. Отказ пешки или поставщика — null, ошибка в лог; поставщика нет — слот хода
+        /// пуст. Собирается на простое ImpactWave
         /// </summary>
         /// <param name="state">Этап снимка: «бой» или «конец игры»</param>
         /// <param name="winner">Победитель снимка</param>
@@ -54,15 +53,21 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             }
 
             var rolls = BattleController.Data.Rolls;
-            return new BattleSnapshot(state, winner, entries, turnState, rolls.Seed.Value, rolls.Journal.GetList());
+            return new BattleSnapshot(state, winner, entries, turnState, rolls.Seed.Value, rolls.Journal.GetList(),
+                BattleExtensionController.CopyAll(BattleController.Data.Extensions));
         }
 
-        /// <summary>Собрать снимок без записи, только если ImpactWave свободен; занят — снимка нет</summary>
+        /// <summary>
+        /// Собрать снимок без записи, только если ImpactWave свободен и признак превью опущен; иначе снимка нет — его
+        /// соберёт обработка простоя
+        /// </summary>
         /// <param name="state">Этап снимка: «бой» или «конец игры»</param>
         /// <param name="winner">Победитель снимка</param>
-        /// <returns>Снимок; null — ImpactWave занят или сборка отказала, прежний снимок остаётся</returns>
+        /// <returns>
+        /// Снимок; null — ImpactWave занят, поднят признак превью или сборка отказала: прежний снимок остаётся
+        /// </returns>
         internal static BattleSnapshot CaptureOnIdle(BattleState state, int winner) =>
-            ImpactWaveBus.IsBusy ? null : Capture(state, winner);
+            BattleIdleController.IsIdle ? Capture(state, winner) : null;
 
         /// <summary>Принять снимок — собранный, загруженный или отложенный из сохранения</summary>
         /// <param name="snapshot">Снимок</param>

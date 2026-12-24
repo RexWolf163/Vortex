@@ -13,6 +13,7 @@ using Sirenix.OdinInspector;
 #if UNITY_EDITOR
 using System.Reflection;
 using UnityEditor;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
 namespace Vortex.Unity.DriverManagerSystem.Base
@@ -23,7 +24,15 @@ namespace Vortex.Unity.DriverManagerSystem.Base
     /// (DI паттерн на минималках)
     /// </summary>
     public class DriverConfig : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         [InfoBox("$GetLoadProblems", InfoMessageType.Error, VisibleIf = nameof(HasLoadProblems))]
         [SerializeReference, HideReferenceObjectPicker, ListDrawerSettings(HideAddButton = true, IsReadOnly = true)]
         private DriverRecord[] drivers = new DriverRecord[0];

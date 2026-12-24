@@ -8,12 +8,13 @@
 | Сборка | Состав | defineConstraints |
 |---|---|---|
 | `ru.vortex.unity.datatests` | Каркас, разбор YAML, проверки Missing Scripts, Broken References и Self Checks | — |
-| `ru.vortex.unity.datatests.selfcheck` | Контракт самопроверки `ISelfCheck` для рантайм-кода. Сборка рантаймовая, содержимое — под `#if UNITY_EDITOR`: в билде она пустая | — |
+| `ru.vortex.unity.datatests.selfcheck` | Контракт самопроверки `ISelfCheck` для рантайм-кода и помощник единственности ассета в `Resources`. Сборка рантаймовая, содержимое — под `#if UNITY_EDITOR`: в билде она пустая | — |
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
 | `ru.vortex.unity.datatests.network` | Network Hosts | — |
 | `ru.vortex.unity.datatests.localization` | Localization Keys, Locale Fonts; точка расширения текстов локалей `ILocaleTextSource` | — |
+| `ru.vortex.unity.datatests.assetswap` | AssetSwap Targets | — |
 
 ---
 
@@ -36,6 +37,7 @@
 | Sound Samples | `Sound Samples` | этот, `Checks/Audio` | Пресеты звуков без клипов, с пустыми слотами, с удалёнными клипами |
 | Network Hosts | `Network Hosts` | этот, `Checks/Network` | Ошибки настроек связи активного сетевого драйвера; ошибки окружений всех ассетов настроек связи; http разрешён платформой или http-хосты при её запрете; поля `QueryTarget` с неизвестным или пустым хостом |
 | Self Checks | `Self Checks` | этот, `Checks/SelfCheck` | Замечания самопроверок `ISelfCheck` у компонентов в префабах и открытых сценах и у ScriptableObject |
+| AssetSwap Targets | `AssetSwap Targets` | этот, `Checks/AssetSwap` | Двойник цели подмены AssetSwap: другой ассет того же типа в папках `Resources`, которым подмена не управляет |
 | Localization Keys | `Localization Keys` | этот, `Checks/Localization` | Ключи `[LocalizationKey]` в префабах, сценах и ассетах, которых нет в `LocalizationPreset` (любого драйвера локализации) |
 | Locale Fonts | `Locale Fonts` | этот, `Checks/Localization` | Символы текстов локалей, которых нет в TMP-шрифтах UI и их fallback'ах |
 | Localization | `Localization` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.ru.md) | Документы локализации Naninovel и ассет Naninovel-драйвера; там же — тексты Naninovel для Locale Fonts |
@@ -66,6 +68,7 @@
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Только Network Hosts: `Network.SelfCheckConfiguration`, типы `QueryTarget` и `NetworkSettingsAsset` |
 | `Vortex.Unity.LocalizationSystem` | Только Localization Keys: `LocalizationKeyAttribute` — разметка полей-ключей. Типы пресетов локализации не подключаются |
 | `Unity.TextMeshPro` + TextCore `FontEngine` | Только Locale Fonts: шрифты, fallback'и, глифы исходного файла шрифта |
+| `Vortex.Unity.AssetSwapSystem` | Только AssetSwap Targets: группы подмены (`AssetSwapController.GetGroups`) и схема меток целей |
 
 Каркас от Addressables не зависит: без `ENABLE_ADDRESSABLES` сборка проверок Addressables не компилируется, остальное работает.
 
@@ -229,6 +232,7 @@ public class MyView : MonoBehaviour
 - Путь поля входит в ключ подтверждённого отклонения: разные значения адресуются разными путями (`items[3]`), иначе «Игнорировать» у одного скроет все.
 - Только чтение. Исключение не обрывает обход: оно становится находкой «Исключение», стек — в консоли.
 - Простые сериализуемые классы корнями обхода не являются: их проверяет владелец. Вложенный класс (например, элемент `[SerializeReference]`) может сам реализовать `ISelfCheck`, а владелец добавит его замечания с префиксом пути: `issues.AddNested($"logic[{i}]", logic[i])` (`SelfCheckNesting`; объект без `ISelfCheck` пропускается).
+- Ассет настроек, который редактор создаёт сам, а код берёт первым найденным, проверяет свою единственность в папках `Resources` (`SelfCheckResourcesDuplicates`): `issues.AddResourcesDuplicates(this)` в своём `SelfCheck` либо, если других правил нет, `SelfCheck() => SelfCheckResourcesDuplicates.Check(this)`. Ошибка — если ассет лежит в `Resources` и там же есть другой ассет точно такого же типа (наследники и одноимённые типы не считаются). Ассет вне `Resources` (например, вариант подмены AssetSwap) не проверяется и дублем не считается. Поиск идёт по всему проекту: из `OnValidate` и из отрисовки инспектора без кэша его не вызывать.
 
 ---
 
@@ -258,7 +262,8 @@ DataTestsSystem/
 │   ├── ISelfCheck.cs              ← контракт самопроверки
 │   ├── SelfCheckIssue.cs          ← замечание: поле, вид, сообщение
 │   ├── SelfCheckIssueKind.cs      ← Error / Warning / NoContext
-│   └── SelfCheckNesting.cs        ← AddNested: замечания вложенного объекта с префиксом пути
+│   ├── SelfCheckNesting.cs        ← AddNested: замечания вложенного объекта с префиксом пути
+│   └── SelfCheckResourcesDuplicates.cs ← единственность ассета в папках Resources
 ├── Views/
 │   ├── DataTestsWindow.cs         ← окно: отчёт, отклонения
 │   ├── DataTestsSettingsProvider.cs ← Project Settings: проверки и настройки
@@ -289,6 +294,8 @@ DataTestsSystem/
     │   ├── QueryTargetScanner.cs  ← разбор полей QueryTarget: поля, SerializeReference, переопределения
     │   ├── QueryTargetPaths.cs    ← пути полей QueryTarget в типе (рефлексия по правилам сериализации)
     │   └── QueryTargetOccurrence.cs
+    ├── AssetSwap/                 ← сборка ru.vortex.unity.datatests.assetswap
+    │   └── AssetSwapTargetsCheck.cs
     └── Localization/              ← сборка ru.vortex.unity.datatests.localization
         ├── LocalizationKeysCheck.cs
         ├── LocalizationKeyFields.cs ← пути полей [LocalizationKey] в типе, разрешение типов
@@ -463,6 +470,23 @@ DataTestsSystem/
 
 Владелец — «`Тип @ путь/в/иерархии`» или «`Тип «имя»`», ключ владельца — имя типа; поле — `SelfCheckIssue.Field`, пояснение — сообщение замечания.
 
+### AssetSwap Targets (`AssetSwapTargetsCheck`)
+
+Цель подмены AssetSwap — ассет с меткой `AssetGroup{N}` группы из `AssetSwapController.GetGroups` ([AssetSwapSystem](../AssetSwapSystem/README.ru.md)). Метка сверяется точно: поиск Unity по метке — по подстроке. Папки и `.cs` целями не считаются, как и в самом AssetSwap.
+
+Двойник — другой ассет точно такого же типа в папках `Resources`, не являющийся целью подмены. Подмена меняет только цель, а код, берущий ассет по типу (`Resources.LoadAll<T>`), может загрузить двойника с прежним содержимым.
+
+| Категория | Тяжесть | Условие |
+|---|---|---|
+| OK | норма | У цели нет двойников; цель лежит вне папок `Resources`; цель — не `ScriptableObject` (причина — в пояснении) |
+| Двойник цели | ошибка | В папках `Resources` есть другой ассет того же типа, не помеченный целью ни одной группы. Находка на каждого двойника |
+
+- Двойники ищутся только у целей-`ScriptableObject`: для текстур, префабов и прочего «тот же тип в `Resources`» — обычное дело.
+- Другая цель подмены (любой группы) двойником не считается: ею подмена управляет.
+- Двойник в исключённой папке — тоже находка: в сборку он попадает. Цель в исключённой папке не проверяется.
+- Файл находки — цель, владелец — её группы (`Comment (AssetGroupN)`), поле и цель находки — путь двойника.
+- Правило поиска — общее с помощником самопроверки: `SelfCheckResourcesDuplicates.FindOthersInResources`.
+
 ### Пресеты локализации (`LocalizationPresetAssets`)
 
 Обе проверки локализации работают с `LocalizationPreset` любого драйвера — файлового (Naninovel, `Vortex.NaniExtensions.LocalizationSystem`) и облачного (Google Sheets, `Vortex.Unity.LocalizationSystem`). Типы пресетов не подключаются: ассеты ищутся по имени класса (`t:LocalizationPreset`) и читаются через `SerializedObject` — у обоих драйверов данные лежат одинаково, `localeData[].key` и `localeData[].texts[].language / text`. Ассет с тем же именем класса без `localeData` пропускается. Найдено несколько пресетов — их данные объединяются.
@@ -508,6 +532,7 @@ DataTestsSystem/
 - Файлы проекта под `Assets/` (кроме исключённых папок и того, что Unity не импортирует: сегменты с `.` в начале или `~` в конце).
 - Конфигурация Addressables (для проверок Addressables).
 - Открытые сцены в текущем состоянии (для Self Checks).
+- Группы AssetSwap и метки целей на ассетах (для AssetSwap Targets).
 - Ассеты `LocalizationPreset` любого драйвера и тексты источников `ILocaleTextSource`; TMP-шрифты и их исходные файлы (для проверок локализации).
 
 ### Выход
@@ -556,6 +581,8 @@ DataTestsSystem/
 | Self Checks: в проекте нет реализаций `ISelfCheck` | Пустой отчёт; открытые сцены считаются просмотренными |
 | Self Checks: самопроверка бросила исключение или вернула `null` | Находка «Исключение», стек — в консоли; обход продолжается |
 | Self Checks: сцена с несохранёнными правками | Проверяется состояние в памяти; сохранение — задача пользователя |
+| AssetSwap Targets: групп нет или ни один ассет не помечен целью | Пустой отчёт |
+| AssetSwap Targets: два ассета одного типа в `Resources`, оба — цели подмены | Двойниками не считаются |
 | Localization Keys: `LocalizationPreset` не найден | Проверка падает с сообщением |
 | Пресеты обоих драйверов в проекте | Ключи и тексты объединяются: ключ, который есть только в пресете неактивного драйвера, проходит Localization Keys |
 | Цель переопределения — вложенный префаб (`stripped`) | Localization Keys: ключ не проверяется (тип цели не известен) |
@@ -586,6 +613,8 @@ DataTestsSystem/
 | `SelfCheckIssue(field, kind, message)`, `Field`, `Kind`, `Message` | Замечание самопроверки |
 | `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Вид замечания |
 | `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Добавить замечания вложенного `ISelfCheck` с префиксом пути |
+| `SelfCheckResourcesDuplicates.AddResourcesDuplicates(issues, asset)` / `Check(asset)` | Ошибка, если ассет в папках `Resources` не единственный своего типа; `Check` — готовый ответ самопроверки для ассета без других правил |
+| `SelfCheckResourcesDuplicates.FindOthersInResources(assetPath, type)` / `IsInResources(path)` | Другие ассеты точно такого же типа в папках `Resources`; лежит ли путь в папке `Resources` |
 | `LocalObjectIds.Get(obj)` | Id объекта в файле для `FindingLocation.LocalFileId`: ассета и объекта открытой сцены |
 | `ILocaleTextSource.Collect(settings, sink)` | Дополнительный источник текстов локалей для Locale Fonts |
 | `LocaleTextSink.Add(locale, text, path, key)` | Сдать текст локали: символы и первое место, где каждый встретился |

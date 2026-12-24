@@ -25,9 +25,7 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Controllers
             CombatMathSettingsController.Get(nameof(GetCharacteristic));
 
             var parameter = GetParameter(pawn, parameterKey, nameof(GetCharacteristic));
-            // Отсчёт хода в карте параметров — обычный, по виду его от характеристик не отличить
-            if (parameter.Definition.IsResource ||
-                string.Equals(parameterKey, ExampleParameterKeys.Countdown, StringComparison.Ordinal))
+            if (!IsCharacteristic(parameter))
                 throw new ArgumentException(
                     $"{nameof(GetCharacteristic)}: пешка {pawn.Id}, параметр «{parameterKey}» — ресурс или отсчёт хода, " +
                     "характеристика для него не считается.", nameof(parameterKey));
@@ -45,6 +43,27 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Controllers
                 throw OutOfRange(pawn, parameterKey, nameof(GetCharacteristic), exception);
             }
         }
+
+        /// <summary>Ключи характеристик пешки в порядке её карты параметров; контракт — у операции шины</summary>
+        internal static IReadOnlyList<string> GetCharacteristicKeys(ExamplePawn pawn)
+        {
+            if (pawn == null)
+                throw new ArgumentNullException(nameof(pawn), $"{nameof(GetCharacteristicKeys)}: пешка не задана.");
+
+            var keys = new List<string>(pawn.Parameters.Count);
+            foreach (var parameter in pawn.Parameters)
+                if (IsCharacteristic(parameter))
+                    keys.Add(parameter.Definition.Key);
+            return keys;
+        }
+
+        /// <summary>
+        /// Для параметра считается характеристика: он не ресурс и не отсчёт хода. Отсчёт хода в карте параметров —
+        /// обычный, по виду его от характеристик не отличить, поэтому он назван ключом
+        /// </summary>
+        private static bool IsCharacteristic(Parameter parameter) =>
+            !parameter.Definition.IsResource &&
+            !string.Equals(parameter.Definition.Key, ExampleParameterKeys.Countdown, StringComparison.Ordinal);
 
         /// <summary>
         /// Показатель ×100 — игровое значение параметра с накопителем кадра плюс значение в моменте; не меньше 0

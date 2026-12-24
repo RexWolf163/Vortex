@@ -13,7 +13,7 @@ namespace Vortex.Unity.AssetHandleSystem
     /// ассетов, где lazy-load избыточен.
     /// </summary>
     [Serializable, ClassLabel("DirectAsset")]
-    public sealed class DirectAssetHandle<T> : AssetHandle<T> where T : UnityEngine.Object
+    public sealed partial class DirectAssetHandle<T> : AssetHandle<T> where T : UnityEngine.Object
     {
         [SerializeField] private T asset;
 

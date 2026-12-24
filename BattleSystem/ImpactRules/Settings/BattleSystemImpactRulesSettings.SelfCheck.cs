@@ -20,6 +20,7 @@ namespace Vortex.BattleSystem.ImpactRules.Settings
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
             var issues = new List<SelfCheckIssue>();
+            issues.AddResourcesDuplicates(this);
             CheckPriorityScale(issues);
             CheckCallKinds(issues);
             CheckJournalTags(issues);

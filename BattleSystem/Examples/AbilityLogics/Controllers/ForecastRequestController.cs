@@ -4,18 +4,18 @@ using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.Traits.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
     /// Запрос предрасчёта одной способности: отказ без волны, если запуск невозможен уже сейчас, иначе волна запроса и
-    /// чтение её ответа и чисел. Проб выбора не ставит.
+    /// чтение её ответа и чисел.
     /// </summary>
     /// <remarks>
-    /// Волна запроса считается видом «проба», но это не проба выбора: способность она не применяет, и логики отличают её
-    /// по <see cref="ForecastData.IsLaunch"/>. Вид нужен, чтобы запрос не мог задеть бой: поля, наборы черт и броски
-    /// основа в пробе защищает сама. Черта, которая ответила на запрос наложением, получит отказ и ошибку в лог.
+    /// Волна запроса — обычный корень боя, но бой она менять не должна: способность не применяется, и логики отличают
+    /// запрос по <see cref="ForecastData.IsLaunch"/>. Ответила черта на запрос корнем, дочерним кадром или правкой поля —
+    /// чтение ответа бросит исключение, и бой уйдёт в «Отказ»: настоящие значения уже задеты. Правку счётчика, факт и
+    /// бросок чтение не увидит — не делать их на запрос обязана сама логика.
     /// </remarks>
     internal static class ForecastRequestController
     {
@@ -38,33 +38,32 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             return reason == null
                 ? null
                 : new ForecastDraft(ability, AvailabilityAnswer.Refused(reason, new PriceLine[0]), selectable,
-                    new ImpactNumber[0], new AbilityTrial[0]);
+                    new ImpactNumber[0]);
         }
 
-        /// <summary>Поставить волну запроса. Вызывать, когда основа разрешает начать пробу</summary>
+        /// <summary>Поставить волну запроса. Вызывать при опущенном признаке превью</summary>
         /// <param name="ability">Способность</param>
         /// <param name="targets">Допустимые цели всех её видов</param>
         /// <param name="completed">
-        /// Действие запроса завершено — в том числе отменено боевым запуском. Отсюда уже можно ставить следующую волну;
-        /// исключения основа не изолирует
+        /// Действие запроса завершено. Отсюда уже можно ставить следующую волну; исключения основа не изолирует
         /// </param>
         /// <exception cref="InvalidOperationException">Основа отклонила корень</exception>
         internal static void Place(TraitInstance ability, TargetsByKind targets, Action<BattleAction> completed)
         {
             var hero = AbilitySlotsController.GetOwner(ability);
             var root = hero.PlaceRoot(ability, ExampleCallKinds.AbilityForecast, new[] { hero },
-                ForecastData.Request(targets), null, kind: CalculationKind.Preview) ??
+                ForecastData.Request(targets), null) ??
                        throw new InvalidOperationException($"{ability}: основа отклонила волну запроса предрасчёта.");
             root.Action.OnCompleted += completed;
         }
 
-        /// <summary>Прочитать ответ и числа завершённого запроса. Отменённый не читают</summary>
+        /// <summary>Прочитать ответ и числа завершённого запроса</summary>
         /// <param name="ability">Способность</param>
         /// <param name="selectable">
-        /// Суженные строки на выбор игрока — из <see cref="FindRefusal"/>, а не все цели запроса: по ним строят пробы
+        /// Суженные строки на выбор игрока — из <see cref="FindRefusal"/>, а не все цели запроса
         /// </param>
         /// <param name="action">Действие запроса</param>
-        /// <returns>Черновик без проб</returns>
+        /// <returns>Черновик</returns>
         /// <exception cref="InvalidOperationException">
         /// Волна сорвалась, поставила ещё корни или дочерние кадры, изменила поля, не дала ответа или несёт чужие вклады
         /// в удар
@@ -75,11 +74,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             if (action.IsBroken)
                 throw new InvalidOperationException(
                     $"{ability}: волна запроса сорвалась — {root.Status}, причина в логе выше.");
-            if (action.PreviewLogs.Count != 1)
+            if (action.RootLogs.Count != 1)
                 throw new InvalidOperationException(
-                    $"{ability}: в запросе корней {action.PreviewLogs.Count}, а нужен один — черта ответила на запрос " +
+                    $"{ability}: в запросе корней {action.RootLogs.Count}, а нужен один — черта ответила на запрос " +
                     "своим корнем.");
-            var log = action.PreviewLogs[0];
+            var log = action.RootLogs[0];
             if (log.Frames.Count != 1)
                 throw new InvalidOperationException(
                     $"{ability}: в волне запроса кадров {log.Frames.Count}, а нужен один — черта ответила на запрос " +
@@ -93,8 +92,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             var answer = AvailabilityController.FindAnswer(root.Metadata) ?? throw new InvalidOperationException(
                 $"{ability}: волна запроса не дала ответа о доступности — в способности нет «итога доступности».");
             return new ForecastDraft(ability, answer, selectable,
-                AbilityJournal.Read<ImpactNumber>(root.Metadata, ExampleJournalTags.AbilityForecast),
-                new AbilityTrial[0]);
+                AbilityJournal.Read<ImpactNumber>(root.Metadata, ExampleJournalTags.AbilityForecast));
         }
     }
 }

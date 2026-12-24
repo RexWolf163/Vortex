@@ -34,7 +34,10 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             return true;
         }
 
-        /// <summary>Снять регистрацию списка доступных пешек; идущая проба отменяется — считать её больше не на ком</summary>
+        /// <summary>
+        /// Снять регистрацию списка доступных пешек. Признак превью не опускается — это дело владельца расчёта: пока он
+        /// поднят, следующие корни превью будут отклонены как команды без списка
+        /// </summary>
         /// <param name="roster">Тот же список, что был зарегистрирован</param>
         /// <returns>Снят; нет — зарегистрирован другой список или никакой (ошибка в лог)</returns>
         public static bool Unregister(IPawnRoster roster)
@@ -46,7 +49,6 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             }
 
             BaseState.Roster = null;
-            PreviewController.CancelRunning();
             return true;
         }
     }

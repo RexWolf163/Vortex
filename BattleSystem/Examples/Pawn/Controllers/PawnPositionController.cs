@@ -17,6 +17,9 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
     /// Предикаты верны только для подготовленной пешки: до подготовки не наложены её черты; защиты у них нет —
     /// внутри кадров подготовки их зовут законно. Внутри волны решения принимаются по предикатам, а не по положению.
     /// Пересчёт отказывает для неготовой пешки и при занятом ImpactWave.
+    /// <para>У каждого предиката два ответа: ожидаемый — по <c>Value</c>, при поднятом признаке превью это итог превью —
+    /// и настоящий — по <c>RealValue</c>. Логики и правила боя спрашивают ожидаемый, положение считается по
+    /// настоящему.</para>
     /// </remarks>
     public static class PawnPositionController
     {
@@ -27,11 +30,19 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
 
         /// <summary>
         /// «Мертва»: значение hp с накопителем текущего кадра не выше 0. Внутри кадра — ожидаемое значение, вне кадра —
-        /// записанное; в пробе — значение пробы.
+        /// записанное; при поднятом признаке превью — итог превью.
         /// </summary>
         /// <param name="pawn">Подготовленная пешка</param>
         public static bool IsDead(this ExamplePawn pawn) =>
             pawn.GetParameter(ExampleParameterKeys.Hp).ValueInFrame() <= 0;
+
+        /// <summary>
+        /// «Мертва по-настоящему»: настоящее записанное значение hp не выше 0. Признак превью и накопитель кадра на ответ
+        /// не влияют
+        /// </summary>
+        /// <param name="pawn">Подготовленная пешка</param>
+        public static bool IsReallyDead(this ExamplePawn pawn) =>
+            pawn.GetParameter(ExampleParameterKeys.Hp).Value.RealValue <= 0;
 
         /// <summary>
         /// «Заблокирована»: пешка не мертва и сбор модификаторов основы по ключу признака блокировки вернул хотя бы один
@@ -52,8 +63,20 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         public static bool IsBlocked(this ExamplePawn pawn) => !pawn.IsDead() && HasBlockModifiers(pawn);
 
         /// <summary>
-        /// Пересчитать положение: «мертва», иначе «заблокирована», иначе «активна». Изменилось — запись, затем событие
-        /// смены. Первый пересчёт — установка из «не определено».
+        /// «Заблокирована по-настоящему»: пешка не мертва по-настоящему, и модификатор блокировки есть. Носители превью не
+        /// меняет, поэтому от <see cref="IsBlocked"/> ответ отличает только смерть
+        /// </summary>
+        /// <remarks>
+        /// Правила вызова — как у <see cref="IsBlocked"/>. Источник модификаторов, который сам смотрит на значения
+        /// параметров, при поднятом признаке превью видит в них итог превью
+        /// </remarks>
+        /// <param name="pawn">Подготовленная пешка</param>
+        /// <exception cref="InvalidOperationException">Сбор модификаторов отказал</exception>
+        public static bool IsReallyBlocked(this ExamplePawn pawn) => !pawn.IsReallyDead() && HasBlockModifiers(pawn);
+
+        /// <summary>
+        /// Пересчитать положение по настоящим значениям: «мертва», иначе «заблокирована», иначе «активна». Изменилось —
+        /// запись, затем событие смены. Первый пересчёт — установка из «не определено».
         /// </summary>
         /// <remarks>
         /// Вызывают Battle на простое ImpactWave (стадию пешки Battle опрашивает сам и зовёт пересчёт только для готовых)
@@ -78,7 +101,7 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return;
             }
 
-            var position = pawn.IsDead() ? PawnPosition.Dead
+            var position = pawn.IsReallyDead() ? PawnPosition.Dead
                 : HasBlockModifiers(pawn) ? PawnPosition.Blocked
                 : PawnPosition.Active;
             if (position == pawn.Position)

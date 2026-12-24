@@ -1,0 +1,28 @@
+{
+    "name": "ru.vortex.battle.examples.enemysquads",
+    "rootNamespace": "Vortex.BattleSystem.Examples.EnemySquads",
+    "references": [
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.character",
+        "ru.vortex.battle.examples.characterbattle",
+        "ru.vortex.database",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.editortools"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

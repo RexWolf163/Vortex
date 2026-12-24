@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.LogicBase.Logics;
 using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.Traits.Presets;
-using Vortex.Unity.DatabaseSystem.Presets;
 using Vortex.Unity.DataTestsSystem.Models;
 
 namespace Vortex.BattleSystem.Examples.DataTests.Parts
@@ -41,33 +39,14 @@ namespace Vortex.BattleSystem.Examples.DataTests.Parts
         /// <inheritdoc />
         public void Run(BattleCheckRun run)
         {
-            foreach (var (path, preset) in run.Load<ScriptableObject>(run.FindPresets(FindPresetTypes())))
+            foreach (var (path, preset) in run.Load<ScriptableObject>(
+                         run.FindPresets(PresetFiles.FindTraitPresetTypes())))
             {
                 var owner = $"{preset.GetType().Name} «{preset.name}»";
                 CheckList(run, ReadReactions(preset), path, owner, ReactionsList, isNewcomerCheck: false);
                 if (preset is BuffPreset buff)
                     CheckList(run, buff.NewcomerCheck, path, owner, NewcomerCheckList, isNewcomerCheck: true);
             }
-        }
-
-        /// <summary>Все неабстрактные наследники <c>TraitPreset&lt;T&gt;</c></summary>
-        private static Type[] FindPresetTypes()
-        {
-            var types = new List<Type>();
-            foreach (var type in TypeCache.GetTypesDerivedFrom<IRecordPreset>())
-                if (!type.IsAbstract && !type.ContainsGenericParameters && IsTraitPreset(type))
-                    types.Add(type);
-            return types.ToArray();
-        }
-
-        /// <summary>Тип — наследник <c>TraitPreset&lt;T&gt;</c></summary>
-        /// <param name="type">Тип пресета</param>
-        private static bool IsTraitPreset(Type type)
-        {
-            for (var current = type.BaseType; current != null; current = current.BaseType)
-                if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(TraitPreset<>))
-                    return true;
-            return false;
         }
 
         /// <summary>

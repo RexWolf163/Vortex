@@ -135,6 +135,7 @@ namespace Vortex.Sdk.RebindSystem.Presets
                 .ToList();
             if (Groups.Count == 0)
                 issues.Add(new SelfCheckIssue(nameof(groups), SelfCheckIssueKind.Warning, EmptyGroupsWarning));
+            issues.AddResourcesDuplicates(this);
             return issues;
         }
 

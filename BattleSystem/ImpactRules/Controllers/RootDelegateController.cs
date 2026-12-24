@@ -12,10 +12,11 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
     /// <summary>
     /// Делегат корня — работа основы по итогу корня в фиксированном порядке: отложенная публикация полей и наборы
     /// счётчиков доступным пешкам без набора; работа по виду корня (переход носителя по записи из постановки, решение — по
-    /// журналу корневого кадра); продолжение вызвавшего; «корень завершён»; учёт действия. Сбой корня (вместо лога
-    /// пришло исключение) — ошибка в лог, делегата нет: корень и действие навсегда «идут». Исключение продолжения,
-    /// подписчика или сбора реакций носителя — громкий отказ (у асинхронного корня его пишет в лог ошибок ImpactWave),
-    /// дальнейших шагов нет, кроме завершения пробы; запись носителя остаётся в прежнем членстве.
+    /// журналу корневого кадра); реактивные значения параметров и событие о носителях; продолжение вызвавшего; «корень
+    /// завершён»; учёт действия. Сбой корня (вместо лога пришло исключение) — ошибка в лог, делегата нет: корень и действие навсегда
+    /// «идут». Исключение продолжения, подписчика или сбора реакций носителя — громкий отказ (у асинхронного корня его
+    /// пишет в лог ошибок ImpactWave), дальнейших шагов нет, кроме завершения превью; запись носителя остаётся в прежнем
+    /// членстве.
     /// </summary>
     /// <remarks>
     /// Делегат отрабатывает раньше следующего корня очереди: ImpactWave вызывает обработчик итога до его старта. На этом
@@ -28,14 +29,12 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             BattleBaseTools.Error($"Сбой корня «{ticket.Root.Metadata.CallKind}» пешки {ticket.Source}: {exception}");
 
         /// <summary>
-        /// Делегат по итогу корня, по порядку: публикация отложенного и наборы счётчиков; переход носителя; продолжение
-        /// вызвавшего; «корень завершён»; учёт действия. Только вне кадра. До всего этого у пробы дописывается журнал корня,
-        /// а корень, который оборвал предел волны, портит действие — и боевое тоже: продолжение это уже видит. У пробы
-        /// продолжение и «корень завершён» идут в области превью: они видят её промежуточный итог. Учёт действия — вне
-        /// области: из завершения действия ставят боевой корень или следующую пробу. Исключение до учёта снимает учёт
-        /// корня у пробы и боя — иначе следующая проба ждала бы его до новой сессии; проба при этом завершается, хотя
-        /// сорванный корень остаётся «идёт». Исключение подписчика завершения в этот момент пишется в лог, наружу уходит
-        /// исходное
+        /// Делегат по итогу корня, по порядку: публикация отложенного и наборы счётчиков; переход носителя; реактивные
+        /// значения параметров и событие о смене носителей; продолжение вызвавшего; «корень завершён»; учёт действия.
+        /// Только вне кадра. До всего этого действию дописывается журнал корня; корень, который оборвал предел волны, портит действие, корень, удалённый
+        /// опусканием признака превью, — отменяет: продолжение обе отметки уже видит. Исключение до учёта: боевое действие
+        /// навсегда остаётся «идёт», превью испорчено, но завершается, хотя сорванный корень остаётся «идёт». Исключение
+        /// подписчика завершения в этот момент пишется в лог, наружу уходит исходное
         /// </summary>
         internal static void Run(ImpactRootLog log, in RootTicket ticket)
         {
@@ -45,14 +44,14 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             var root = ticket.Root;
             var action = root.Action;
 
-            var isPreview = action.Kind == CalculationKind.Preview;
             var isAccounted = false;
             try
             {
-                if (isPreview)
-                    action.AddPreviewLog(log);
+                action.AddRootLog(log);
                 if (log.Status == RootStatus.LimitExceeded)
                     action.Break();
+                if (log.Status == RootStatus.Cancelled)
+                    action.Cancel();
 
                 PendingFieldsController.Flush();
                 if (!IsInitAction(action) && BaseState.Roster is { } roster &&
@@ -62,13 +61,13 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 if (ticket.Entry != null)
                     ApplyTransition(ticket);
 
-                using (isPreview ? ImpactWaveBus.OpenPreview() : default)
-                {
-                    ticket.OnComplete?.Invoke(log);
+                ParameterValueController.PublishRoot(log);
+                CarrierNotifyController.Publish();
 
-                    root.Complete(log.Status);
-                    root.CallOnCompleted();
-                }
+                ticket.OnComplete?.Invoke(log);
+
+                root.Complete(log.Status);
+                root.CallOnCompleted();
 
                 isAccounted = true;
                 ActionController.RootDone(action);
@@ -81,16 +80,23 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             }
         }
 
-        /// <summary>Снять с учёта корень, чей делегат оборван исключением; своё исключение исходного не заменяет</summary>
+        /// <summary>
+        /// Делегат корня превью оборван исключением: действие испорчено, корень снят с учёта — ждущий итога получит
+        /// завершение. Боевое действие остаётся «идёт». Своё исключение исходного не заменяет
+        /// </summary>
         private static void LoseRoot(BattleAction action)
         {
+            if (action.Kind == CalculationKind.Live)
+                return;
+
+            PreviewController.MarkIncomplete(action);
             try
             {
-                PreviewController.RootLost(action);
+                ActionController.RootDone(action);
             }
             catch (Exception exception)
             {
-                BattleBaseTools.Error($"Исключение в завершении сорванной пробы: {exception}");
+                BattleBaseTools.Error($"Исключение в завершении сорванного превью: {exception}");
             }
         }
 
@@ -146,7 +152,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 case CallKinds.Disable:
                     if (!JournalController.HasTag(root.Metadata, JournalTags.TransitionExecuted))
                         return;
-                    entry.SetStatus(CarrierStatus.Disabled);
+                    pawn.SetStatus(entry, CarrierStatus.Disabled);
                     PawnReactionController.LeaveActive(entry);
                     PawnReactionController.Rebuild(pawn);
                     return;
@@ -163,7 +169,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         private static void Activate(BasePawn pawn, CarrierEntry entry)
         {
             PawnReactionController.EnterActive(pawn, entry);
-            entry.SetStatus(CarrierStatus.Active);
+            pawn.SetStatus(entry, CarrierStatus.Active);
             PawnReactionController.Rebuild(pawn);
         }
     }

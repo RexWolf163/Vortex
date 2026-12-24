@@ -7,13 +7,17 @@ using Sirenix.OdinInspector;
 using UnityEditor;
 using UnityEngine;
 using Vortex.Core.Extensions.LogicExtensions;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 using Vortex.Unity.LocalizationSystem.Presets;
 using UniTask = Cysharp.Threading.Tasks.UniTask;
 
 namespace Vortex.NaniExtensions.LocalizationSystem.Presets
 {
-    public partial class LocalizationPreset
+    public partial class LocalizationPreset : ISelfCheck
     {
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+
         [ShowInInspector, OnValueChanged("GetPath"), PropertyOrder(-100)]
         private DefaultAsset folder;
 

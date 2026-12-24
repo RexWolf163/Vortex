@@ -7,6 +7,7 @@ using Vortex.Unity.DatabaseSystem.Attributes;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 
 namespace Vortex.Sdk.QuestProgress
@@ -18,7 +19,15 @@ namespace Vortex.Sdk.QuestProgress
     /// в <c>SaveSettings</c>.
     /// </summary>
     public class QuestProgressSettings : ScriptableObject
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         /// <summary>
         /// Учитываемый квест и его вес в расчёте прогресса.
         /// </summary>

@@ -16,10 +16,14 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         /// расширений. Значения в моменте в состояние не входят.
         /// </summary>
         /// <remarks>
-        /// Порядок: стадия «готова», затем свободный ImpactWave, затем пустые накопители всех полей карты — все три
-        /// проверки до правил значений; затем правила (ресурс не выше ограничителя, значения в моменте — 0); затем
-        /// значения полей; затем снимки черт и копии расширений. Отказ — ошибка в лог с именем пешки, результат
-        /// null; пешка не меняется.
+        /// Порядок: стадия «готова», затем свободный ImpactWave, затем опущенный признак превью, затем пустые накопители
+        /// всех полей карты — все проверки до правил значений; затем правила (ресурс не выше ограничителя, значения в
+        /// моменте — 0); затем значения полей; затем снимки черт и копии расширений. Отказ — ошибка в лог с именем пешки,
+        /// результат null; пешка не меняется.
+        /// <para>
+        /// При поднятом признаке превью состояние не снимается: расширения копируются по свойствам, а числа волновых
+        /// счётчиков в это время читаются из превью и пишутся в превью — копия получила бы не настоящие числа.
+        /// </para>
         /// <para>
         /// Непустой накопитель вне расчёта оставляет логика, записавшая в поле не участника своего кадра: значение без
         /// этой записи неполно, поэтому снятие отказывает.
@@ -33,6 +37,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return Fail(pawn, $"стадия «{pawn.Lifecycle}», а нужна «готова»");
             if (ImpactWaveBus.IsBusy)
                 return Fail(pawn, "ImpactWave занят");
+            if (ImpactWaveBus.IsPreview)
+                return Fail(pawn, "поднят признак превью");
             foreach (var definition in ExamplePawnMap.Definitions)
             {
                 var parameter = pawn.GetParameter(definition.Key);
@@ -47,9 +53,9 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
             foreach (var definition in ExamplePawnMap.Definitions)
             {
                 var parameter = pawn.GetParameter(definition.Key);
-                values.Add(definition.Key, parameter.Value.Value);
+                values.Add(definition.Key, parameter.Value.RealValue);
                 if (!definition.IsResource)
-                    pureValues.Add(definition.Key, parameter.Pure.Value);
+                    pureValues.Add(definition.Key, parameter.Pure.RealValue);
             }
 
             var traits = TraitsBus.TakeSnapshot(pawn);

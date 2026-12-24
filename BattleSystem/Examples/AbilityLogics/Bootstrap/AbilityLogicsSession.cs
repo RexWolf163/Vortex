@@ -1,7 +1,6 @@
 using UnityEngine;
 using Vortex.BattleSystem.Examples.AbilityLogics.Carriers;
 using Vortex.BattleSystem.Examples.AbilityLogics.Controllers;
-using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.Battle.Bus;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 using Vortex.BattleSystem.ImpactRules.Model;
@@ -15,9 +14,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Bootstrap
     /// Связывает слежение за запусками с предрасчётами — друг о друге они не знают порядка.
     /// </summary>
     /// <remarks>
-    /// Порядок на общих событиях — здесь: сначала список запусков, затем предрасчёт. Подписки — после сброса шин
-    /// (<c>SubsystemRegistration</c>), до загрузки сцены. Бой отклонил носитель — ошибка в лог, подписок нет: предрасчётов,
-    /// счётчиков действий и слежения за запусками в этой сессии не будет.
+    /// Порядок на общих событиях — здесь: сначала список запусков, затем предрасчёт. Начало запуска в том же порядке
+    /// сообщает реакция носителя Наблюдателя. Подписки — после сброса шин (<c>SubsystemRegistration</c>), до загрузки
+    /// сцены. Бой отклонил носитель — ошибка в лог, подписок нет: предрасчётов, счётчиков действий и слежения
+    /// за запусками в этой сессии не будет.
     /// </remarks>
     internal static class AbilityLogicsSession
     {
@@ -36,8 +36,6 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Bootstrap
 
             BattleBus.OnStateChanged -= OnStateChanged;
             BattleBus.OnStateChanged += OnStateChanged;
-            BattleBus.OnFact -= OnFact;
-            BattleBus.OnFact += OnFact;
             BattleBus.OnExiled -= OnExiled;
             BattleBus.OnExiled += OnExiled;
             BattleBus.OnIdle -= LaunchWatchController.CheckIdle;
@@ -59,14 +57,6 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Bootstrap
                 ResetState();
             if (previous == BattleState.Battle)
                 AbilitySlotsController.Reset();
-        }
-
-        private static void OnFact(object fact)
-        {
-            if (fact is not LaunchStepStarted step || BattleBus.Data.State != BattleState.Battle)
-                return;
-            LaunchWatchController.Add(step);
-            AbilityForecastController.Outdate();
         }
 
         /// <summary>Ушла любая пешка: допустимые цели и заслон стали другими</summary>

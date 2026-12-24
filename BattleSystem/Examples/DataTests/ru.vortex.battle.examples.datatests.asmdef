@@ -4,6 +4,8 @@
     "references": [
         "ru.vortex.battle.examples.abilitylogics",
         "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.bufflogics",
+        "ru.vortex.battle.examples.character",
         "ru.vortex.battle.examples.combatmath",
         "ru.vortex.battle.examples.logicbase",
         "ru.vortex.battle.examples.pawn",

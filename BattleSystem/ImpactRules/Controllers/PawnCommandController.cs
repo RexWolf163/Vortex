@@ -7,7 +7,6 @@ using Vortex.BattleSystem.ImpactRules.Model.Enums;
 using Vortex.BattleSystem.ImpactRules.Model.Runtime;
 using Vortex.Core.ImpactWaveSystem.Bus;
 using Vortex.Core.ImpactWaveSystem.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.ImpactRules.Controllers
 {
@@ -23,7 +22,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
     /// </summary>
     /// <remarks>
     /// Отказ проверок — ошибка в лог, пустая ссылка или «нет», ничего не изменено; только отказ по пределу цепочки
-    /// отмечает пробу испорченной (<see cref="BattleAction.IsBroken"/>). Отказ ImpactWave в самом вызове
+    /// отмечает превью испорченным (<see cref="BattleAction.IsBroken"/>). Отказ ImpactWave в самом вызове
     /// (система не готова или уже в сбое) — громкий: сделанное командой откатывается (подключённый призрак убирается,
     /// учёт корня в действии снимается, новое действие без корней не остаётся), исключение уходит вызвавшему. Изменения
     /// списка полей пешки, сделанные из логики, вступают в силу в делегате текущего корня: в пределах кадра списки
@@ -52,10 +51,6 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// <param name="inherit">
         /// Части метаданных другого корня; только вне логик (под логикой — ошибка в лог); по умолчанию — ничего
         /// </param>
-        /// <param name="kind">
-        /// Вид расчёта нового действия: бой или проба. Корень из логики или с переданной цепочкой берёт вид своего
-        /// действия; проба в боевом действии — ошибка в лог
-        /// </param>
         /// <returns>
         /// Ссылка на поставленный корень; пусто — нарушение контракта (ошибка в лог), продолжение не вызывается
         /// </returns>
@@ -64,18 +59,17 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// <para>Продолжение приходит после возврата из команды, вне логик — корень из него начинает новое действие (с
         /// переданной цепочкой — то же). При сбое корня (исключение логики) основа пишет исключение в лог ошибок,
         /// продолжения и рассылок нет: расчёт в сбое до новой сессии. Исключение продолжения — громкий отказ: рассылки
-        /// «корень завершён» и учёта действия после него нет; проба испорчена и отменена, но завершается. ImpactWave занят
-        /// во время продолжения: подготовка из него отклоняется.</para>
-        /// <para>Проба считается в слотах превью, которые основа сбрасывает перед её первым корнем; настоящие значения и
-        /// набор носителей не меняются, факты наружу не уходят. Начать её можно, только когда
-        /// <see cref="PreviewController.CanStart"/>. Продолжение и «корень завершён» её корня читают слоты; боевой корень
-        /// из них — ошибка в лог. Боевой корень, поставленный снаружи, отменяет пробу. Продолжение приходит и у
-        /// отменённой: перед следующим корнем её цепочки проверить <see cref="BattleAction.IsCancelled"/> — корень
-        /// отменённой пробы не ставится, ошибка в лог.</para>
+        /// «корень завершён» и учёта действия после него нет; превью испорчено, но завершается. ImpactWave занят во время
+        /// продолжения: подготовка из него отклоняется.</para>
+        /// <para>Новое действие, поставленное при поднятом <see cref="ImpactWaveBus.IsPreview"/>, — превью: настоящие
+        /// значения и набор носителей не меняются, факты наружу не уходят. К действию другого вида, чем признак, корень не
+        /// присоединяется — ошибка в лог. Опускание признака отменяет превью: продолжение приходит и тогда, поэтому перед
+        /// следующим корнем цепочки проверить <see cref="BattleAction.IsCancelled"/> — корень отменённого действия не
+        /// ставится, ошибка в лог.</para>
         /// </remarks>
         public static RootView PlaceRoot(this BasePawn source, ILogicCarrier executor, string callKind,
             IReadOnlyList<BasePawn> actualTargets, object executorData, Action<ImpactRootLog> onComplete,
-            RootInheritance inherit = default, CalculationKind kind = CalculationKind.Live)
+            RootInheritance inherit = default)
         {
             if (!Prepare(source, out var roster, out var snapshot))
                 return null;
@@ -88,7 +82,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
             }
 
             var metadata = CallMetadataController.ForRoot(roster, snapshot, inherit, executor, callKind, actualTargets,
-                executorData, false, kind);
+                executorData, false);
             return metadata == null ? null : Launch(source, snapshot, metadata, null, false, onComplete);
         }
 
@@ -219,7 +213,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// <param name="pawn">Доступная пешка</param>
         /// <returns>
         /// Подготовлена; нет — оркестратор занят (в том числе асинхронным корнем, поставленным в этом же кадре), идёт
-        /// оповещение о простое (ошибку пишет ImpactWave) или нарушение контракта (ошибка в лог)
+        /// оповещение о простое (ошибку пишет ImpactWave), поднят признак превью или нарушение контракта (ошибка в лог)
         /// </returns>
         /// <exception cref="InvalidOperationException">ImpactWave не готов или в сбое</exception>
         /// <remarks>
@@ -266,7 +260,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// <param name="pawn">Пешка</param>
         /// <param name="carrier">Носитель из сохранения</param>
         /// <param name="status">Сохранённое членство: «действует» или «отключён»; призрак — ошибка в лог</param>
-        /// <returns>Подключён; нет — расчёт идёт или нарушение контракта (ошибка в лог)</returns>
+        /// <returns>Подключён; нет — расчёт идёт, поднят признак превью или нарушение контракта (ошибка в лог)</returns>
         public static bool FillCarrier(this BasePawn pawn, ILogicCarrier carrier, CarrierStatus status)
         {
             if (BaseState.Collecting || ImpactWaveBus.IsBusy)
@@ -274,6 +268,9 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 BattleBaseTools.Error($"Заполнение пешки {pawn} во время расчёта.");
                 return false;
             }
+
+            if (!PreviewController.CheckPawnState("заполнение"))
+                return false;
 
             if (status is not (CarrierStatus.Active or CarrierStatus.Disabled))
             {
@@ -327,17 +324,6 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         }
 
         /// <summary>
-        /// Что мешает любой команде постановки корня, боевой и пробной, сейчас; null — ничего. Остальное зависит от самой
-        /// команды и проверяется в ней
-        /// </summary>
-        internal static string GetCommandObstacle()
-        {
-            if (BaseState.Collecting)
-                return "Команда пешки из сбора данных носителя";
-            return BaseState.Roster == null ? "Команда пешки без зарегистрированного списка доступных пешек" : null;
-        }
-
-        /// <summary>
         /// Общие проверки команд постановки корня: не из сбора данных носителя; список доступных пешек зарегистрирован;
         /// не из кадра подготовки; снимок — копия списка на момент команды, без пустых и повторов; пешка в снимке
         /// </summary>
@@ -345,9 +331,15 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         {
             snapshot = null;
             roster = BaseState.Roster;
-            if (GetCommandObstacle() is { } obstacle)
+            if (BaseState.Collecting)
             {
-                BattleBaseTools.Error($"{obstacle}.");
+                BattleBaseTools.Error("Команда пешки из сбора данных носителя.");
+                return false;
+            }
+
+            if (roster == null)
+            {
+                BattleBaseTools.Error("Команда пешки без зарегистрированного списка доступных пешек.");
                 return false;
             }
 
@@ -370,9 +362,8 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
 
         /// <summary>
         /// Постановка корня после проверок — все изменения до вызова ImpactWave: +1 идущий у действия, вне логик — наборы
-        /// счётчиков пешкам снимка без набора (у пробы — со сбросом слотов); затем асинхронный вызов с делегатом корня и, у
-        /// боевого корня, отмена идущей пробы. Исключение постановки (в том числе отказ ImpactWave) — откат (наборы, +1,
-        /// призрак команды наложения) и проброс
+        /// счётчиков пешкам снимка без набора; затем асинхронный вызов с делегатом корня. Исключение постановки (в том числе
+        /// отказ ImpactWave) — откат (наборы, +1, призрак команды наложения) и проброс
         /// </summary>
         private static RootView Launch(BasePawn source, BasePawn[] snapshot, CallMetadata metadata, CarrierEntry entry,
             bool rollbackEntry, Action<ImpactRootLog> onComplete)
@@ -387,8 +378,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 if (BaseState.Frame == null)
                     ActionController.AttachMissingCounters(action, snapshot, added);
                 ImpactWaveBus.RunQueued(source, snapshot, metadata, log => RootDelegateController.Run(log, ticket),
-                    exception => RootDelegateController.ReportFailure(exception, ticket), action.CancellationToken,
-                    action.Kind);
+                    exception => RootDelegateController.ReportFailure(exception, ticket));
             }
             catch
             {
@@ -403,8 +393,6 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
                 throw;
             }
 
-            if (action.Kind == CalculationKind.Live)
-                PreviewController.CancelRunning();
             return metadata.Root;
         }
     }

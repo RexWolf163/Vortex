@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine.Scripting;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.Core.ImpactWaveSystem.Controllers;
@@ -36,7 +35,5 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
             get => _skills.Value;
             internal set => _skills.SetValue(value);
         }
-
-        IReadOnlyList<ImpactCounter> IPawnExtension.GetWaveCounters() => new[] { _attacks, _skills };
     }
 }

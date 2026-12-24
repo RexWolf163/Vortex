@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
+using Vortex.BattleSystem.Traits.Presets;
+using Vortex.Unity.DatabaseSystem.Presets;
 using Vortex.Unity.DataTestsSystem.Config;
 using Vortex.Unity.DataTestsSystem.Controllers;
 
@@ -25,6 +27,26 @@ namespace Vortex.BattleSystem.Examples.DataTests
             }
 
             return paths;
+        }
+
+        /// <summary>Все неабстрактные наследники <c>TraitPreset&lt;T&gt;</c></summary>
+        internal static Type[] FindTraitPresetTypes()
+        {
+            var types = new List<Type>();
+            foreach (var type in TypeCache.GetTypesDerivedFrom<IRecordPreset>())
+                if (!type.IsAbstract && !type.ContainsGenericParameters && IsTraitPreset(type))
+                    types.Add(type);
+            return types.ToArray();
+        }
+
+        /// <summary>Тип — наследник <c>TraitPreset&lt;T&gt;</c></summary>
+        /// <param name="type">Тип пресета</param>
+        private static bool IsTraitPreset(Type type)
+        {
+            for (var current = type.BaseType; current != null; current = current.BaseType)
+                if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(TraitPreset<>))
+                    return true;
+            return false;
         }
     }
 }

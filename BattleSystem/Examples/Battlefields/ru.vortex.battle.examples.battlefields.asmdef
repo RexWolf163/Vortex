@@ -1,0 +1,27 @@
+{
+    "name": "ru.vortex.battle.examples.battlefields",
+    "rootNamespace": "Vortex.BattleSystem.Examples.Battlefields",
+    "references": [
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.core.assethandle",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.system",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.editortools",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

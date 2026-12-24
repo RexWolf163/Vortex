@@ -1,0 +1,23 @@
+{
+    "name": "ru.vortex.battle.examples.characterbattle",
+    "rootNamespace": "Vortex.BattleSystem.Examples.CharacterBattle",
+    "references": [
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.character",
+        "ru.vortex.battle.examples.pawn",
+        "ru.vortex.battle.examples.vocabulary",
+        "ru.vortex.database"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

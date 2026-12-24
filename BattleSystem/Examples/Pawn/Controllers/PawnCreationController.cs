@@ -37,8 +37,7 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         /// </summary>
         /// <param name="data">Вход рождения</param>
         /// <param name="extensions">
-        /// Список расширений: задаёт состав, экземпляры пешка получает свои; без расширений — пустой список, null — отказ.
-        /// Расширение без списка волновых счётчиков — тоже отказ
+        /// Список расширений: задаёт состав, экземпляры пешка получает свои; без расширений — пустой список, null — отказ
         /// </param>
         /// <param name="traits">
         /// Описания черт в порядке входа (повторы сохраняются) — вход подготовки этой же пешки
@@ -57,10 +56,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return null;
             if (!PawnExtensionRules.TryCreate(BirthEntry, data.Core.Id, extensions, out var own))
                 return null;
-            if (!PawnExtensionRules.TryCollectCounters(BirthEntry, data.Core.Id, own, out var counters))
-                return null;
 
-            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own, counters,
+            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own,
                 data.Core.Values, data.Core.Values);
             traits = resolved;
             return pawn;
@@ -117,8 +114,7 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         /// <param name="data">Сохранённое состояние</param>
         /// <param name="extensions">
         /// Список расширений — состав, с которым сверяется сохранение: лишняя модель пропускается с предупреждением,
-        /// недостающая — отказ; без расширений — пустой список, null — отказ. Расширение без списка волновых счётчиков —
-        /// тоже отказ
+        /// недостающая — отказ; без расширений — пустой список, null — отказ
         /// </param>
         /// <returns>Пешка; null — отказ (ошибка в лог), пешка не возвращается</returns>
         /// <exception cref="Exception">Исключение восстановления черт уходит вызывающему; пешку выбрасывают</exception>
@@ -130,10 +126,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return null;
             if (!PawnExtensionRules.TryRestore(LoadEntry, data.Core.Id, extensions, data.Extensions, out var own))
                 return null;
-            if (!PawnExtensionRules.TryCollectCounters(LoadEntry, data.Core.Id, own, out var counters))
-                return null;
 
-            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own, counters,
+            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own,
                 data.Core.Values, data.PureValues);
             if (!TraitsBus.Restore(pawn, data.Traits))
                 return Fail(LoadEntry, pawn.Id, "восстановление черт отказало");

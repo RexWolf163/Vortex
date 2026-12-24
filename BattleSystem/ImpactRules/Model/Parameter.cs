@@ -17,6 +17,7 @@ namespace Vortex.BattleSystem.ImpactRules.Model
             Definition = definition;
             Value = new ImpactField(value);
             Pure = definition.HasPure ? new ImpactField(pure) : null;
+            Current = new ParameterValue(value);
         }
 
         /// <summary>Строка карты параметров</summary>
@@ -30,6 +31,26 @@ namespace Vortex.BattleSystem.ImpactRules.Model
 
         /// <summary>Значение для расчётов: игровое (обычный, ограничитель) или единственное (ресурс)</summary>
         public ImpactField Value { get; }
+
+        /// <summary>
+        /// Оракул: ожидаемое значение для расчётов. Признак превью поднят — итог превью, опущен — настоящее значение
+        /// </summary>
+        /// <remarks>
+        /// То же число, что <see cref="ImpactField.Value"/> поля <see cref="Value"/>. Настоящее значение независимо от
+        /// признака — <see cref="ImpactField.RealValue"/> того же поля. Накопитель идущего кадра не входит.
+        /// </remarks>
+        /// <returns>Значение ×100</returns>
+        public long GetPreview() => Value.Value;
+
+        /// <summary>
+        /// Реактивное значение для показа: то же число, что <see cref="GetPreview"/>, но обновляется после каждого корня и
+        /// при опускании признака превью, а не с каждым кадром
+        /// </summary>
+        /// <remarks>
+        /// Для интерфейса: подписка — <c>OnUpdate</c>, начальное число — <c>Value</c>. Расчёты читают <see cref="Value"/>.
+        /// Исключение подписчика срывает завершение корня, как и у подписчиков самого корня.
+        /// </remarks>
+        public ParameterValue Current { get; }
 
         /// <summary>Чистое значение без модификаторов; у ресурса — null</summary>
         public ImpactField Pure { get; }

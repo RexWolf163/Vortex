@@ -8,11 +8,15 @@ using Sirenix.Utilities;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Networking;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 
 namespace Vortex.Unity.LocalizationSystem.Presets
 {
-    public partial class LocalizationPreset
+    public partial class LocalizationPreset : ISelfCheck
     {
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+
         [ShowInInspector, ValueDropdown("GetLocaleData")]
         [InfoBox("@ShowLangsList()")]
         [InfoBox("@ShowLocaleData()")]

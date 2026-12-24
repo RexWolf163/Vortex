@@ -4,12 +4,23 @@ using Sirenix.OdinInspector;
 using UnityEditor;
 using Vortex.Unity.CoreAssetsSystem;
 using Vortex.Unity.EditorTools.Attributes;
+#if UNITY_EDITOR
+using Vortex.Unity.DataTestsSystem.SelfCheck;
+#endif
 
 namespace Vortex.Unity.EditorTools.EditorSettings
 {
     [CreateAssetMenu(menuName = "Vortex/EditorTools Settings", fileName = "ToolsSettings")]
     public class ToolsSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
+#if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+#endif
+
         [SerializeField, ToggleButton("Labels", "Colors"), HideLabel]
         private bool isProSkin;
 

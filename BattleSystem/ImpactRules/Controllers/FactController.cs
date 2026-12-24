@@ -1,7 +1,6 @@
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.ImpactRules.Model.Enums;
 using Vortex.BattleSystem.ImpactRules.Model.Runtime;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.ImpactRules.Controllers
 {
@@ -15,7 +14,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         /// <param name="metadata">Метаданные кадра логики</param>
         /// <param name="fact">Факт</param>
         /// <returns>
-        /// Записан, некуда (предупреждение) или кадр пробы (факт наружу не уходит); нет — метаданные не текущего кадра
+        /// Записан, некуда (предупреждение) или кадр превью (факт наружу не уходит); нет — метаданные не текущего кадра
         /// (ошибка в лог)
         /// </returns>
         public static bool RecordFact(this CallMetadata metadata, object fact)
@@ -60,7 +59,7 @@ namespace Vortex.BattleSystem.ImpactRules.Controllers
         }
 
         /// <summary>
-        /// Отдать факт приёмнику метаданных; нет приёмника — предупреждение. Факт пробы наружу не уходит: событие не
+        /// Отдать факт приёмнику метаданных; нет приёмника — предупреждение. Факт превью наружу не уходит: событие не
         /// произошло
         /// </summary>
         private static void Write(CallMetadata metadata, object fact)

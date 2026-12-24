@@ -88,8 +88,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         }
 
         /// <summary>
-        /// Проверить готовую пешку перед снятием состояния: ресурс не выше игрового значения своего ограничителя, все
-        /// значения в моменте — 0.
+        /// Проверить готовую пешку перед снятием состояния по настоящим значениям: ресурс не выше игрового значения своего
+        /// ограничителя, все значения в моменте — 0.
         /// </summary>
         /// <remarks>
         /// Предусловие — ImpactWave свободен и накопители пусты (проверяет операция снятия): незавершённую цепочку состояние
@@ -104,8 +104,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
             {
                 if (!definition.IsResource)
                     continue;
-                var value = pawn.GetParameter(definition.Key).Value.Value;
-                var limit = pawn.GetParameter(definition.LimiterKey).Value.Value;
+                var value = pawn.GetParameter(definition.Key).Value.RealValue;
+                var limit = pawn.GetParameter(definition.LimiterKey).Value.RealValue;
                 if (value > limit)
                     valid &= Refuse(SnapshotEntry, pawn.Id,
                         $"«{definition.Key}» = {value} выше ограничителя «{definition.LimiterKey}» = {limit}");

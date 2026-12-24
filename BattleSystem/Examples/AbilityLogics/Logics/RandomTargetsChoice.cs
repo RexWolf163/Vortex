@@ -63,7 +63,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
             if (!answer.IsAllowed)
                 return;
             var shares = new List<RandomShare>();
-            var groups = ImpactWaveBus.IsPreviewRead
+            var groups = ImpactWaveBus.IsPreview
                 ? TargetsController.GetCandidates(hero, kinds, data.Targets, out shares)
                 : TargetsController.PickRandom(hero, kinds, data.Targets);
             foreach (var group in groups)

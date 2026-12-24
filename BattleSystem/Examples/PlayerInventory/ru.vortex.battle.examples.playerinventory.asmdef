@@ -1,0 +1,30 @@
+{
+    "name": "ru.vortex.battle.examples.playerinventory",
+    "rootNamespace": "Vortex.BattleSystem.Examples.PlayerInventory",
+    "references": [
+        "ru.vortex.core.complexmodel",
+        "ru.vortex.database",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.sdk.game.core",
+        "ru.vortex.sdk.inventorysystem",
+        "ru.vortex.sdk.itemssystem",
+        "ru.vortex.sdk.shopsystem",
+        "ru.vortex.system",
+        "ru.vortex.unity.CoreAssetsSystem",
+        "ru.vortex.unity.datatests.selfcheck"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_ITEMS",
+        "USING_VORTEX_SHOP"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

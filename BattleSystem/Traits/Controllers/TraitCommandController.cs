@@ -4,7 +4,7 @@ using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.Traits.Bus;
 using Vortex.BattleSystem.Traits.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
+using Vortex.Core.ImpactWaveSystem.Bus;
 
 namespace Vortex.BattleSystem.Traits.Controllers
 {
@@ -155,11 +155,11 @@ namespace Vortex.BattleSystem.Traits.Controllers
         /// подписчика другого запуска того же действия оборвало рассылку завершения действия: живучесть подписчиков —
         /// забота потребителя событий. План без «конца» при пределе шагов 0 — запуск и действие навсегда «идут», очередь
         /// ImpactWave не затихает, ошибки в логе нет (контракт плана); при пределе больше 0 — «оборван» (выше).</item>
-        /// <item>Проба — тот же план и те же проверки, событий шины нет. После первого шага любой её исход, в том числе
-        /// обрыв, ставится по завершении действия. Отменена — <see cref="LaunchOutcome.Cancelled"/> без ошибки в лог;
-        /// испорчена (<see cref="BattleAction.IsBroken"/>) — <see cref="LaunchOutcome.Aborted"/>, даже если потом отменена;
-        /// в обоих случаях план больше не спрашивают. Начать пробу нельзя (<see cref="PreviewController.CanStart"/>) —
-        /// отказ основы в первом шаге.</item>
+        /// <item>Проба — любой запуск при поднятом <see cref="ImpactWaveBus.IsPreview"/>: тот же план и те же проверки,
+        /// событий шины нет. После первого шага любой её исход, в том числе обрыв, ставится по завершении действия. Признак
+        /// опустили раньше — <see cref="LaunchOutcome.Cancelled"/> без ошибки в лог; действие испорчено
+        /// (<see cref="BattleAction.IsBroken"/>) — <see cref="LaunchOutcome.Aborted"/>, даже если признак потом опустили; в
+        /// обоих случаях план больше не спрашивают.</item>
         /// </list>
         /// Вызывающему: после возврата прочитать <see cref="AbilityLaunch.Outcome"/>; если запуск ещё идёт — подписаться
         /// на <see cref="AbilityLaunch.OnFinished"/> (на оконченный подписка не принимается).
@@ -169,7 +169,6 @@ namespace Vortex.BattleSystem.Traits.Controllers
         /// <param name="selectedTargets">Выбранные цели — подмножество допустимых</param>
         /// <param name="callerData">Данные спрашивающего (непрозрачны): передаются проверке запуска и плану
         /// (<see cref="LaunchContext.CallerData"/>); в запуске и событиях не возвращаются</param>
-        /// <param name="kind">Вид расчёта: бой или проба; изнутри пробы — всегда проба</param>
         /// <returns>Запуск — на каждый вызов, не null; вместо него — только исключение</returns>
         /// <exception cref="ArgumentException">Способность null или не способность; кандидаты или
         /// выбранные цели — null (<see cref="ArgumentNullException"/>) — запуска и событий нет</exception>
@@ -179,15 +178,14 @@ namespace Vortex.BattleSystem.Traits.Controllers
         /// исключение подписчика события шины, разосланного до возврата, — выходит к вызывающему, запуск не
         /// возвращается</exception>
         public static AbilityLaunch LaunchAbility(this TraitInstance ability, IReadOnlyList<BasePawn> candidates,
-            IReadOnlyList<BasePawn> selectedTargets, object callerData = null,
-            CalculationKind kind = CalculationKind.Live)
+            IReadOnlyList<BasePawn> selectedTargets, object callerData = null)
         {
             var instance = AbilityLaunchController.AsAbility(ability, nameof(ability));
             if (candidates == null)
                 throw new ArgumentNullException(nameof(candidates));
             if (selectedTargets == null)
                 throw new ArgumentNullException(nameof(selectedTargets));
-            return AbilityLaunchController.Launch(instance, candidates, selectedTargets, callerData, kind);
+            return AbilityLaunchController.Launch(instance, candidates, selectedTargets, callerData);
         }
 
         /// <summary>Изменяющая команда во время ответа стратегии — ошибка в лог, отказ</summary>

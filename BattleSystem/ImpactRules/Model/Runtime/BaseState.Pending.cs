@@ -16,6 +16,18 @@ namespace Vortex.BattleSystem.ImpactRules.Model.Runtime
         /// <summary>Пешки с неопубликованными полями (по ссылке)</summary>
         internal static HashSet<BasePawn> PendingFieldPawns { get; } = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>
+        /// Пешки, чей набор носителей изменился, а подписчики ещё не знают (по ссылке). Писатель — контроллер оповещения о
+        /// носителях
+        /// </summary>
+        internal static HashSet<BasePawn> CarrierChangedPawns { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Пешки, чьи реактивные значения параметров показывают итог превью (по ссылке), — до опускания признака. Писатель —
+        /// контроллер публикации значений
+        /// </summary>
+        internal static HashSet<BasePawn> PreviewValuePawns { get; } = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>Идёт вызов носителя, отдающего данные (модификаторы, реакции): команды набора из него отклоняются</summary>
         internal static bool Collecting { get; private set; }
 
@@ -34,6 +46,8 @@ namespace Vortex.BattleSystem.ImpactRules.Model.Runtime
         private static void ResetPendingOnSessionStart()
         {
             PendingFieldPawns.Clear();
+            CarrierChangedPawns.Clear();
+            PreviewValuePawns.Clear();
             Collecting = false;
         }
 

@@ -1,0 +1,20 @@
+{
+    "name": "ru.vortex.unity.datatests.assetswap",
+    "rootNamespace": "",
+    "references": [
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.assetswap"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

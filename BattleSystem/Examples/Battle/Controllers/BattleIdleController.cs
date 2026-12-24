@@ -17,9 +17,12 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
     /// Событие простоя — первым: исключение подписчика или занятый им ImpactWave прекращают проход, пока бой ещё ничего
     /// не принял; заявки остаются до следующего прохода. Исключение подписчика изгнания прекращает проход сразу после
     /// рассылки: ни исхода, ни снимка до «Отказа» нет.
-    /// Вызывается только сигналом машины — шагом боя: по оповещению о простое и после принятой заявки исхода или
-    /// изгнания при свободном ImpactWave. Простой, пришедший во время шага, ставится следующим сигналом, поэтому
-    /// заявки, поданные из чужого кода во время прохода, применит следующий проход. Сигнал перечитывает простой:
+    /// При поднятом признаке превью прохода нет: он начинается по опусканию признака. Подписчик поднял признак посреди
+    /// прохода — остаток прохода ждёт опускания.
+    /// Вызывается только сигналом машины — шагом боя: по оповещению о простое, по опусканию признака превью и после
+    /// принятой заявки исхода или изгнания при свободном ImpactWave. Простой, пришедший во время шага, ставится
+    /// следующим сигналом, поэтому заявки, поданные из чужого кода во время прохода, применит следующий проход. Сигнал
+    /// перечитывает простой:
     /// ImpactWave снова занят — прохода нет. Внешние сигналы (выход игры в «выключено», сбой) ждут конца шага;
     /// внутри прохода этап меняет только сама обработка. Снимок собирается без записи и принимается, только если
     /// этап не сменился; если в этом проходе переход в «конец игры» уже принял свой снимок, снимок не собирается
@@ -27,10 +30,13 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
     /// </remarks>
     internal static class BattleIdleController
     {
-        /// <summary>Обработать простой, если ImpactWave свободен, а бой в «бою» или «конце игры»</summary>
+        /// <summary>Простой для боя: ImpactWave свободен, а признак превью опущен</summary>
+        internal static bool IsIdle => !ImpactWaveBus.IsBusy && !ImpactWaveBus.IsPreview;
+
+        /// <summary>Обработать простой, если он наступил, а бой в «бою» или «конце игры»</summary>
         internal static void Run()
         {
-            if (ImpactWaveBus.IsBusy || !IsActive())
+            if (!IsIdle || !IsActive())
                 return;
 
             try
@@ -73,7 +79,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             var snapshotTaken = false;
             if (data.State == BattleState.Battle)
             {
-                if (!AnnounceIdle() || !BattleExileController.ApplyPending())
+                // Подписчик изгнания тоже мог поднять признак: остаток прохода ждёт опускания
+                if (!AnnounceIdle() || !BattleExileController.ApplyPending() || ImpactWaveBus.IsPreview)
                     return;
 
                 var requested = BattleOutcomeController.PendingWinner();
@@ -86,7 +93,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                 }
             }
 
-            if (!RecalculatePositions(() => !IsActive()))
+            if (!RecalculatePositions(() => !IsActive() || ImpactWaveBus.IsPreview))
                 return;
 
             if (data.State == BattleState.Battle)
@@ -109,12 +116,14 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         }
 
         /// <summary>Объявить простой до того, как бой что-либо принял</summary>
-        /// <returns>Проход продолжать; нет — подписчик бросил исключение («Отказ») или занял ImpactWave</returns>
+        /// <returns>
+        /// Проход продолжать; нет — подписчик бросил исключение («Отказ»), занял ImpactWave или поднял признак превью
+        /// </returns>
         private static bool AnnounceIdle()
         {
             var exception = BattleBus.NotifyIdle();
             if (exception == null)
-                return !ImpactWaveBus.IsBusy;
+                return IsIdle;
 
             BattleFaultController.Fail(BattleFailureSource.BattleException, "подписчик простоя боя бросил исключение",
                 exception);

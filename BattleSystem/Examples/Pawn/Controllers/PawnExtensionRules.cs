@@ -2,13 +2,11 @@ using System;
 using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
-using Vortex.Core.ImpactWaveSystem.Model;
 
 namespace Vortex.BattleSystem.Examples.Pawn.Controllers
 {
     /// <summary>
-    /// Правила набора расширений пешки: новый набор по списку, набор из сохранения со сверкой состава, сбор волновых
-    /// счётчиков готового набора и копия модели.
+    /// Правила набора расширений пешки: новый набор по списку, набор из сохранения со сверкой состава и копия модели.
     /// Нарушение — ошибка в лог с именем пешки и результат «нет»; пешку не создают и не пишут.
     /// </summary>
     internal static class PawnExtensionRules
@@ -88,44 +86,6 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
 
             result = restored;
             return true;
-        }
-
-        /// <summary>
-        /// Волновые счётчики готового набора — одним списком. Набор — тот, что получит пешка: при загрузке модели
-        /// заменяются копиями, и счётчики, собранные раньше, принадлежали бы выброшенным моделям
-        /// </summary>
-        /// <param name="entry">Вход операции — для лога</param>
-        /// <param name="id">Имя пешки — для лога</param>
-        /// <param name="extensions">Готовый набор «точный тип → модель»</param>
-        /// <param name="result">Счётчики всех расширений; при отказе — null</param>
-        /// <returns>true — список собран; false — расширение вернуло null или пустой элемент</returns>
-        internal static bool TryCollectCounters(string entry, string id, Dictionary<Type, IPawnExtension> extensions,
-            out IReadOnlyList<ImpactCounter> result)
-        {
-            result = null;
-            var collected = new List<ImpactCounter>();
-            foreach (var (type, extension) in extensions)
-            {
-                var counters = extension.GetWaveCounters();
-                if (FindCounterListProblem(counters) is { } problem)
-                    return Refuse(entry, id, $"расширение {type.Name}: {problem}");
-                collected.AddRange(counters);
-            }
-
-            result = collected.AsReadOnly();
-            return true;
-        }
-
-        /// <summary>Чем список волновых счётчиков расширения негоден; null — годен</summary>
-        /// <param name="counters">Список, который отдало расширение</param>
-        internal static string FindCounterListProblem(IReadOnlyList<ImpactCounter> counters)
-        {
-            if (counters == null)
-                return "вместо списка волновых счётчиков — null (нет счётчиков — пустой список)";
-            for (var i = 0; i < counters.Count; i++)
-                if (counters[i] == null)
-                    return $"волновой счётчик {i} пустой";
-            return null;
         }
 
         /// <summary>

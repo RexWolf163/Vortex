@@ -10,7 +10,6 @@ using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 using Vortex.BattleSystem.Examples.Battle.Turns;
 using Vortex.BattleSystem.Examples.Pawn.Controllers;
 using Vortex.BattleSystem.Examples.Pawn.Model;
-using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.Traits.Model;
 using Vortex.Core.ImpactWaveSystem.Bus;
 
@@ -23,10 +22,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
     /// <remarks>
     /// <list type="bullet">
     /// <item>Все причины — начало хода, конец запуска, изгнание, прерванный пересчёт — только планируют. Старт — на кадре,
-    /// когда ImpactWave свободен второй кадр подряд: на простое бой применяет изгнания, определяет исход и пишет снимок, а
-    /// первый свободный кадр — у шага очереди ходов, запланированного на простое. Предрасчёт поэтому не считается по
-    /// состоянию, которое сейчас сменится. Заявка конца хода пересчёт прерывает: начатая волна доигрывает, следующей и
-    /// нового плана нет, готовые предрасчёты остаются до конца хода.</item>
+    /// когда ImpactWave второй кадр подряд свободен, а признак превью опущен: на простое бой применяет изгнания,
+    /// определяет исход и пишет снимок, а первый свободный кадр — у шага очереди ходов, запланированного на простое.
+    /// Предрасчёт поэтому не считается по состоянию, которое сейчас сменится. Заявка конца хода пересчёт прерывает:
+    /// начатая волна доигрывает, следующей и нового плана нет, готовые предрасчёты остаются до конца хода.</item>
     /// <item>Причина пересчёта — всегда событие; простой — только условие старта. Поэтому волны самого пересчёта нового
     /// пересчёта не вызывают.</item>
     /// <item>Чтение отвечает только по реестру: этап боя и чей сейчас ход не проверяет.</item>
@@ -96,7 +95,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// они были актуальны. Актуальные — всегда одной пешки, ходящей: её называет владелец помеченных
         /// </summary>
         /// <exception cref="InvalidOperationException">
-        /// Подписчик «устарели» бросил исключение: вызывают из рассылок боя, «Отказ» ставит он сам
+        /// Подписчик «устарели» бросил исключение: «Отказ» ставит вызывающий — рассылка боя или вход пакета
         /// </exception>
         internal static void Outdate()
         {
@@ -141,7 +140,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             {
                 if (await UniTask.NextFrame(token).SuppressCancellationThrow())
                     return;
-                freeFrames = !ImpactWaveBus.IsBusy && PreviewController.CanStart ? freeFrames + 1 : 0;
+                freeFrames = !ImpactWaveBus.IsBusy && !ImpactWaveBus.IsPreview ? freeFrames + 1 : 0;
             }
 
             _plan = null;
@@ -162,9 +161,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         }
 
         /// <summary>
-        /// Пересчёт окончен. Прерван или за последней его волной уже стоит боевая — итог не записывать и считать заново:
-        /// записанное было бы «актуальным» при начатом запуске. Ход завершается — тоже не записывать, а нового плана не
-        /// будет
+        /// Пересчёт окончен. Прерван или признак превью подняли к его концу — итог не записывать и считать заново. Ход
+        /// завершается — тоже не записывать, а нового плана не будет. Боевой запуск, который ждёт в очереди за последней
+        /// волной, отсюда не виден: итог запишется, а начало расчёта запуска пометит его устаревшим
         /// </summary>
         private static void OnRunEnded(ForecastRun run, bool isReady)
         {

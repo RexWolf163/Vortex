@@ -61,6 +61,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                 isValid = Fail("в слоте расширений пустой элемент, потерянный тип или повтор типа");
             if (!config.HasValidPawnExtensions())
                 isValid = Fail("в списке расширений пешки пустой элемент, потерянный тип или повтор типа");
+            if (!config.HasValidBattleExtensions())
+                isValid = Fail("в списке расширений боя пустой элемент, потерянный тип или повтор типа");
             foreach (var problem in partProblems)
                 isValid = Fail(problem);
             return isValid;

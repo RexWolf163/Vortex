@@ -9,8 +9,8 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Bootstrap
 {
     /// <summary>
     /// Самозапуск очереди ходов на сессию: сброс состояния, затем регистрации в бою (поставщик состояния хода,
-    /// поставщик носителя Наблюдателя, обработчик ходов) и подписки на смену этапа боя, изгнание и занятость
-    /// ImpactWave.
+    /// поставщик носителя Наблюдателя, обработчик ходов) и подписки на смену этапа боя, изгнание, занятость и признак
+    /// превью ImpactWave.
     /// </summary>
     /// <remarks>
     /// Регистрация — после сброса шины боя (<c>SubsystemRegistration</c>), до загрузки сцены. Обработчик ходов
@@ -53,6 +53,8 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Bootstrap
             BattleBus.OnExiled += TurnFlowController.OnExiled;
             ImpactWaveBus.OnBusyChanged -= TurnFlowController.OnBusyChanged;
             ImpactWaveBus.OnBusyChanged += TurnFlowController.OnBusyChanged;
+            ImpactWaveBus.IsPreview.OnUpdateData -= TurnFlowController.OnPreviewChanged;
+            ImpactWaveBus.IsPreview.OnUpdateData += TurnFlowController.OnPreviewChanged;
         }
 
         private static void NotStarted(string reason) =>

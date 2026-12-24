@@ -67,7 +67,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// Сверить записи о снятом здоровье с его изменением в том же кадре: реакция, которая правит здоровье после
         /// «итога удара», оставила бы вампиризму и сводке ударов чужое число
         /// </summary>
-        /// <remarks>Только для проб: журналов кадров с изменениями полей у боевого действия нет</remarks>
+        /// <remarks>Сверяют только пробу: та же реакция так же исказит и боевой удар</remarks>
         /// <param name="frame">Закрытый кадр пробы; без ударов — сверять нечего</param>
         /// <exception cref="InvalidOperationException">Записано одно, а снято другое</exception>
         internal static void CheckDealt(ImpactFrameRecord frame)

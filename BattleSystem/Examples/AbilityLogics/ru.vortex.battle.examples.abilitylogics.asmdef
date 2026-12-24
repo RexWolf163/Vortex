@@ -11,6 +11,7 @@
         "ru.vortex.battle.traits",
         "ru.vortex.core.impactwave",
         "ru.vortex.database",
+        "ru.vortex.extensions",
         "ru.vortex.logger",
         "ru.vortex.system",
         "ru.vortex.unity.database",

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.Traits.Model;
 
@@ -27,8 +26,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         internal static void Reset() => Running.Clear();
 
         /// <summary>Запуск начал расчёт</summary>
-        /// <param name="step">Факт первого шага</param>
-        internal static void Add(LaunchStepStarted step) => Running.Add((step.Ability, step.Action));
+        /// <param name="ability">Способность</param>
+        /// <param name="action">Действие запуска; у запуска из логики — общее с тем, кто его начал</param>
+        internal static void Add(TraitInstance ability, BattleAction action) => Running.Add((ability, action));
 
         /// <summary>
         /// Запуск кончился. Запуска может не быть в списке: его план кончился, не поставив ни одного шага, — это не ошибка

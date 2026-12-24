@@ -10,6 +10,7 @@ using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.Traits.Model;
+using Vortex.Core.ImpactWaveSystem.Controllers;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
@@ -66,9 +67,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         }
 
         /// <summary>
-        /// Ударить: вклады → проверка уклонения → метка исхода → проверка крита → урон в накопитель здоровья. Увернулась —
-        /// крит не проверяется, урона нет. Настройка удара сверяется, а вклады складываются до первой проверки: их ошибка
-        /// от исхода не зависит
+        /// Ударить: вклады → проверка уклонения → метка исхода и +1 к счётчику «удары» цели за действие → проверка крита →
+        /// урон в накопитель здоровья. Увернулась — удар не засчитан, крит не проверяется, урона нет. Настройка удара
+        /// сверяется, а вклады складываются до первой проверки: их ошибка от исхода не зависит
         /// </summary>
         /// <param name="logic">Логика удара</param>
         /// <param name="ability">Способность</param>
@@ -99,6 +100,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             }
 
             AbilityJournal.Write(context.Metadata, ExampleJournalTags.HitLanded, target);
+            target.GetCounter(BaseCounterKeys.Hits).AddAccumulator(1, context.Signature);
             var isCritical = CombatMathBus.RollChance(context.Metadata, target, ImpactNumberKeys.CritChance, critChance);
             if (isCritical)
                 AbilityJournal.Write(context.Metadata, ExampleJournalTags.HitCrit, target);

@@ -21,9 +21,10 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
     /// <remarks>
     /// Смысл каждой операции, её допустимые этапы и ответ — в описании одноимённого фасада <see cref="BattleBus"/>.
     /// Каждая операция выполняется шагом боя целиком. Из рассылки событий боя и изнутри шага боя (из кода, который
-    /// бой вызвал сам) операции отклоняются, кроме заявок исхода и изгнания вне рассылки; изнутри пробы — все, кроме
-    /// перевода в «Отказ» и корней от Наблюдателя. Отказ операции — ошибка в лог и <c>false</c>, состояние не меняется.
-    /// Исключение узла — «Отказ» (в «выключен» — ошибка в лог); ответ <c>true</c> — только если бой не ушёл в «Отказ».
+    /// бой вызвал сам) операции отклоняются, кроме заявок исхода и изгнания вне рассылки; при поднятом признаке превью —
+    /// все, кроме перевода в «Отказ» и корней от Наблюдателя. Отказ операции — ошибка в лог и <c>false</c>, состояние не
+    /// меняется. Исключение узла — «Отказ» (в «выключен» — ошибка в лог); ответ <c>true</c> — только если бой не ушёл в
+    /// «Отказ».
     /// </remarks>
     internal static class BattleController
     {
@@ -40,9 +41,14 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             if (config == null || !BattleSetupController.Check(setup, config.MaxPawnsPerSide))
                 return false;
 
+            var extensions = BattleExtensionController.Create(config.BattleExtensions, setup.Extensions,
+                out var problem);
+            if (extensions == null)
+                return Refuse(nameof(StartFromSetup), problem);
+
             return StartLoad(
                 new BattleLoadFromDataProcess(setup, config.HpShare, config.ManaShare, config.PawnExtensions), config,
-                null);
+                null, extensions);
         });
 
         /// <summary>Старт из строки сохранения — <see cref="BattleBus.StartFromSave"/></summary>
@@ -59,13 +65,18 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             var failure = problem != null
                 ? $"строка снимка битая: {problem}"
                 : BattleSlotsController.FindLoadProblem(snapshot);
+            Dictionary<Type, IBattleExtension> extensions = null;
+            if (failure == null)
+                extensions = BattleExtensionController.Restore(config.BattleExtensions, snapshot.Extensions,
+                    out failure);
             if (failure != null)
             {
                 BattleFaultController.FailFromOff(BattleFailureSource.SaveLoadFailure, failure);
                 return false;
             }
 
-            return StartLoad(new BattleLoadFromSaveProcess(snapshot, config.PawnExtensions), config, snapshot);
+            return StartLoad(new BattleLoadFromSaveProcess(snapshot, config.PawnExtensions), config, snapshot,
+                extensions);
         });
 
         /// <summary>Подтверждение загрузки боя — <see cref="BattleBus.ConfirmLoad"/></summary>
@@ -79,13 +90,18 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
 
             var snapshot = Data.LastSnapshot;
             var failure = BattleSlotsController.FindLoadProblem(snapshot);
+            Dictionary<Type, IBattleExtension> extensions = null;
+            if (failure == null)
+                extensions = BattleExtensionController.Restore(config.BattleExtensions, snapshot.Extensions,
+                    out failure);
             if (failure != null)
             {
                 BattleFaultController.Fail(BattleFailureSource.SaveLoadFailure, failure, null);
                 return false;
             }
 
-            return StartLoad(new BattleLoadFromSaveProcess(snapshot, config.PawnExtensions), config, snapshot);
+            return StartLoad(new BattleLoadFromSaveProcess(snapshot, config.PawnExtensions), config, snapshot,
+                extensions);
         });
 
         /// <summary>Завершение исходом — <see cref="BattleBus.Finish"/></summary>
@@ -212,9 +228,11 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         /// <param name="process">Процесс загрузки</param>
         /// <param name="config">Проверенные настройки боя</param>
         /// <param name="source">Загружаемый снимок; null — бой из состава</param>
-        private static bool StartLoad(BattleProcess process, BattleSystemBattleSettings config, BattleSnapshot source)
+        /// <param name="extensions">Расширения этого боя</param>
+        private static bool StartLoad(BattleProcess process, BattleSystemBattleSettings config, BattleSnapshot source,
+            IReadOnlyDictionary<Type, IBattleExtension> extensions)
         {
-            if (!BattleStateMachine.EnterLoading(process, config.WatchdogSeconds, source))
+            if (!BattleStateMachine.EnterLoading(process, config.WatchdogSeconds, source, extensions))
                 return false;
 
             BattleStateMachine.RunProcess(process);
@@ -275,16 +293,16 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         }) && Data.State != BattleState.Faulted;
 
         /// <summary>
-        /// Проверка входа и тело операции шагом боя; исключение тела — «Отказ». Изнутри пробы — отказ: операция изменила
-        /// бой по-настоящему. Перевод в «Отказ» и корни от Наблюдателя идут мимо: сбой пробы — сбой боя, а корень из
-        /// логики пробы входит в неё
+        /// Проверка входа и тело операции шагом боя; исключение тела — «Отказ». При поднятом признаке превью — отказ:
+        /// операция изменила бы бой по-настоящему. Перевод в «Отказ» и корни от Наблюдателя идут мимо: сбой превью — сбой
+        /// боя, а корень в это время — тоже превью
         /// </summary>
         private static bool Guard(string operation, bool isRequest, Func<bool> body)
         {
             if (!CheckEntry(operation, isRequest))
                 return false;
-            if (ImpactWaveBus.IsPreviewRead)
-                return Refuse(operation, "вызов изнутри пробы (открыта область превью)");
+            if (ImpactWaveBus.IsPreview)
+                return Refuse(operation, "поднят признак превью");
 
             try
             {

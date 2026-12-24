@@ -7,6 +7,7 @@
         "ru.vortex.battle.examples.vocabulary",
         "ru.vortex.battle.impactrules",
         "ru.vortex.core.impactwave",
+        "ru.vortex.extensions",
         "ru.vortex.unity.datatests.selfcheck",
         "ru.vortex.unity.editortools"
     ],

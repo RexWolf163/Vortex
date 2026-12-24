@@ -7,23 +7,20 @@ using Vortex.Core.ImpactWaveSystem.Model.Enums;
 namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
 {
     /// <summary>
-    /// Статическое состояние оркестратора: вид чтения, фаза кадра, занятость, очередь ожидающих корней, сбой, отметка начала среза, снимок лимитов. Только данные — пишет и сбрасывает их контроллер расчёта; вид чтения пишет
-    /// область чтения, фазу кадра — расчёт кадра.
+    /// Статическое состояние оркестратора: признак превью, фаза кадра, занятость, текущий корень, очередь ожидающих
+    /// корней, сбой, отметка начала среза, снимок лимитов. Только данные — пишет и сбрасывает их контроллер расчёта;
+    /// фазу кадра и отметку «идёт шаг кадра» пишет расчёт кадра.
     /// </summary>
     internal static class ImpactWaveState
     {
         /// <summary>
-        /// По какому виду расчёта сейчас читаются и пишутся поля и счётчики. Пишет только область чтения
-        /// (<c>CalculationScope</c>), сбрасывает контроллер расчёта вместе с остальным состоянием. На паузе между кадрами
-        /// приложения область закрыта — обычный вид.
+        /// Признак превью, который публикует шина. Экземпляр новый на каждую сессию: подписчики прошлой отброшены.
+        /// Владельца назначает контроллер расчёта.
         /// </summary>
-        internal static CalculationKind ReadKind;
+        internal static PreviewFlag Preview = new PreviewFlag();
 
-        /// <summary>
-        /// Поля и счётчики читаются и пишутся через слоты превью — единственное место, где вид чтения превращается в это
-        /// решение. Новый вид расчёта пересматривает его здесь.
-        /// </summary>
-        internal static bool IsPreviewRead => ReadKind == CalculationKind.Preview;
+        /// <summary>Признак превью поднят: итоги кадров и записи счётчиков ложатся в слоты превью.</summary>
+        internal static bool IsPreview => Preview.Value;
 
         /// <summary>
         /// Фаза идущего кадра. Пишет расчёт кадра (<c>ImpactFrameController</c>), сбрасывает контроллер расчёта вместе с
@@ -40,16 +37,16 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
         internal static bool IsInFrame => FaultCause == null && Phase != FramePhase.OutsideFrame;
 
         /// <summary>
-        /// Почему коду вне расчёта сейчас нельзя открыть область превью или сбросить слоты: система в сбое либо идёт кадр.
-        /// <c>null</c> — можно.
+        /// Идёт шаг кадра целиком — с подготовкой и закрытием, где тоже исполняется код потребителя (списки полей и
+        /// реакций участника). Признак превью в это время не переключается: иначе часть кадра легла бы в слоты, часть —
+        /// в настоящие значения. Пишет расчёт кадра.
         /// </summary>
-        internal static string PreviewRefusal =>
-            FaultCause != null ? "the system is faulted" : IsInFrame ? "a frame is being computed" : null;
+        internal static bool IsFrameStep;
 
         /// <summary>
-        /// Занятость: идёт корень или очередь не пуста — в том числе в кадре ожидания первого асинхронного корня.
-        /// Экземпляр один на домен; владелец назначается контроллером один раз, сброс — записью значения, без
-        /// пересоздания.
+        /// Занятость: идёт корень или очередь не пуста — в том числе в кадре ожидания первого асинхронного корня, а также
+        /// после удаления всех корней, пока разбор не проснулся, и в сбое. Экземпляр один на домен; владелец назначается
+        /// контроллером один раз, сброс — записью значения, без пересоздания.
         /// </summary>
         internal static readonly BoolData Busy = new BoolData(false);
 
@@ -57,6 +54,12 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
         /// Идёт оповещение о простое: синхронный вызов отклоняется, чтобы расчёт не прошёл внутри рассылки.
         /// </summary>
         internal static bool NotifyingIdle;
+
+        /// <summary>
+        /// Подъём признака превью запрещён: идут рассылки об опускании признака (вместе с логами «отменён») или о снятии
+        /// сбоя. Иначе подписчики и обработчики, до которых очередь ещё не дошла, увидели бы уже новое превью.
+        /// </summary>
+        internal static bool IsRaiseBlocked;
 
         /// <summary>
         /// Причина сбоя: исключение капсулы или реакции, прервавшее разбор; <c>null</c> — сбоя нет. Состояние не
@@ -71,8 +74,14 @@ namespace Vortex.Core.ImpactWaveSystem.Model.Runtime
         /// </summary>
         internal static bool EnteringFault;
 
+        /// <summary>
+        /// Текущий корень: есть с выхода из очереди до выдачи итога. Опускание признака превью снимает его с учёта —
+        /// разбор, увидев это после уступки, бросает остаток корня.
+        /// </summary>
+        internal static ImpactRoot CurrentRoot;
+
         /// <summary>Ожидающие корни в порядке поступления.</summary>
-        internal static readonly LinkedList<ImpactRoot> Queue = new LinkedList<ImpactRoot>();
+        internal static readonly Queue<ImpactRoot> Queue = new Queue<ImpactRoot>();
 
         /// <summary>Отметка начала текущего среза бюджета — непрозрачное значение драйвера.</summary>
         internal static long SliceStart;

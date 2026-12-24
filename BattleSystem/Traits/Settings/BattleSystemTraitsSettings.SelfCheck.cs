@@ -11,6 +11,7 @@ namespace Vortex.BattleSystem.Traits.Settings
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
             var issues = new List<SelfCheckIssue>();
+            issues.AddResourcesDuplicates(this);
             if (!IsValidMaxLaunchSteps(maxLaunchSteps))
                 issues.Add(new SelfCheckIssue(nameof(maxLaunchSteps), SelfCheckIssueKind.Error,
                     $"Предел шагов запуска {maxLaunchSteps} меньше 0 — контроллер настроек пакета откажет."));

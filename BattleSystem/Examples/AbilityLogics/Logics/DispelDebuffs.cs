@@ -46,7 +46,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Снять дебаффы; в пробе — событие с шансом 100, а если снимать нечего, ничего</summary>
         private protected override void Support(ExamplePawn target, in CapsuleContext context)
         {
-            if (ImpactWaveBus.IsPreviewRead)
+            if (ImpactWaveBus.IsPreview)
             {
                 var dispelled = GetDispelCount(target);
                 if (dispelled > 0)

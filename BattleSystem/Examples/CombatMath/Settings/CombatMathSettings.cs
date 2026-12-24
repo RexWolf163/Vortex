@@ -32,7 +32,8 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
         internal const int MinCritMultiplierPercent = 100;
 
         [SerializeField, Tooltip("Типы урона проекта. Непустой список без пустых строк и повторов; регистр важен. " +
-                                 "Переименованный тип нужно выбрать заново в способностях и баффах.")]
+                                 "Переименованный тип нужно выбрать заново в способностях и баффах. Порядок важен для " +
+                                 "сохранений: действующие баффы помнят тип по номеру строки.")]
         private List<string> damageTypes = new() { "kinetic" };
 
         [SerializeReference, InlineProperty, Tooltip("Формула урона; ровно одна, обязательна.")]
@@ -71,7 +72,21 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
 
         /// <summary>Ключ есть в списке типов урона: порядково, с учётом регистра; пустой ключ — нет</summary>
         /// <param name="key">Ключ типа урона</param>
-        internal bool HasDamageType(string key) => !string.IsNullOrEmpty(key) && damageTypes.Contains(key);
+        internal bool HasDamageType(string key) => FindDamageType(key) > 0;
+
+        /// <summary>Сколько типов урона в списке</summary>
+        internal int DamageTypeCount => damageTypes.Count;
+
+        /// <summary>Номер типа — место ключа в списке, от 1: порядково, с учётом регистра</summary>
+        /// <param name="key">Ключ типа урона</param>
+        /// <returns>0 — ключ пуст или его в списке нет</returns>
+        internal int FindDamageType(string key) => string.IsNullOrEmpty(key) ? 0 : damageTypes.IndexOf(key) + 1;
+
+        /// <summary>Ключ типа по номеру</summary>
+        /// <param name="number">Номер, от 1 до <see cref="DamageTypeCount"/></param>
+        /// <returns><c>null</c> — такого номера нет</returns>
+        internal string FindDamageTypeKey(int number) =>
+            number >= 1 && number <= damageTypes.Count ? damageTypes[number - 1] : null;
 
         /// <summary>
         /// Нарушения списка типов, множителя крита и слотов: имя поля (у строки списка — с номером) и сообщение; пусто —

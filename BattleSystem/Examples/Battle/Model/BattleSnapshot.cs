@@ -7,15 +7,16 @@ namespace Vortex.BattleSystem.Examples.Battle.Model
 {
     /// <summary>
     /// Снимок боя — согласованное состояние боя на простое ImpactWave в формате сохранения: этап, победитель, записи
-    /// пешек, состояние хода от его поставщика, зерно и журнал бросков. Закрыт от внешних читателей: снаружи бой отдаёт
-    /// его только строкой сохранения. Выбора, какой снимок отдавать, упаковки в строку и проверки
-    /// загруженного здесь нет.
+    /// пешек, состояние хода от его поставщика, зерно и журнал бросков, расширения модели боя. Закрыт от внешних
+    /// читателей: снаружи бой отдаёт его только строкой сохранения. Выбора, какой снимок отдавать, упаковки в строку
+    /// и проверки загруженного здесь нет.
     /// </summary>
     /// <remarks>
     /// Формат сохранения: имя типа, пространство имён, сборка и имена свойств (<c>State</c>, <c>Winner</c>,
-    /// <c>EntriesData</c>, <c>TurnState</c>, <c>Seed</c>, <c>JournalData</c>) не переименовывать и не
-    /// переносить. Этап — только <see cref="BattleState.Battle"/> (победитель −1) или
-    /// <see cref="BattleState.EndGame"/> (победитель 0 или 1); загруженные значения проверяет загрузка боя.
+    /// <c>EntriesData</c>, <c>TurnState</c>, <c>Seed</c>, <c>JournalData</c>, <c>ExtensionsData</c>), а также типы
+    /// и свойства самих расширений не переименовывать и не переносить. Этап — только
+    /// <see cref="BattleState.Battle"/> (победитель −1) или <see cref="BattleState.EndGame"/> (победитель 0 или 1);
+    /// загруженные значения проверяет загрузка боя.
     /// </remarks>
     [POCO]
     internal sealed class BattleSnapshot
@@ -32,9 +33,11 @@ namespace Vortex.BattleSystem.Examples.Battle.Model
         /// <param name="turnState">Состояние хода строкой поставщика; null — слот пуст</param>
         /// <param name="seed">Зерно бросков</param>
         /// <param name="journal">Журнал бросков по порядку</param>
+        /// <param name="extensions">Копии расширений модели боя: снимок берёт массив себе</param>
         internal BattleSnapshot(BattleState state, int winner, IReadOnlyList<BattleSnapshotEntry> entries,
-            string turnState, int seed, IReadOnlyList<RollRecord> journal)
+            string turnState, int seed, IReadOnlyList<RollRecord> journal, IBattleExtension[] extensions)
         {
+            ExtensionsData = extensions;
             State = state;
             Winner = winner;
             EntriesData = new BattleSnapshotEntry[entries.Count];
@@ -68,6 +71,15 @@ namespace Vortex.BattleSystem.Examples.Battle.Model
 
         /// <summary>Журнал бросков по порядку — обёртка только для чтения над хранилищем; нет — null</summary>
         public IReadOnlyList<RollRecord> Journal => JournalData == null ? null : Array.AsReadOnly(JournalData);
+
+        /// <summary>
+        /// Расширения модели боя; элемент null — модель не распознана. Хранилища нет — без расширений
+        /// </summary>
+        public IReadOnlyList<IBattleExtension> Extensions => ExtensionsData ?? new IBattleExtension[0];
+
+        /// <summary>Расширения модели боя — хранилище для сериализатора</summary>
+        [IsPOCO]
+        private IBattleExtension[] ExtensionsData { get; set; }
 
         /// <summary>Журнал бросков — хранилище для сериализатора</summary>
         [IsPOCO]

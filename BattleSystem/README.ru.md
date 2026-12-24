@@ -63,6 +63,7 @@
 | **TurnFlow** | `turnflow` | очередь ходов по отсчёту | [README](Examples/TurnFlow/README.ru.md) |
 | **Combat math** | `combatmath` | урон, лечение, сопротивления, шансы | [README](Examples/CombatMath/README.ru.md) |
 | **Ability logics** | `abilitylogics` | логики способностей — цена, цели, удар, поддержка — и предрасчёт способностей в начале хода и после каждого действия | — |
+| **Buff logics** | `bufflogics` | логики баффов — срок, повторное наложение, действие, кровотечение; гашение баффов погибших и пересчёт характеристик | [README](Examples/BuffLogics/README.ru.md) |
 | **DataTests** | `datatests` (только редактор) | проверка данных боя **Battle** для Data Tests: способности, баффы, реакции и настройки | [README](Examples/DataTests/README.ru.md) |
 
 ---
@@ -150,6 +151,7 @@ BattleSystem/
 └── Examples/                     (образец боя; у каждого пакета своя сборка)
     ├── AbilityLogics/            (логики способностей и предрасчёт)
     ├── Battle/                   (бой: стороны, жизненный цикл, броски, снимок)
+    ├── BuffLogics/               (логики баффов)
     ├── CombatMath/               (математика боя)
     ├── DataTests/                (проверка данных боя, только редактор)
     ├── DefineSettings/           (тумблер образца — в сборку SdkSettings)

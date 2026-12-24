@@ -1,53 +1,69 @@
 using System;
 using System.Collections.Generic;
+using Vortex.BattleSystem.Examples.AbilityLogics.Bus;
 using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Traits.Controllers;
 using Vortex.BattleSystem.Traits.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
+using Vortex.Core.ImpactWaveSystem.Bus;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
-    /// Пробы способности: какие сочетания целей проверить и запуск одной пробы — тот же запуск, что в бою, с видом
-    /// расчёта «проба». Итог не читает.
+    /// Проба способности по требованию: можно ли её ставить, запуск — тот же, что в бою, — и передача итога попросившему.
+    /// Признак превью не переключает, итог не хранит.
     /// </summary>
     internal static class AbilityTrialController
     {
-        /// <summary>Все сочетания выбора игрока: по одной пешке на каждый вид цели</summary>
-        /// <param name="selectable">Допустимые цели видов, которые выбирает игрок; пешка подходит только одному</param>
-        /// <returns>
-        /// Сочетания в порядке видов и пешек; без видов на выбор — одно, пустое; виду некого предложить — ни одного
-        /// </returns>
-        internal static IReadOnlyList<IReadOnlyList<ExamplePawn>> GetSelections(TargetsByKind selectable)
+        /// <summary>Поставить пробу; контракт — у операции шины <see cref="AbilityLogicsBus.RunTrial"/></summary>
+        /// <param name="ability">Способность</param>
+        /// <param name="selectedTargets">Выбранные цели</param>
+        /// <param name="finished">Кому отдать итог</param>
+        internal static void Run(TraitInstance ability, IReadOnlyList<ExamplePawn> selectedTargets,
+            Action<AbilityTrial> finished)
         {
-            var selections = new List<IReadOnlyList<ExamplePawn>> { new ExamplePawn[0] };
-            foreach (var group in selectable.Groups)
-            {
-                var extended = new List<IReadOnlyList<ExamplePawn>>(selections.Count * group.Pawns.Count);
-                foreach (var selection in selections)
-                foreach (var pawn in group.Pawns)
-                    extended.Add(new List<ExamplePawn>(selection) { pawn });
-                selections = extended;
-            }
+            var selection = PawnListCopy.Create(selectedTargets, nameof(selectedTargets));
+            if (finished == null)
+                throw new ArgumentNullException(nameof(finished));
+            CheckAllowed(ability);
 
-            return selections;
+            var launch = ability.LaunchAbility(selection, selection);
+            if (launch.Outcome == LaunchOutcome.Rejected)
+                throw new InvalidOperationException($"{ability}: проба отклонена — {launch.ReasonKey}.");
+            if (launch.IsFinished)
+                Finish(launch, selection, finished);
+            else
+                launch.OnFinished += ended => Finish(ended, selection, finished);
         }
 
         /// <summary>
-        /// Запустить пробу. Вызывать, когда основа разрешает начать пробу: постановка сбрасывает слоты прошлой
+        /// Признак превью поднят, а предрасчёт способности актуален и отвечает «можно». Без признака запуск применил бы
+        /// способность в бою
         /// </summary>
-        /// <param name="ability">Способность</param>
-        /// <param name="selection">Выбранные цели</param>
-        /// <param name="finished">Проба окончена; у отказа на первом шаге — ещё до возврата</param>
-        internal static void Place(TraitInstance ability, IReadOnlyList<ExamplePawn> selection,
-            Action<AbilityLaunch> finished)
+        private static void CheckAllowed(TraitInstance ability)
         {
-            var launch = ability.LaunchAbility(selection, selection, kind: CalculationKind.Preview);
-            if (launch.IsFinished)
-                finished(launch);
+            var forecast = AbilityForecastController.Get(ability);
+            if (!ImpactWaveBus.IsPreview)
+                throw new InvalidOperationException($"{ability}: проба отклонена — признак превью не поднят.");
+            if (forecast is not { IsActual: true })
+                throw new InvalidOperationException($"{ability}: проба отклонена — актуального предрасчёта нет.");
+            if (!forecast.Answer.IsAllowed)
+                throw new InvalidOperationException(
+                    $"{ability}: проба отклонена — применить нельзя, причина «{forecast.Answer.ReasonKey}».");
+        }
+
+        /// <summary>
+        /// Отмена приходит и при выходе из боя, поэтому о ней сообщают на любом этапе; итог — только в «бою». Оборванная
+        /// проба уводит бой в «Отказ»: так же сорвался бы и боевой запуск
+        /// </summary>
+        private static void Finish(AbilityLaunch launch, IReadOnlyList<ExamplePawn> selection,
+            Action<AbilityTrial> finished)
+        {
+            var entry = $"проба {launch.Ability}";
+            if (launch.Outcome == LaunchOutcome.Cancelled)
+                BattleEntryController.RunAtAnyState(entry, () => finished(null));
             else
-                launch.OnFinished += finished;
+                BattleEntryController.Run(entry, () => finished(TrialResultController.Read(launch, selection)));
         }
     }
 }

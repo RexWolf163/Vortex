@@ -48,7 +48,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         [SerializeField, DbRecord(typeof(BuffDefinition), RecordTypes.Singleton), Tooltip("Какой бафф.")]
         private string buffId;
 
-        [SerializeField, Tooltip("Сила баффа: целые проценты или единицы, не ×100; смысл и знак задаёт сам бафф.")]
+        [SerializeField, Tooltip("Сила баффа: целые проценты или единицы, не ×100; смысл и знак задаёт сам бафф. " +
+                                 "От 1; 0 — только если бафф силу не использует.")]
         private int strength;
 
         [SerializeField, Tooltip("Когда ложится: всегда в завершении, один бросок за применение, если был хоть один " +
@@ -67,11 +68,19 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
             mode == BuffApplyMode.ChancePerHit ? ExampleCallKinds.AfterHit : ExampleCallKinds.AbilityFinish
         };
 
-        /// <summary>Бафф есть в Database, режим существует; шанс от 1 до 100, если он действует</summary>
+        /// <summary>
+        /// Бафф есть в Database, сила от 1, если она ему нужна; режим существует; шанс от 1 до 100, если он действует
+        /// </summary>
         void IValueRequirement.CheckValues(List<ValueProblem> problems)
         {
-            if (CheckBuff(buffId) is { } problem)
-                problems.Add(new ValueProblem(nameof(buffId), problem));
+            var buff = FindBuff(buffId);
+            if (buff == null)
+                problems.Add(new ValueProblem(nameof(buffId), string.IsNullOrEmpty(buffId)
+                    ? "Бафф не задан."
+                    : $"Баффа «{buffId}» в Database нет: запись удалена, это не бафф или она не одиночная."));
+            else if (strength < 1 && NeedsStrength(buff))
+                problems.Add(new ValueProblem(nameof(strength),
+                    $"Сила — {strength}, а баффу «{buff.Name}» она нужна: целое от 1. Направление задаёт сам бафф."));
             if (!Enum.IsDefined(typeof(BuffApplyMode), mode))
                 problems.Add(new ValueProblem(nameof(mode), $"Режима наложения {(int)mode} не существует."));
             if (mode != BuffApplyMode.Always)
@@ -143,20 +152,27 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
             }
         }
 
-        /// <summary>Чем негодна запись баффа; null — годна</summary>
+        /// <summary>Запись баффа; null — её нет</summary>
         /// <remarks>
         /// Ищет в базе, загруженной в память. Вне игры она может отстать от ассетов: самопроверка её не перечитывает, а
         /// проверка данных «Battle» перечитывает перед обходом — ответ о только что созданном или
         /// удалённом баффе зависит от того, шла ли она раньше
         /// </remarks>
-        private static string CheckBuff(string id)
+        private static BuffDefinition FindBuff(string id)
         {
-            if (string.IsNullOrEmpty(id))
-                return "Бафф не задан.";
             foreach (var buff in Database.GetRecords<BuffDefinition>())
                 if (buff.GuidPreset == id)
-                    return null;
-            return $"Баффа «{id}» в Database нет: запись удалена, это не бафф или она не одиночная.";
+                    return buff;
+            return null;
+        }
+
+        /// <summary>В поведении баффа есть логика, которой нужна сила из способности</summary>
+        private static bool NeedsStrength(BuffDefinition buff)
+        {
+            foreach (var logic in buff.Behaviour.Slots)
+                if (logic is IBuffStrengthUser)
+                    return true;
+            return false;
         }
 
         /// <summary>По пешке попал хоть один удар применения</summary>
@@ -171,7 +187,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Проверить шанс и наложить; в пробе — только событие</summary>
         private void Apply(ExamplePawn target, CallMetadata metadata)
         {
-            if (ImpactWaveBus.IsPreviewRead)
+            if (ImpactWaveBus.IsPreview)
             {
                 CombatMathBus.WriteChanceEvent(metadata, target, ImpactNumberKeys.BuffChance, Chance, buffId);
                 return;

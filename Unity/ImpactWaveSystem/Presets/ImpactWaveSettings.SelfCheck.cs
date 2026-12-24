@@ -16,8 +16,19 @@ namespace Vortex.Unity.ImpactWaveSystem.Presets
     /// </remarks>
     internal sealed partial class ImpactWaveSettings : ISelfCheck
     {
-        /// <summary>Самопроверка настроек: каждое нарушение — ошибка с путём поля.</summary>
+        /// <summary>
+        /// Самопроверка настроек: каждое нарушение значений — ошибка с путём поля; второй такой ассет в папках
+        /// <c>Resources</c> — ошибка без поля.
+        /// </summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = CheckValues();
+            issues.AddResourcesDuplicates(this);
+            return issues;
+        }
+
+        // Значения настроек — дешёвая часть, общая для самопроверки и инспектора
+        private List<SelfCheckIssue> CheckValues()
         {
             var issues = new List<SelfCheckIssue>();
             CheckLimit(issues, nameof(depth), "глубина", depth.ToLimit());
@@ -33,7 +44,7 @@ namespace Vortex.Unity.ImpactWaveSystem.Presets
         [OnInspectorGUI, PropertyOrder(1)]
         private void DrawSelfCheck()
         {
-            var issues = SelfCheck();
+            var issues = CheckValues();
             for (var i = 0; i < issues.Count; i++)
                 EditorGUILayout.HelpBox($"{issues[i].Field}: {issues[i].Message}", MessageType.Error);
         }

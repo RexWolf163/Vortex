@@ -20,7 +20,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
     /// <remarks>
     /// Порядок перехода: подготовка с чужим кодом (сборка снимка) → повторная сверка этапа и процесса (сменились —
     /// тихо прекратить) → запись только своими сеттерами → оповещение → чужой код после оповещения (запуск процесса,
-    /// снятие сбоя ImpactWave). Между сверкой и оповещением чужого кода нет.
+    /// снятие сбоя ImpactWave). Между сверкой и оповещением чужого кода нет; исключение — выключение: оно начинается с
+    /// опускания признака превью, о котором ImpactWave оповещает своих подписчиков.
     /// Переход вне таблицы — ошибка в лог, состояние не меняется. Шаг боя выполняется целиком: сигналы, пришедшие во
     /// время шага или рассылки событий боя (выход игры в «выключено», «Отказ», применение снимка, простой), ждут их
     /// конца в одной очереди и разбираются на выходе самого внешнего шага, каждый своим шагом, — подписчики видят
@@ -38,7 +39,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         /// </summary>
         private static bool _isWaveTail;
 
-        private static CancellationTokenSource _resetRetry;
+        private static CancellationTokenSource _releaseRetry;
 
         private static int _stepDepth;
 
@@ -136,8 +137,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         }
 
         /// <summary>
-        /// В «загрузку»: регистрация ростера, последним снимком становится загружаемый, процесс, этап, сторож,
-        /// оповещение. Регистрация ростера не удалась — отказ, ничего не записано
+        /// В «загрузку»: регистрация ростера, последним снимком становится загружаемый, расширения, процесс, этап,
+        /// сторож, оповещение. Регистрация ростера не удалась — отказ, ничего не записано
         /// </summary>
         /// <param name="process">Процесс загрузки</param>
         /// <param name="watchdogSeconds">Время сторожа, с</param>
@@ -145,8 +146,10 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         /// Загружаемый снимок: до конца загрузки и после её срыва бой отдаёт сохранению его; null — бой из состава,
         /// отложенный снимок отбрасывается
         /// </param>
+        /// <param name="extensions">Расширения этого боя: стоят в модели уже к оповещению</param>
         /// <returns>Бой в «загрузке» с этим процессом после оповещения</returns>
-        internal static bool EnterLoading(BattleProcess process, float watchdogSeconds, BattleSnapshot source)
+        internal static bool EnterLoading(BattleProcess process, float watchdogSeconds, BattleSnapshot source,
+            IReadOnlyDictionary<Type, IBattleExtension> extensions)
         {
             if (!Check(BattleState.Loading) || !RegisterRoster())
                 return false;
@@ -157,6 +160,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                 BattleSnapshotController.Accept(source);
             else
                 BattleSnapshotController.Discard();
+            Data.SetExtensions(extensions);
             Data.SetCurrentProcess(process);
             Data.SetState(BattleState.Loading);
             BattleWatchdog.Start(watchdogSeconds);
@@ -242,14 +246,17 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         }
 
         /// <summary>
-        /// В «выключен»: сторож стоп, ростер снят, модель сброшена (процесс остановлен), оповещение, затем снятие сбоя
-        /// ImpactWave (если просили). Из «выключен» — только снятие сбоя, без оповещения
+        /// В «выключен»: сторож стоп, признак превью опущен, ростер снят, модель сброшена (процесс остановлен),
+        /// оповещение, затем снятие сбоя ImpactWave (если просили). Из «выключен» — только снятие сбоя, без оповещения
         /// </summary>
         /// <remarks>
-        /// Сбой снимается после оповещения: снятие синхронно поднимает простой ImpactWave, и подписчик простоя мог бы
+        /// Признак превью опускается до снятия ростера: опускание завершает действия превью, а им ещё нужны пешки. Изнутри
+        /// кадра расчёта ImpactWave признак не переключает (ошибка ImpactWave в лог) — тогда он опускается на следующем
+        /// кадре приложения; до этого новый бой не начинается. В сбое ImpactWave признак опускает снятие сбоя.
+        /// <para>Сбой снимается после оповещения: снятие синхронно поднимает простой ImpactWave, и подписчик простоя мог бы
         /// начать новый бой раньше, чем подписчики боя узнают о «выключен». Изнутри оповещения ImpactWave о сбое
         /// снятие отклоняется (ошибка ImpactWave в лог) — тогда один повтор на следующем кадре, если бой ещё
-        /// выключен и ImpactWave в сбое.
+        /// выключен и ImpactWave в сбое.</para>
         /// <para>Бой выключился посреди расчёта — расчёт доигрывает без ростера, и его логика ещё может упасть. Такой
         /// сбой снимает <see cref="ResetFaultAfterOff"/>, иначе новый бой не начался бы до следующего выхода игры</para>
         /// </remarks>
@@ -258,6 +265,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         {
             var previous = Data.State;
             BattleWatchdog.Stop();
+            var isPreviewLeft = previous != BattleState.Off && !ImpactWaveBus.IsFaulted && !LowerPreview();
             if (_rosterRegistered)
             {
                 _rosterRegistered = false;
@@ -272,8 +280,9 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                 Announce(previous, BattleState.Off);
             }
 
-            if (resetFault && ImpactWaveBus.IsFaulted && !ImpactWaveBus.ResetFault())
-                RetryResetFault();
+            var isFaultLeft = resetFault && ImpactWaveBus.IsFaulted && !ImpactWaveBus.ResetFault();
+            if (isPreviewLeft || isFaultLeft)
+                RetryRelease();
         }
 
         /// <summary>
@@ -287,7 +296,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
 
             _isWaveTail = false;
             BattleTools.Error("Расчёт выключенного боя прерван сбоем ImpactWave — сбой снимается на следующем кадре.");
-            RetryResetFault();
+            RetryRelease();
         }
 
         /// <summary>Простой ImpactWave: расчёт, оставшийся от выключенного боя, закончился</summary>
@@ -331,8 +340,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         internal static void RunProcess(BattleProcess process) => RunAsync(process).Forget();
 
         /// <summary>
-        /// Сброс на старте сессии: очередь сигналов, признаки регистрации ростера и оставшегося расчёта, повтор снятия
-        /// сбоя, модель боя в «выключен» — без оповещения
+        /// Сброс на старте сессии: очередь сигналов, признаки регистрации ростера и оставшегося расчёта, повтор
+        /// освобождения ImpactWave, модель боя в «выключен» — без оповещения
         /// </summary>
         internal static void ResetSession()
         {
@@ -340,28 +349,54 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             _rosterRegistered = false;
             _isWaveTail = false;
             _stepDepth = 0;
-            StopResetRetry();
+            StopReleaseRetry();
             Data.SetOff();
         }
 
-        private static void RetryResetFault()
+        /// <summary>
+        /// Опустить признак превью. Исключение — в лог: ImpactWave отказал изнутри кадра расчёта либо бросил подписчик
+        /// признака, когда признак уже опущен
+        /// </summary>
+        /// <returns>Признак опущен; нет — ImpactWave отказал</returns>
+        private static bool LowerPreview()
         {
-            StopResetRetry();
-            _resetRetry = new CancellationTokenSource();
-            RetryResetFaultAsync(_resetRetry.Token).Forget();
+            if (!ImpactWaveBus.IsPreview)
+                return true;
+
+            try
+            {
+                ImpactWaveBus.SetPreview(false);
+            }
+            catch (Exception exception)
+            {
+                BattleTools.Error($"Опускание признака превью при выключении боя прервано исключением: {exception}");
+            }
+
+            return !ImpactWaveBus.IsPreview;
         }
 
-        private static void StopResetRetry()
+        /// <summary>
+        /// Освободить ImpactWave на следующем кадре приложения — один раз, если бой ещё выключен: снять сбой (он же
+        /// опускает признак превью), сбоя нет — опустить признак
+        /// </summary>
+        private static void RetryRelease()
         {
-            if (_resetRetry == null)
+            StopReleaseRetry();
+            _releaseRetry = new CancellationTokenSource();
+            RetryReleaseAsync(_releaseRetry.Token).Forget();
+        }
+
+        private static void StopReleaseRetry()
+        {
+            if (_releaseRetry == null)
                 return;
 
-            _resetRetry.Cancel();
-            _resetRetry.Dispose();
-            _resetRetry = null;
+            _releaseRetry.Cancel();
+            _releaseRetry.Dispose();
+            _releaseRetry = null;
         }
 
-        private static async UniTaskVoid RetryResetFaultAsync(CancellationToken token)
+        private static async UniTaskVoid RetryReleaseAsync(CancellationToken token)
         {
             try
             {
@@ -369,14 +404,16 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                     return;
                 Signal(() =>
                 {
-                    if (Data.State == BattleState.Off && ImpactWaveBus.IsFaulted && !ImpactWaveBus.ResetFault())
-                        BattleTools.Error(
-                            "Сбой ImpactWave не снят и повторно — следующий бой не стартует до его снятия.");
+                    if (Data.State != BattleState.Off)
+                        return;
+                    if (ImpactWaveBus.IsFaulted ? !ImpactWaveBus.ResetFault() : !LowerPreview())
+                        BattleTools.Error("Сбой ImpactWave не снят или признак превью не опущен и повторно — следующий " +
+                                          "бой до этого не стартует.");
                 });
             }
             catch (Exception exception)
             {
-                BattleTools.Error($"Повтор снятия сбоя ImpactWave прерван исключением: {exception}");
+                BattleTools.Error($"Повтор освобождения ImpactWave прерван исключением: {exception}");
             }
         }
 

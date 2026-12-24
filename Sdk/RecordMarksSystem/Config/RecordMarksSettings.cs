@@ -52,12 +52,23 @@ namespace Vortex.Sdk.RecordMarksSystem.Config
 #if UNITY_EDITOR
         private void OnValidate()
         {
-            foreach (var issue in SelfCheck())
+            foreach (var issue in CheckMarks())
                 Debug.LogWarning($"[RecordMarksSettings] {issue.Message}", this);
         }
 
-        /// <summary>Самопроверка для Data Tests — те же правила, что у OnValidate (предупреждения).</summary>
+        /// <summary>
+        /// Самопроверка для Data Tests — правила OnValidate (предупреждения) и единственность ассета в папках
+        /// <c>Resources</c> (ошибка).
+        /// </summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
+        {
+            var issues = CheckMarks();
+            issues.AddResourcesDuplicates(this);
+            return issues;
+        }
+
+        // Правила списков меток — общие для OnValidate и самопроверки
+        private List<SelfCheckIssue> CheckMarks()
         {
             var issues = new List<SelfCheckIssue>();
             CheckEmptyOrDuplicate(slotMarks, nameof(slotMarks), issues);

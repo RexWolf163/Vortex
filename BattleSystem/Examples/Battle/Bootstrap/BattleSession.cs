@@ -10,7 +10,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Bootstrap
 {
     /// <summary>
     /// Самозапуск боя: сброс состояния боя на старте сессии; регистрация в системе сохранений и подписки на чужие
-    /// события — выход игры в «выключено», простой и сбой ImpactWave, начало и завершение загрузки сохранения.
+    /// события — выход игры в «выключено», простой, сбой и признак превью ImpactWave, начало и завершение загрузки
+    /// сохранения.
     /// Обработчики передают событие узлам боя и ловят всё: исключение — «Отказ» (в «выключен» — ошибка в лог).
     /// </summary>
     /// <remarks>
@@ -37,6 +38,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Bootstrap
             GameController.OnGameStateChanged += OnGameStateChanged;
             ImpactWaveBus.OnBusyChanged -= OnBusyChanged;
             ImpactWaveBus.OnBusyChanged += OnBusyChanged;
+            ImpactWaveBus.IsPreview.OnUpdateData -= OnPreviewChanged;
+            ImpactWaveBus.IsPreview.OnUpdateData += OnPreviewChanged;
             ImpactWaveBus.OnFaulted -= OnFaulted;
             ImpactWaveBus.OnFaulted += OnFaulted;
             SaveController.OnLoadStart -= OnLoadStart;
@@ -58,6 +61,12 @@ namespace Vortex.BattleSystem.Examples.Battle.Bootstrap
             BattleWatchdog.NoteIdle();
             BattleStateMachine.NoteIdle();
             BattleStateMachine.Signal(BattleIdleController.Run);
+        });
+
+        private static void OnPreviewChanged() => Handle(nameof(OnPreviewChanged), () =>
+        {
+            if (!ImpactWaveBus.IsPreview)
+                BattleStateMachine.Signal(BattleIdleController.Run);
         });
 
         private static void OnFaulted() => Handle(nameof(OnFaulted),

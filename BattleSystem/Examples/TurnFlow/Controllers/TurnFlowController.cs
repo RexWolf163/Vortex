@@ -35,6 +35,11 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
     /// <item>Шаг идёт на первом кадре после простоя. На этом держатся подсистемы, которым нужен ImpactWave после шага:
     /// предрасчёт способностей ждёт второй свободный кадр подряд. Сдвинуть шаг позже — предрасчёт займёт ImpactWave
     /// первым, и шаг отложится до конца его волн.</item>
+    /// <item>Фаза шага — <c>Update</c>. На входе в «бой» до первого шага, в <c>PreUpdate</c> того же кадра, общая служба
+    /// баффов сверяет характеристики пешек и ставит их пересчёт. Перенести шаг в <c>PreUpdate</c> или раньше — первые
+    /// отсчёты молча пойдут по прежней скорости.</item>
+    /// <item>При поднятом признаке превью шага нет: его волна стала бы превью. Признак опущен — шаг на следующем
+    /// кадре.</item>
     /// <item>Переходы «начало → управление/пропуск» и «конец → нет хода» и события хода — в продолжениях своих волн,
     /// до простоя: на простое фаза только «нет хода» или «управление». Пропуск ставит волну конца из продолжения
     /// начала.</item>
@@ -109,6 +114,16 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
                 RequestStep();
         }
 
+        /// <summary>
+        /// Признак превью сменился: опущен — шаг, который он отложил, на следующем кадре. Опускание удалило корни —
+        /// ImpactWave к этому кадру может быть ещё занят, тогда шаг поставит простой
+        /// </summary>
+        internal static void OnPreviewChanged()
+        {
+            if (!ImpactWaveBus.IsPreview)
+                RequestStep();
+        }
+
         /// <summary>Запланировать шаг на следующем кадре — один раз, пока он не выполнен; вне «боя» — ничего</summary>
         internal static void RequestStep()
         {
@@ -129,8 +144,8 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
             {
                 if (BattleBus.Data.State != BattleState.Battle)
                     return Refuse("бой не в «бою»");
-                if (ImpactWaveBus.IsPreviewRead)
-                    return Refuse("вызов изнутри пробы (открыта область превью)");
+                if (ImpactWaveBus.IsPreview)
+                    return Refuse("поднят признак превью");
                 if (key == null)
                     return Refuse("ключ хода не задан");
                 if (Data.Phase != TurnPhase.Control || Data.IsResumePending)
@@ -169,7 +184,7 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
 
         private static void Step()
         {
-            if (BattleBus.Data.State != BattleState.Battle || ImpactWaveBus.IsBusy)
+            if (BattleBus.Data.State != BattleState.Battle || ImpactWaveBus.IsBusy || ImpactWaveBus.IsPreview)
                 return;
             if (Data.Phase == TurnPhase.Start || Data.Phase == TurnPhase.End)
                 throw new InvalidOperationException($"Шаг на простое в фазе {Data.Phase}: волна хода не закрыла фазу.");
@@ -246,9 +261,13 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
 
             Data.SetSkip();
             RaiseStarted();
-            if (BattleBus.Data.State == BattleState.Battle && Data.Phase == TurnPhase.End &&
-                ReferenceEquals(Data.Mover, mover))
-                PlaceTurnEnd(mover);
+            if (BattleBus.Data.State != BattleState.Battle || Data.Phase != TurnPhase.End ||
+                !ReferenceEquals(Data.Mover, mover))
+                return;
+            if (ImpactWaveBus.IsPreview)
+                throw new InvalidOperationException("Подписчик начала хода поднял признак превью на пропускаемом ходе: " +
+                                                    "волна конца хода стала бы пробой.");
+            PlaceTurnEnd(mover);
         }
 
         private static void OnTurnEndDone(BattlePawnEntry mover)

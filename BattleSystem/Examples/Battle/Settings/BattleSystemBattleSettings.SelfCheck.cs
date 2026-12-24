@@ -1,20 +1,18 @@
 #if UNITY_EDITOR
 using System.Collections.Generic;
-using Vortex.BattleSystem.Examples.Pawn.Controllers;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
 
 namespace Vortex.BattleSystem.Examples.Battle.Settings
 {
     /// <summary>
-    /// Самопроверка ассета настроек боя: поля в пределах; слот расширений и список расширений пешки без пустых элементов
-    /// и повторов точного типа — по тем же правилам, что и загрузка; волновые счётчики расширений пешки — все в списке
-    /// расширения; плюс замечания самих расширений, если они себя проверяют, и замечания частей подсистем.
+    /// Самопроверка ассета настроек боя: поля в пределах; слот расширений, списки расширений пешки и боя без пустых
+    /// элементов и повторов точного типа — по тем же правилам, что и загрузка; плюс замечания самих расширений, если
+    /// они себя проверяют, и замечания частей подсистем.
     /// </summary>
     /// <remarks>
-    /// Замечания по полям, пустым элементам и повторам означают, что бой откажет в старте. Негодный список волновых
-    /// счётчиков (null, пустой счётчик) сорвёт загрузку боя; счётчик вне списка портит пробу, общий для разных пешек —
-    /// и бой, и пробу. Замечания расширений — их собственные: вид задаёт расширение, на старт боя они не влияют. Смысл
-    /// замечаний частей подсистем задаёт сама часть. Исключение модели расширения не перехватывается.
+    /// Замечания по полям, пустым элементам и повторам означают, что бой откажет в старте. Замечания расширений — их
+    /// собственные: вид задаёт расширение, на старт боя они не влияют. Смысл замечаний частей подсистем задаёт сама
+    /// часть.
     /// </remarks>
     public sealed partial class BattleSystemBattleSettings : ISelfCheck
     {
@@ -22,6 +20,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Settings
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
             var issues = new List<SelfCheckIssue>();
+            issues.AddResourcesDuplicates(this);
             if (!IsValidMaxPawnsPerSide(maxPawnsPerSide))
                 issues.Add(Error(nameof(maxPawnsPerSide),
                     "Максимум пешек на стороне меньше 1 — бой откажет в старте."));
@@ -40,25 +39,9 @@ namespace Vortex.BattleSystem.Examples.Battle.Settings
 
             CheckTypes(issues, nameof(extensions), extensions);
             CheckTypes(issues, nameof(pawnExtensions), pawnExtensions);
-            CheckWaveCounters(issues);
+            CheckTypes(issues, nameof(battleExtensions), battleExtensions);
             SelfCheckParts(issues);
             return issues;
-        }
-
-        /// <summary>
-        /// Волновые счётчики каждого расширения пешки, кроме пустых и повторов — о них замечание уже есть
-        /// </summary>
-        /// <param name="issues">Замечания — дописывать в конец</param>
-        private void CheckWaveCounters(List<SelfCheckIssue> issues)
-        {
-            for (var i = 0; i < pawnExtensions.Count; i++)
-            {
-                if (pawnExtensions[i] == null || IsRepeatedType(pawnExtensions, i))
-                    continue;
-                var type = pawnExtensions[i].GetType();
-                foreach (var problem in PawnExtensionCheck.FindCounterProblems(type))
-                    issues.Add(Error($"{nameof(pawnExtensions)}[{i}]", $"Расширение {type.Name}: {problem}."));
-            }
         }
 
         /// <summary>

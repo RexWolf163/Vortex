@@ -14,7 +14,8 @@ The battle data check for [DataTestsSystem](../../../Unity/DataTestsSystem/READM
 What is checked:
 
 - **Abilities** — a composition the battle would not accept
-- **Buffs** — a buff that does nothing
+- **Buffs** — the composition: the duration and its reaction, repeated application, the pair of bleeding logics, who writes the strength, fields starting at zero
+- **Damage types** — a type picked in any trait preset is in the combat math settings
 - **Reactions** — their place in preset lists and the order of answering a hit
 - **Settings** — the validator, key catalogues, launch step limit, act counters, combat math
 
@@ -29,11 +30,11 @@ Outside the package:
 ## Dependencies
 
 - `ru.vortex.unity.datatests` — the check framework: `IDataCheck`, report, menu, excluded folders
-- `ru.vortex.battle.examples.*` — `vocabulary`, `pawn`, `logicbase`, `battle`, `combatmath`, `abilitylogics`
+- `ru.vortex.battle.examples.*` — `vocabulary`, `pawn`, `logicbase`, `battle`, `combatmath`, `abilitylogics`, `bufflogics`
 - `ru.vortex.battle.impactrules`, `ru.vortex.battle.traits` — trait presets, logic lists, settings assets
 - `ru.vortex.database`, `ru.vortex.unity.database` — the record database and presets
 
-Logic base, Combat math and Ability logics open their internal types to this assembly (`InternalsVisibleTo`). The battle packages do not depend on DataTests.
+Logic base, Combat math, Ability logics and Buff logics open their internal types to this assembly (`InternalsVisibleTo`). The battle packages do not depend on DataTests.
 
 The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
@@ -93,7 +94,8 @@ The window shows the titles in Russian; they are given in parentheses.
 | Ability composed incorrectly («Способность собрана неверно») | error | the ability composition breaks battle rules; one finding per violation | `AbilityCompositionCheck` |
 | Composition does not see the logic's target kind («Состав не видит вида цели логики») | error | a logic has a target kind field, but the kind does not get into the ability composition | `AbilityCompositionCheck` |
 | Record database not reloaded («База записей не перечитана») | warning | a run in Play Mode: buffs are judged by the database the game has loaded | `AbilityCompositionCheck` |
-| Buff without logics («Бафф без логик») | warning | both the behaviour and the reactions of a buff are empty: it is applied but does nothing | `BuffLogicsCheck` |
+| Buff composed incorrectly («Бафф собран неверно») | error | the buff composition breaks the rules of the [Buff logics](../BuffLogics/README.en.md) package; one finding per violation | `BuffCompositionCheck` |
+| Damage type missing from the settings («Типа урона нет в настройках») | error | a trait preset uses a type that is not in the combat math list; one finding per field | `DamageTypeCheck` |
 | Reaction answers no earlier than the hit result («Реакция отвечает не раньше итога удара») | warning | the priority of a hit reaction is not above the priority of the hit result | `HitReactionPriorityCheck` |
 | Stacking strategy in the reaction list («Стратегия совмещения в списке реакций») | error | a `StackingStrategy` is in `Reactions` | `ReactionPlacementCheck` |
 | Game reaction in the check list («Игровая реакция в списке сверки») | error | a `GameReaction` is in a buff's `NewcomerCheck` | `ReactionPlacementCheck` |
@@ -105,10 +107,7 @@ The window shows the titles in Russian; they are given in parentheses.
 | No act counters per turn («Нет счётчиков действий за ход») | error | `TurnActionCounters` is not in the pawn extensions: the battle goes into the failed state on the first turn | `TurnActionCountersCheck` |
 | No combat math element («Нет элемента «Математика боя»») | error | `CombatMathSettings` is not in the battle settings extensions: the first calculation throws | `CombatMathSettingsCheck` |
 
-Two warnings are questions, not verdicts:
-
-- "Reaction answers no earlier than the hit result": a preset does not show whether the reaction changes damage or only reads the result. If it changes damage, raise the priority; if it only reads, confirm the deviation.
-- "Buff without logics": a marker buff without logics is allowed — then confirm the deviation. The newcomer-check list does not count here: it decides the fate of the newcomer, not what the buff does.
+The warning "Reaction answers no earlier than the hit result" is a question, not a verdict: a preset does not show whether the reaction changes damage or only reads the result. If it changes damage, raise the priority; if it only reads, confirm the deviation. It is expected for buffs whose duration is measured in hits: `BuffDurationReaction` only reads the result.
 
 ---
 
@@ -119,7 +118,7 @@ DataTests/
 ├── BattleDataCheck.cs     — the "Battle" check: rule list, report assembly, menu item
 ├── IBattleCheckPart.cs    — rule contract: kinds of problems and the run
 ├── BattleCheckRun.cs      — one run: findings, scanned files, loading presets and settings
-├── PresetFiles.cs         — preset search by exact type
+├── PresetFiles.cs         — search for presets by exact type and for all trait preset types
 └── Parts/                 — rules, one file each
 ```
 
@@ -141,7 +140,8 @@ DataTests/
 |---|---|
 | An exception in one rule | the whole run stops, the previous report stays |
 | Cancellation | the previous report stays |
-| An empty slot in a logic list | not a finding of this check: the preset self-check and the missing scripts check catch it |
+| An empty slot in a logic list of an ability or a buff | a composition error; the rest of the composition is not examined until the slot is filled |
+| No combat math settings | damage types are not checked and get no "OK"; the missing settings have their own finding |
 | A reaction without frame kinds | treated as answering a hit |
 | A preset with the same name from another namespace | skipped: the type is matched exactly |
 | No ability presets | the ability rules add nothing, the record database is not reloaded |

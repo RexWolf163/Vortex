@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using Vortex.Core.ImpactWaveSystem.Bus;
 using Vortex.Core.ImpactWaveSystem.Model;
@@ -11,25 +10,19 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
 {
     /// <summary>
     /// Очередь корней и разбор: постановка в очередь, асинхронный разбор с бюджетом и уступкой, синхронный разбор
-    /// без уступок (синхронный вызов корня), выдача лога, снятие ожидающего корня по отмене.
+    /// без уступок (синхронный вызов корня), выдача лога, вход в сбой и переход в простой.
     /// </summary>
     /// <remarks>
-    /// Занятость поднята, пока корень считается, выдаёт лог или ждёт в очереди: у свободного оркестратора очередь пуста.
+    /// Занятость поднята, пока корень считается, выдаёт лог или ждёт в очереди: у свободного оркестратора корней нет.
     /// Асинхронный вызов не начинает расчёт до возврата: со свободного оркестратора разбор стартует на следующем кадре
     /// приложения, у занятого корень ждёт своей очереди без пропуска кадра. Вызов из оповещения о простое — вызов со
     /// свободного оркестратора. Синхронный вызов считает без уступок только свой корень; асинхронный разбор уступает
     /// кадр по бюджету между кадрами и между корнями. Занятость снимается последним действием. Исключение капсулы или
-    /// реакции не обрабатывается — доставляется владельцу корня, затем сбой. Сброс посреди сессии невозможен: состояние
-    /// сбрасывается только на старте сессии и при снятии сбоя.
+    /// реакции не обрабатывается — доставляется владельцу корня, затем сбой. Корни посреди разбора удаляет только
+    /// опускание признака превью; сброс состояния посреди сессии бывает только при снятии сбоя.
     /// </remarks>
     internal static partial class ImpactWaveController
     {
-        /// <summary>Контекст главного потока, запомненный при подключении драйвера; через него снимаются отменённые ожидающие корни.</summary>
-        private static SynchronizationContext _mainContext;
-
-        private static readonly Action<object> QueuedCancelCallback = OnQueuedCancelled;
-        private static readonly SendOrPostCallback RemoveCancelledCallback = RemoveCancelled;
-
         /// <summary>
         /// Постановка асинхронного корня: расчёт не начинается до возврата из вызова. Корень встаёт в конец очереди;
         /// если оркестратор был свободен, он становится занятым и разбор стартует на следующем кадре приложения. Занятый
@@ -41,7 +34,7 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
         private static void Launch(ImpactRoot root)
         {
             var isFree = !ImpactWaveState.Busy.Value;
-            Enqueue(root);
+            ImpactWaveState.Queue.Enqueue(root);
             if (!isFree)
                 return;
 
@@ -50,8 +43,8 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
         }
 
         /// <summary>
-        /// Отложенный старт разбора: пропуск кадра приложения, затем первый корень очереди. Все ожидающие отменены до
-        /// старта — разбора нет, занятость снимается. Исключение драйвера на пропуске кадра — вход в сбой, как и посреди
+        /// Отложенный старт разбора: пропуск кадра приложения, затем разбор очереди. Все ожидающие удалены до старта —
+        /// разбора нет, занятость снимается. Исключение драйвера на пропуске кадра — вход в сбой, как и посреди
         /// разбора: его причиной завершаются все ожидающие корни.
         /// </summary>
         private static async UniTaskVoid StartDeferredAsync()
@@ -66,92 +59,58 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
                 return;
             }
 
-            var first = Dequeue();
-            if (first == null)
+            if (ImpactWaveState.Queue.Count == 0)
                 BecomeIdle();
             else
-                ProcessAsync(first).Forget();
-        }
-
-        /// <summary>Корень — в конец очереди; отмена токена снимает его из очереди.</summary>
-        private static void Enqueue(ImpactRoot root)
-        {
-            root.QueueNode = ImpactWaveState.Queue.AddLast(root);
-            if (root.Token.CanBeCanceled)
-                root.CancelRegistration = root.Token.Register(QueuedCancelCallback, root, false);
-        }
-
-        /// <summary>Колбэк отмены (любой поток): только перенос снятия на главный поток.</summary>
-        private static void OnQueuedCancelled(object root)
-        {
-            var context = _mainContext;
-            if (context == null)
-                RemoveCancelled(root);
-            else
-                context.Post(RemoveCancelledCallback, root);
-        }
-
-        /// <summary>Снять отменённый корень из очереди и выдать лог «отменён токеном».</summary>
-        private static void RemoveCancelled(object state)
-        {
-            var root = (ImpactRoot)state;
-            var node = root.QueueNode;
-            if (node == null || node.List != ImpactWaveState.Queue)
-                return;
-
-            LeaveQueue(root);
-            Deliver(root.OnLog,
-                ImpactLogController.CreateRootLog(RootStatus.Cancelled, new List<ImpactFrameRecord>()));
+                ProcessAsync().Forget();
         }
 
         /// <summary>
-        /// Асинхронный разбор: корень и очередь до пустой; уступка по бюджету между кадрами и между корнями. Занятость уже
+        /// Асинхронный разбор: очередь до пустой; уступка по бюджету между кадрами и между корнями. Занятость уже
         /// поднята постановкой корня.
         /// </summary>
         /// <remarks>
-        /// Исключение капсулы или реакции — доставка, не обработка: стека вызывающего у разбора нет, поэтому после входа в
-        /// сбой его получает обработчик сбоя корня — единственный путь к владельцу.
+        /// За время уступки опускание признака превью могло удалить корень: он больше не текущий, лог ему уже выдан —
+        /// остаток бросается, берётся следующий корень очереди.
+        /// <para>Исключение капсулы или реакции — доставка, не обработка: стека вызывающего у разбора нет, поэтому после
+        /// входа в сбой его получает обработчик сбоя корня — единственный путь к владельцу.</para>
         /// </remarks>
-        private static async UniTaskVoid ProcessAsync(ImpactRoot first)
+        private static async UniTaskVoid ProcessAsync()
         {
-            var root = first;
             try
             {
-                ImpactWaveState.SliceStart = ImpactWaveBus.BeginSlice();
-
                 var frames = new Stack<ImpactFrame>();
-                while (true)
+                var root = TakeNext();
+                ImpactWaveState.SliceStart = ImpactWaveBus.BeginSlice();
+                while (root != null)
                 {
                     frames.Clear();
-                    var status = ImpactFrameController.StartRoot(root, frames);
-                    while (status == RootStatus.None && frames.Count > 0)
+                    ImpactFrameController.StartRoot(root, frames);
+                    var status = RootStatus.None;
+                    while (IsCurrent(root))
                     {
                         status = ImpactFrameController.StepFrame(root, frames);
-                        if (status != RootStatus.None || frames.Count == 0)
+                        if (IsChainDone(status, frames))
                             break;
-
                         await YieldIfExhausted();
-                        if (root.Token.IsCancellationRequested)
-                            status = RootStatus.Cancelled;
                     }
 
-                    Deliver(root.OnLog, CreateLog(root, status));
+                    if (IsCurrent(root))
+                        Deliver(root.OnLog, Complete(root, status));
 
-                    var next = Dequeue();
-                    if (next == null)
-                    {
-                        BecomeIdle();
-                        return;
-                    }
-
-                    root = next;
-                    await YieldIfExhausted();
+                    root = TakeNext();
+                    if (root != null)
+                        await YieldIfExhausted();
                 }
+
+                BecomeIdle();
             }
             catch (Exception exception)
             {
+                var owner = ImpactWaveState.CurrentRoot;
                 EnterFault(exception);
-                Deliver(root.OnFailed, exception);
+                if (owner != null)
+                    Deliver(owner.OnFailed, exception);
             }
         }
 
@@ -187,18 +146,30 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
         /// разбор стартует на следующем кадре приложения. Исключение обработчика уходит вызвавшему, когда оркестратор уже
         /// продолжил работу.
         /// </summary>
+        /// <remarks>
+        /// Корень становится текущим до оповещения о занятости: поднять превью из этого оповещения уже нельзя, а
+        /// опустить можно — тогда корень удалён и лог «отменён» ему уже выдан.
+        /// </remarks>
         private static void ProcessImmediate(ImpactRoot root)
         {
+            ImpactWaveState.CurrentRoot = root;
             ImpactWaveState.Busy.Set(true, Key);
+            if (!IsCurrent(root))
+            {
+                ContinueOrBecomeIdle();
+                return;
+            }
 
             ImpactRootLog log;
             try
             {
                 var frames = new Stack<ImpactFrame>();
-                var status = ImpactFrameController.StartRoot(root, frames);
-                while (status == RootStatus.None && frames.Count > 0)
+                ImpactFrameController.StartRoot(root, frames);
+                RootStatus status;
+                do
                     status = ImpactFrameController.StepFrame(root, frames);
-                log = CreateLog(root, status);
+                while (!IsChainDone(status, frames));
+                log = Complete(root, status);
             }
             catch (Exception exception)
             {
@@ -243,16 +214,40 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
             }
         }
 
-        /// <summary>Лог корня со статусом (без статуса — «завершён»).</summary>
+        /// <summary>Вынуть первый корень очереди и сделать текущим; очередь пуста — <c>null</c>.</summary>
+        private static ImpactRoot TakeNext()
+        {
+            ImpactWaveState.CurrentRoot = ImpactWaveState.Queue.Count > 0 ? ImpactWaveState.Queue.Dequeue() : null;
+            return ImpactWaveState.CurrentRoot;
+        }
+
+        /// <summary>После шага кадра цепочка закончена: корень прерван или кадров в стеке больше нет.</summary>
+        private static bool IsChainDone(RootStatus status, Stack<ImpactFrame> frames) =>
+            status != RootStatus.None || frames.Count == 0;
+
+        /// <summary>Корень ещё текущий — его не удалило опускание признака превью.</summary>
+        private static bool IsCurrent(ImpactRoot root) => ReferenceEquals(ImpactWaveState.CurrentRoot, root);
+
+        /// <summary>
+        /// Корень посчитан: перестаёт быть текущим до выдачи итога, поэтому его обработчик вправе переключить признак
+        /// превью. Возвращает лог для выдачи.
+        /// </summary>
+        private static ImpactRootLog Complete(ImpactRoot root, RootStatus status)
+        {
+            ImpactWaveState.CurrentRoot = null;
+            return CreateLog(root, status == RootStatus.None ? RootStatus.Completed : status);
+        }
+
+        /// <summary>Лог корня с итоговым статусом: снимок кадров, закрытых к этому моменту.</summary>
         private static ImpactRootLog CreateLog(ImpactRoot root, RootStatus status) =>
-            ImpactLogController.CreateRootLog(status == RootStatus.None ? RootStatus.Completed : status, root.Records);
+            ImpactLogController.CreateRootLog(status, root.Records);
 
         /// <summary>
         /// Вход в сбой — до доставки исключения владельцу корня: состояние разбора не восстанавливается; причина
         /// запоминается, ожидающие корни снимаются из очереди, их обработчики сбоя получают исключение с этой причиной,
         /// новые вызовы до снятия сбоя или старта следующей сессии отклоняются с ней же. Последним — оповещение шины о
         /// входе в сбой. Снятие сбоя отклоняется, пока вход не закончен: и из обработчиков ожидавших корней, и из
-        /// оповещения.
+        /// оповещения. Признак превью остаётся таким, каким был.
         /// </summary>
         private static void EnterFault(Exception cause)
         {
@@ -260,8 +255,9 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
             try
             {
                 ImpactWaveState.FaultCause = cause;
-                for (var waiting = Dequeue(); waiting != null; waiting = Dequeue())
-                    Deliver(waiting.OnFailed, new InvalidOperationException(
+                ImpactWaveState.CurrentRoot = null;
+                while (ImpactWaveState.Queue.Count > 0)
+                    Deliver(ImpactWaveState.Queue.Dequeue().OnFailed, new InvalidOperationException(
                         "ImpactWaveSystem faulted before this root started.", cause));
 
                 ImpactWaveBus.NotifyFaulted();
@@ -270,25 +266,6 @@ namespace Vortex.Core.ImpactWaveSystem.Controllers
             {
                 ImpactWaveState.EnteringFault = false;
             }
-        }
-
-        /// <summary>Вынуть первый корень очереди; очередь пуста — <c>null</c>.</summary>
-        private static ImpactRoot Dequeue()
-        {
-            var node = ImpactWaveState.Queue.First;
-            if (node == null)
-                return null;
-
-            LeaveQueue(node.Value);
-            return node.Value;
-        }
-
-        /// <summary>Корень покидает очередь: место освобождено, отмена токена его больше не снимает.</summary>
-        private static void LeaveQueue(ImpactRoot root)
-        {
-            ImpactWaveState.Queue.Remove(root.QueueNode);
-            root.QueueNode = null;
-            root.CancelRegistration.Dispose();
         }
     }
 }

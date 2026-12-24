@@ -103,6 +103,20 @@ namespace Vortex.BattleSystem.ImpactRules.Model
         /// </remarks>
         public IReadOnlyList<CarrierEntry> Carriers { get; }
 
+        /// <summary>
+        /// Набор <see cref="Carriers"/> или статус одного из носителей изменился. Приходит при завершении корня, один раз на
+        /// пешку, сколько бы изменений ни было; носитель, отменённый до завершения корня, тоже даёт событие
+        /// </summary>
+        /// <remarks>
+        /// Приходит вне логик. Заполнение вне расчёта (<c>FillCarrier</c>) само события не поднимает — о нём сообщит
+        /// ближайший корень: начальный набор подписчик читает сам. О собственных полях носителя (заряды, длительность) не
+        /// сообщает. Исключение подписчика срывает завершение корня, как и у подписчиков самого корня.
+        /// </remarks>
+        public event Action<BasePawn> OnCarriersChanged;
+
+        /// <summary>Разослать <see cref="OnCarriersChanged"/></summary>
+        internal void CallOnCarriersChanged() => OnCarriersChanged?.Invoke(this);
+
         /// <summary>Записи набора носителей; меняет только контроллер пешки</summary>
         internal List<CarrierEntry> CarrierEntries { get; } = new();
 
@@ -131,12 +145,6 @@ namespace Vortex.BattleSystem.ImpactRules.Model
 
         /// <summary>Постоянная капсула пешки; назначается при создании</summary>
         internal IImpactCapsule CapsuleSlot { get; }
-
-        /// <summary>
-        /// Волновые счётчики пешки и её расширений — состояние, которое логики меняют в расчёте помимо полей; по умолчанию
-        /// нет. Основа сбрасывает их слоты перед пробой: счётчик, которого здесь нет, проба прочитает с числом прошлой
-        /// </summary>
-        protected internal virtual IReadOnlyList<ImpactCounter> GetWaveCounters() => Array.Empty<ImpactCounter>();
 
         /// <summary>Параметр по ключу (порядково)</summary>
         /// <param name="key">Ключ</param>

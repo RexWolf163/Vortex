@@ -31,7 +31,7 @@ namespace Vortex.Unity.AssetCacheSystem
     /// </list>
     /// </summary>
     [Serializable, ClassLabel("AddressableAssetHandle")]
-    public sealed class AddressableAssetHandle<T> : AssetHandle<T> where T : UnityEngine.Object
+    public sealed partial class AddressableAssetHandle<T> : AssetHandle<T> where T : UnityEngine.Object
     {
         private const string LoggerCategory = "AddressableAssetHandle";
 

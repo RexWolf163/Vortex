@@ -7,6 +7,7 @@ using Sirenix.Utilities;
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.Build;
+using Vortex.Unity.DataTestsSystem.SelfCheck;
 #endif
 using UnityEngine;
 using Vortex.Sdk.SdkSettingsSystem.Attribute;
@@ -22,8 +23,14 @@ namespace Vortex.Sdk.SdkSettingsSystem
     /// </summary>
     [Serializable]
     public partial class SdkSettings : ScriptableObject, ICoreAsset
+#if UNITY_EDITOR
+        , ISelfCheck
+#endif
     {
 #if UNITY_EDITOR
+        /// <summary>Самопроверка для Data Tests: ассет в папках <c>Resources</c> должен быть один.</summary>
+        public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
+
         /// <summary>
         /// Признак того, что ассет уже синхронизировался с PlayerSettings хотя бы раз.
         /// При первом запуске (свеже-созданный ассет) выставляется через ReloadStates,

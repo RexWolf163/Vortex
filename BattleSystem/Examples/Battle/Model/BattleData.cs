@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 using Vortex.BattleSystem.Examples.Pawn.Model;
@@ -5,8 +6,9 @@ using Vortex.BattleSystem.Examples.Pawn.Model;
 namespace Vortex.BattleSystem.Examples.Battle.Model
 {
     /// <summary>
-    /// Модель боя — состояние боя одной сессии: этап, победитель, основной индекс, причина отказа, броски; закрыто от
-    /// внешних читателей — последний снимок и текущий процесс. Снаружи только чтение; пишет только контроллер боя.
+    /// Модель боя — состояние боя одной сессии: этап, победитель, основной индекс, причина отказа, броски, расширения;
+    /// закрыто от внешних читателей — последний снимок и текущий процесс. Снаружи только чтение; пишет только контроллер
+    /// боя. Данные других механик добавляются расширениями (<see cref="IBattleExtension"/>), а не новыми полями.
     /// Игровой логики и событий здесь нет; исход для стороны и фаза ростера не хранятся — они производные.
     /// </summary>
     /// <remarks>
@@ -42,6 +44,28 @@ namespace Vortex.BattleSystem.Examples.Battle.Model
 
         /// <summary>Броски боя с журналом; null — боя нет или броски не запущены. На каждый бой — новые</summary>
         public RollData Rolls { get; internal set; }
+
+        /// <summary>
+        /// Расширения по точному типу — для узлов боя. Набор ставит вход в «загрузку» до оповещения о ней, снимает
+        /// выключение; пока бой идёт, состав равен списку из настроек боя
+        /// </summary>
+        internal Dictionary<Type, IBattleExtension> Extensions { get; } = new();
+
+        /// <summary>
+        /// Расширение боя по точному типу модели. Есть с начала «загрузки» и до выключения боя. Расширений нет в
+        /// «выключен», в «ожидании подтверждения» и в «отказе», если бой не дошёл до «загрузки». Пишет в модель только
+        /// пакет её механики
+        /// </summary>
+        /// <typeparam name="T">Тип модели; по базовому типу или интерфейсу расширение не отдаётся</typeparam>
+        /// <exception cref="KeyNotFoundException">
+        /// Расширений сейчас нет или типа нет в списке расширений боя
+        /// </exception>
+        public T GetExtension<T>() where T : class, IBattleExtension =>
+            Extensions.TryGetValue(typeof(T), out var extension)
+                ? (T)extension
+                : throw new KeyNotFoundException(
+                    $"У боя в «{State}» нет расширения {typeof(T).Name}: бой не идёт, или типа нет в списке расширений " +
+                    "боя в его настройках.");
 
         /// <summary>
         /// Последний согласованный снимок; в «ожидании подтверждения» — отложенный снимок из сохранения; в «загрузке» из

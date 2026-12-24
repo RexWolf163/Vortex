@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Model;
+using Vortex.BattleSystem.ImpactRules.Model.Enums;
 using Vortex.BattleSystem.Traits.Bus;
 using Vortex.BattleSystem.Traits.Model;
-using Vortex.Core.ImpactWaveSystem.Model.Enums;
 
 namespace Vortex.BattleSystem.Traits.Controllers
 {
@@ -18,9 +18,10 @@ namespace Vortex.BattleSystem.Traits.Controllers
     /// <item>Признак «ждём ответа стратегии» стоит только на время вопроса к плану: к постановке шага и рассылкам он уже
     /// снят.</item>
     /// <item>Порядок на каждом конечном исходе: исход → <see cref="AbilityLaunch.CallOnFinished"/> → событие шины
-    /// («оборван» и любой исход пробы — без события).</item>
-    /// <item>Проба: продолжение шага идёт в области превью, а читать итог и ставить следующую пробу можно только после
-    /// действия, поэтому после первого шага любой её исход ставится по его завершении.</item>
+    /// («оборван» и любой исход пробы — без события) → запуск отпускает действие, в том числе после исключения
+    /// подписчика.</item>
+    /// <item>Проба — запуск при поднятом признаке превью. Её итог полон только после действия, поэтому после первого
+    /// шага любой её исход ставится по его завершении.</item>
     /// <item>По завершении действия и у боя, и у пробы проверяется, не испорчено ли оно, у пробы — ещё не отменена ли она: и
     /// то и другое возможно после ответа плана «конец». Действие у запуска из логики общее, поэтому обрыв любого корня в
     /// нём обрывает все запуски, которые ждут его завершения.</item>
@@ -52,12 +53,11 @@ namespace Vortex.BattleSystem.Traits.Controllers
         /// <param name="candidates">Кандидаты в цели для проверки</param>
         /// <param name="selectedTargets">Выбранные цели</param>
         /// <param name="callerData">Данные спрашивающего</param>
-        /// <param name="kind">Запрошенный вид расчёта; изнутри пробы запуск — всегда проба</param>
         /// <returns>Запуск — оконченный или идущий</returns>
         internal static AbilityLaunch Launch(TraitInstance ability, IReadOnlyList<BasePawn> candidates,
-            IReadOnlyList<BasePawn> selectedTargets, object callerData, CalculationKind kind)
+            IReadOnlyList<BasePawn> selectedTargets, object callerData)
         {
-            kind = PreviewController.ResolveKind(kind);
+            var kind = PreviewController.CurrentKind;
             var launch = new AbilityLaunch(ability, kind);
             if (StrategyCallController.IsAwaiting)
             {
@@ -130,7 +130,7 @@ namespace Vortex.BattleSystem.Traits.Controllers
 
             var inherit = context.FirstRoot == null ? default : RootInheritance.All(context.FirstRoot.Metadata);
             var root = ability.Owner.PlaceRoot(ability, step.CallKind, step.ActualTargets, step.ExecutorData,
-                _ => Continue(ability, context, launch), inherit, launch.Kind);
+                _ => Continue(ability, context, launch), inherit);
             if (root == null)
             {
                 Abort(launch);
@@ -187,11 +187,17 @@ namespace Vortex.BattleSystem.Traits.Controllers
             }
         }
 
-        /// <summary>Оборвать запуск: у пробы после первого шага — по завершении действия, иначе сразу</summary>
+        /// <summary>
+        /// Оборвать запуск: у пробы после первого шага — по завершении действия, иначе сразу. Проба при этом портит своё
+        /// действие: запуск мог начаться из логики, и тот, кто начал действие, иначе принял бы неполный итог за целый
+        /// </summary>
         private static void Abort(AbilityLaunch launch)
         {
             if (launch.Kind == CalculationKind.Preview && launch.Action != null)
+            {
+                PreviewController.MarkIncomplete(launch.Action);
                 FinishAfterAction(launch, LaunchOutcome.Aborted);
+            }
             else
                 Finish(launch, LaunchOutcome.Aborted);
         }
@@ -220,15 +226,31 @@ namespace Vortex.BattleSystem.Traits.Controllers
             return action.IsCancelled ? LaunchOutcome.Cancelled : outcome;
         }
 
-        /// <summary>Конечный исход: исход → «окончен» → событие шины («оборван» и проба — без события)</summary>
+        /// <summary>
+        /// Конечный исход: исход → «окончен» → событие шины («оборван» и проба — без события) → действие отпущено: запуск
+        /// раздан подписчикам, и сохранённый кем-то запуск держал бы журналы всех корней действия
+        /// </summary>
         private static void Finish(AbilityLaunch launch, LaunchOutcome outcome, string reasonKey = null)
         {
             launch.Finish(outcome, reasonKey);
-            launch.CallOnFinished();
+            try
+            {
+                launch.CallOnFinished();
+                CallBus(launch);
+            }
+            finally
+            {
+                launch.Action = null;
+            }
+        }
+
+        /// <summary>Событие шины по исходу запуска; «оборван» и проба — без события</summary>
+        private static void CallBus(AbilityLaunch launch)
+        {
             if (launch.Kind == CalculationKind.Preview)
                 return;
 
-            switch (outcome)
+            switch (launch.Outcome)
             {
                 case LaunchOutcome.Rejected:
                     TraitsBus.CallOnLaunchRejected(launch);

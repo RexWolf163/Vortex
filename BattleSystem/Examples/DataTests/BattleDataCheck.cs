@@ -25,7 +25,8 @@ namespace Vortex.BattleSystem.Examples.DataTests
         private static readonly IBattleCheckPart[] Parts =
         {
             new AbilityCompositionCheck(),
-            new BuffLogicsCheck(),
+            new BuffCompositionCheck(),
+            new DamageTypeCheck(),
             new HitReactionPriorityCheck(),
             new ReactionPlacementCheck(),
             new ValidatorSlotCheck(),
@@ -33,6 +34,7 @@ namespace Vortex.BattleSystem.Examples.DataTests
             new LaunchStepLimitCheck(),
             new TurnActionCountersCheck(),
             new CombatMathSettingsCheck(),
+            new CharacterBasicAttackCheck(),
         };
 
         /// <inheritdoc />

@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
 {
     /// <summary>
-    /// Проба выбора: что получится, если применить способность к этим целям. Проба на каждое сочетание целей, которые
-    /// выбирает игрок; у способности без выбора — одна, с пустым списком целей.
+    /// Итог пробы: что получится, если применить способность к этим целям. Снят в конце пробы и живёт дольше признака
+    /// превью: по таким итогам сравнивают варианты.
     /// </summary>
     /// <remarks>
     /// Сначала смотреть <see cref="Answer"/>: черта вправе запретить или удорожить применение к отдельной цели, хотя
@@ -16,17 +17,20 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
     /// </remarks>
     public sealed class AbilityTrial
     {
-        /// <summary>Проба; списки копируются</summary>
+        /// <summary>Итог пробы; списки копируются</summary>
+        /// <param name="ability">Способность</param>
         /// <param name="answer">Ответ о доступности при этих целях</param>
         /// <param name="selectedTargets">Выбранные цели</param>
         /// <param name="pawns">Итоги пешек</param>
         /// <param name="events">События с шансом, уже сведённые</param>
         /// <param name="randomShares">Доли случайных видов цели</param>
-        /// <exception cref="ArgumentNullException">Нет ответа или списка</exception>
+        /// <exception cref="ArgumentNullException">Нет способности, ответа или списка</exception>
         /// <exception cref="ArgumentException">Ответ «нельзя» с итогами, событиями или долями</exception>
-        internal AbilityTrial(AvailabilityAnswer answer, IReadOnlyList<ExamplePawn> selectedTargets,
-            IReadOnlyList<PawnOutcome> pawns, IReadOnlyList<ChanceEvent> events, IReadOnlyList<RandomShare> randomShares)
+        internal AbilityTrial(TraitInstance ability, AvailabilityAnswer answer,
+            IReadOnlyList<ExamplePawn> selectedTargets, IReadOnlyList<PawnOutcome> pawns,
+            IReadOnlyList<ChanceEvent> events, IReadOnlyList<RandomShare> randomShares)
         {
+            Ability = ability ?? throw new ArgumentNullException(nameof(ability));
             Answer = answer ?? throw new ArgumentNullException(nameof(answer));
             SelectedTargets = PawnListCopy.Create(selectedTargets, nameof(selectedTargets));
             Pawns = new ReadOnlyCollection<PawnOutcome>(new List<PawnOutcome>(pawns));
@@ -35,6 +39,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
             if (!answer.IsAllowed && Pawns.Count + Events.Count + RandomShares.Count > 0)
                 throw new ArgumentException("Проба с ответом «нельзя» не меняет пешек.", nameof(answer));
         }
+
+        /// <summary>Способность</summary>
+        public TraitInstance Ability { get; }
 
         /// <summary>Можно ли применить к этим целям; причина отказа и цена — при этих же целях</summary>
         public AvailabilityAnswer Answer { get; }

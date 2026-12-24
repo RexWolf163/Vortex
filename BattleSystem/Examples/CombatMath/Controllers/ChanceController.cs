@@ -75,7 +75,7 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Controllers
                 return false;
             if (chance >= 100)
                 return true;
-            if (!ImpactWaveBus.IsPreviewRead)
+            if (!ImpactWaveBus.IsPreview)
                 return Roll(check, chance);
 
             Write(metadata, new ChanceEvent(target, indicator, chance, null, amount));
@@ -90,7 +90,7 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Controllers
             if (buffId is { Length: 0 })
                 throw new ArgumentException($"{nameof(WriteChanceEvent)}: событие «{indicator}» с пустым id баффа.",
                     nameof(buffId));
-            if (!ImpactWaveBus.IsPreviewRead)
+            if (!ImpactWaveBus.IsPreview)
                 throw new InvalidOperationException(
                     $"{nameof(WriteChanceEvent)}: событие «{indicator}» пишется только в пробе, а кадр " +
                     $"«{metadata.CallKind}» — боевой.");

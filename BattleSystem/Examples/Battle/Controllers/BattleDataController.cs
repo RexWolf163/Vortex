@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.Battle.Abstractions;
 using Vortex.BattleSystem.Examples.Battle.Model;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
@@ -52,8 +54,8 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
 
         /// <summary>
         /// Переход в «выключен» — полный сброс модели: пауза текущего процесса (он завершается на ближайшей
-        /// проверке), индекс, рождающаяся и не родившиеся пешки, Наблюдатель, броски, заявки, процесс, снимок, причина,
-        /// победитель, затем этап
+        /// проверке), индекс, рождающаяся и не родившиеся пешки, Наблюдатель, броски, расширения, заявки, процесс,
+        /// снимок, причина, победитель, затем этап
         /// </summary>
         /// <param name="data">Модель боя</param>
         internal static void SetOff(this BattleData data)
@@ -65,6 +67,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             data.NotBorn.Clear();
             data.Observer = null;
             data.Rolls = null;
+            data.Extensions.Clear();
             data.ClearPending();
             data.CurrentProcess = null;
             data.LastSnapshot = null;
@@ -77,6 +80,19 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         /// <param name="data">Модель боя</param>
         /// <param name="rolls">Модель бросков</param>
         internal static void SetRolls(this BattleData data, RollData rolls) => data.Rolls = rolls;
+
+        /// <summary>
+        /// Расширения этого боя вместо прежних: задаются входом в «загрузку», снимаются выключением боя
+        /// </summary>
+        /// <param name="data">Модель боя</param>
+        /// <param name="extensions">Набор «точный тип → модель»</param>
+        internal static void SetExtensions(this BattleData data,
+            IReadOnlyDictionary<Type, IBattleExtension> extensions)
+        {
+            data.Extensions.Clear();
+            foreach (var pair in extensions)
+                data.Extensions.Add(pair.Key, pair.Value);
+        }
 
         /// <summary>Последний согласованный снимок; в «ожидании подтверждения» — отложенный</summary>
         /// <param name="data">Модель боя</param>

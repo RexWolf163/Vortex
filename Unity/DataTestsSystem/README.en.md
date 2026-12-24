@@ -8,12 +8,13 @@
 | Assembly | Contents | defineConstraints |
 |---|---|---|
 | `ru.vortex.unity.datatests` | Framework, YAML parsing, Missing Scripts, Broken References and Self Checks checks | — |
-| `ru.vortex.unity.datatests.selfcheck` | The `ISelfCheck` self-check contract for runtime code. A runtime assembly whose contents are under `#if UNITY_EDITOR`: empty in a build | — |
+| `ru.vortex.unity.datatests.selfcheck` | The `ISelfCheck` self-check contract for runtime code and the helper for a single asset in `Resources`. A runtime assembly whose contents are under `#if UNITY_EDITOR`: empty in a build | — |
 | `ru.vortex.unity.datatests.addressables` | Addressables, Addressable Groups | `ENABLE_ADDRESSABLES` |
 | `ru.vortex.unity.datatests.database` | Database GUIDs | — |
 | `ru.vortex.unity.datatests.audio` | Sound Samples | — |
 | `ru.vortex.unity.datatests.network` | Network Hosts | — |
 | `ru.vortex.unity.datatests.localization` | Localization Keys, Locale Fonts; the `ILocaleTextSource` locale texts extension point | — |
+| `ru.vortex.unity.datatests.assetswap` | AssetSwap Targets | — |
 
 ---
 
@@ -36,6 +37,7 @@ A set of editor tools that look for common data breakages: lost addressables, em
 | Sound Samples | `Sound Samples` | this, `Checks/Audio` | Sound presets without clips, with empty slots, with deleted clips |
 | Network Hosts | `Network Hosts` | this, `Checks/Network` | Connection settings errors of the active network driver; environment errors of every connection settings asset; http allowed by the platform or http hosts while it is forbidden; `QueryTarget` fields with an unknown or empty host |
 | Self Checks | `Self Checks` | this, `Checks/SelfCheck` | Issues reported by `ISelfCheck` self-checks of components in prefabs and open scenes and of ScriptableObjects |
+| AssetSwap Targets | `AssetSwap Targets` | this, `Checks/AssetSwap` | A twin of an AssetSwap target: another asset of the same type in `Resources` folders that the swap does not manage |
 | Localization Keys | `Localization Keys` | this, `Checks/Localization` | `[LocalizationKey]` keys in prefabs, scenes and assets that `LocalizationPreset` (of any localization driver) does not have |
 | Locale Fonts | `Locale Fonts` | this, `Checks/Localization` | Locale text characters missing in the UI TMP fonts and their fallbacks |
 | Localization | `Localization` | [DataTestsLocalization](../../NaniExtensions/DataTestsLocalization/README.en.md) | Naninovel localization documents and the Naninovel driver asset; also Naninovel texts for Locale Fonts |
@@ -66,6 +68,7 @@ Out of scope:
 | `Vortex.Core.NetworkSystem`, `Vortex.Unity.NetworkSystem` | Network Hosts only: `Network.SelfCheckConfiguration`, `QueryTarget` and `NetworkSettingsAsset` types |
 | `Vortex.Unity.LocalizationSystem` | Localization Keys only: `LocalizationKeyAttribute` — key field markup. Localization preset types are not referenced |
 | `Unity.TextMeshPro` + TextCore `FontEngine` | Locale Fonts only: fonts, fallbacks, source font file glyphs |
+| `Vortex.Unity.AssetSwapSystem` | AssetSwap Targets only: swap groups (`AssetSwapController.GetGroups`) and the target label scheme |
 
 The framework does not depend on Addressables: without `ENABLE_ADDRESSABLES` the Addressables checks assembly is not compiled, everything else works.
 
@@ -229,6 +232,7 @@ public class MyView : MonoBehaviour
 - The field path is part of the confirmed deviation key: address different values with different paths (`items[3]`), otherwise "Ignore" on one hides them all.
 - Read only. An exception does not stop the sweep: it becomes an "Exception" finding, the stack trace goes to the console.
 - Plain serializable classes are not sweep roots: their owner checks them. A nested class (for example, a `[SerializeReference]` element) can implement `ISelfCheck` itself, and the owner adds its issues with a path prefix: `issues.AddNested($"logic[{i}]", logic[i])` (`SelfCheckNesting`; an object without `ISelfCheck` is skipped).
+- A settings asset that the editor creates by itself and that code takes as the first one found checks that it is the only one in `Resources` folders (`SelfCheckResourcesDuplicates`): `issues.AddResourcesDuplicates(this)` in its own `SelfCheck`, or, when it has no other rules, `SelfCheck() => SelfCheckResourcesDuplicates.Check(this)`. An error is reported when the asset is in `Resources` and another asset of exactly the same type is there too (descendants and same-named types do not count). An asset outside `Resources` (for example, an AssetSwap variant) is not checked and is not a duplicate. The search covers the whole project: do not call it from `OnValidate` or from uncached inspector drawing.
 
 ---
 
@@ -258,7 +262,8 @@ DataTestsSystem/
 │   ├── ISelfCheck.cs              ← self-check contract
 │   ├── SelfCheckIssue.cs          ← issue: field, kind, message
 │   ├── SelfCheckIssueKind.cs      ← Error / Warning / NoContext
-│   └── SelfCheckNesting.cs        ← AddNested: issues of a nested object with a path prefix
+│   ├── SelfCheckNesting.cs        ← AddNested: issues of a nested object with a path prefix
+│   └── SelfCheckResourcesDuplicates.cs ← a single asset in Resources folders
 ├── Views/
 │   ├── DataTestsWindow.cs         ← window: report, deviations
 │   ├── DataTestsSettingsProvider.cs ← Project Settings: checks and settings
@@ -289,6 +294,8 @@ DataTestsSystem/
     │   ├── QueryTargetScanner.cs  ← QueryTarget parsing: fields, SerializeReference, overrides
     │   ├── QueryTargetPaths.cs    ← QueryTarget field paths in a type (reflection by serialization rules)
     │   └── QueryTargetOccurrence.cs
+    ├── AssetSwap/                 ← assembly ru.vortex.unity.datatests.assetswap
+    │   └── AssetSwapTargetsCheck.cs
     └── Localization/              ← assembly ru.vortex.unity.datatests.localization
         ├── LocalizationKeysCheck.cs
         ├── LocalizationKeyFields.cs ← [LocalizationKey] field paths per type, type resolution
@@ -463,6 +470,23 @@ A prefab open in Prefab Mode is checked from its file on disk: its unsaved edits
 
 Owner — "`Type @ path/in/hierarchy`" or "`Type «name»`", owner key — the type name; field — `SelfCheckIssue.Field`, details — the issue message.
 
+### AssetSwap Targets (`AssetSwapTargetsCheck`)
+
+An AssetSwap target is an asset labelled `AssetGroup{N}` for a group from `AssetSwapController.GetGroups` ([AssetSwapSystem](../AssetSwapSystem/README.en.md)). The label is matched exactly: Unity's label search matches by substring. Folders and `.cs` files are not targets, as in AssetSwap itself.
+
+A twin is another asset of exactly the same type in `Resources` folders that is not a swap target. The swap changes only the target, while code that takes the asset by type (`Resources.LoadAll<T>`) may load the twin with the old content.
+
+| Category | Severity | Condition |
+|---|---|---|
+| OK | ok | The target has no twins; the target is outside `Resources` folders; the target is not a `ScriptableObject` (the reason is in the details) |
+| Target twin | error | `Resources` folders hold another asset of the same type that is not labelled as a target of any group. One finding per twin |
+
+- Twins are searched only for `ScriptableObject` targets: for textures, prefabs and the like "the same type in `Resources`" is normal.
+- Another swap target (of any group) is not a twin: the swap manages it.
+- A twin in an excluded folder is still a finding: it gets into the build. A target in an excluded folder is not checked.
+- The finding's file is the target, the owner is its groups (`Comment (AssetGroupN)`), the field and the finding target are the twin's path.
+- The search rule is shared with the self-check helper: `SelfCheckResourcesDuplicates.FindOthersInResources`.
+
 ### Localization presets (`LocalizationPresetAssets`)
 
 Both localization checks work with a `LocalizationPreset` of any driver — the file one (Naninovel, `Vortex.NaniExtensions.LocalizationSystem`) and the cloud one (Google Sheets, `Vortex.Unity.LocalizationSystem`). Preset types are not referenced: assets are found by class name (`t:LocalizationPreset`) and read via `SerializedObject` — both drivers store data the same way, `localeData[].key` and `localeData[].texts[].language / text`. An asset with the same class name but no `localeData` is skipped. Several presets found — their data is merged.
@@ -508,6 +532,7 @@ A finding is a "TMP font × locale" pair. Fonts are those referenced by TMP comp
 - Project files under `Assets/` (except excluded folders and what Unity does not import: segments starting with `.` or ending with `~`).
 - Addressables configuration (for the Addressables checks).
 - Open scenes in their current state (for Self Checks).
+- AssetSwap groups and target labels on assets (for AssetSwap Targets).
 - `LocalizationPreset` assets of any driver and texts of `ILocaleTextSource` sources; TMP fonts and their source files (for the localization checks).
 
 ### Output
@@ -556,6 +581,8 @@ A finding is a "TMP font × locale" pair. Fonts are those referenced by TMP comp
 | Self Checks: the project has no `ISelfCheck` implementations | Empty report; open scenes count as scanned |
 | Self Checks: a self-check threw or returned `null` | "Exception" finding, the stack trace is in the console; the sweep continues |
 | Self Checks: a scene with unsaved edits | The in-memory state is checked; saving is up to the user |
+| AssetSwap Targets: no groups, or no asset is labelled as a target | Empty report |
+| AssetSwap Targets: two assets of one type in `Resources`, both are swap targets | Not twins |
 | Localization Keys: `LocalizationPreset` not found | The check fails with a message |
 | Presets of both drivers in the project | Keys and texts are merged: a key present only in the inactive driver's preset passes Localization Keys |
 | The override target is a nested prefab (`stripped`) | Localization Keys: the key is not checked (the target type is unknown) |
@@ -586,6 +613,8 @@ A finding is a "TMP font × locale" pair. Fonts are those referenced by TMP comp
 | `SelfCheckIssue(field, kind, message)`, `Field`, `Kind`, `Message` | Self-check issue |
 | `SelfCheckIssueKind.Error` / `Warning` / `NoContext` | Issue kind |
 | `SelfCheckNesting.AddNested(issues, fieldPath, nested)` | Add the issues of a nested `ISelfCheck` with a path prefix |
+| `SelfCheckResourcesDuplicates.AddResourcesDuplicates(issues, asset)` / `Check(asset)` | An error when the asset is not the only one of its type in `Resources` folders; `Check` is a ready self-check answer for an asset with no other rules |
+| `SelfCheckResourcesDuplicates.FindOthersInResources(assetPath, type)` / `IsInResources(path)` | Other assets of exactly the same type in `Resources` folders; whether a path is inside a `Resources` folder |
 | `LocalObjectIds.Get(obj)` | Object id in its file for `FindingLocation.LocalFileId`: an asset or an open scene object |
 | `ILocaleTextSource.Collect(settings, sink)` | Additional locale texts source for Locale Fonts |
 | `LocaleTextSink.Add(locale, text, path, key)` | Pass a locale text: characters and the first place each occurred |

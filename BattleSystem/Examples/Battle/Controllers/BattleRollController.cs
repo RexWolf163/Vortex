@@ -35,13 +35,13 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         }
 
         /// <summary>
-        /// Бросок логикой броска из настроек. Допустим, когда броски запущены и вызов не из рассылки событий боя и не
-        /// изнутри пробы: подписчики — показ и журнал — и проба сдвинули бы ряд бросков
+        /// Бросок логикой броска из настроек. Допустим, когда броски запущены, признак превью опущен и вызов не из
+        /// рассылки событий боя: подписчики — показ и журнал — и превью сдвинули бы ряд бросков
         /// </summary>
         /// <param name="input">Вход; смысл чисел — в описании логики броска</param>
         /// <returns>Результат броска</returns>
         /// <exception cref="InvalidOperationException">
-        /// Броски не запущены, вызов из рассылки событий боя или изнутри пробы
+        /// Броски не запущены, вызов из рассылки событий боя или поднят признак превью
         /// </exception>
         internal static byte Roll(ReadOnlySpan<byte> input)
         {
@@ -49,10 +49,10 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
                 throw new InvalidOperationException("Бросок отклонён: броски боя не запущены.");
             if (BattleBus.IsNotifying)
                 throw new InvalidOperationException("Бросок отклонён: вызов из рассылки событий боя.");
-            if (ImpactWaveBus.IsPreviewRead)
+            if (ImpactWaveBus.IsPreview)
                 throw new InvalidOperationException(
-                    $"Бросок {nameof(BattleBus)}.{nameof(BattleBus.Roll)} отклонён: вызов изнутри пробы (открыта область " +
-                    "превью) — случай в ней не разыгрывается.");
+                    $"Бросок {nameof(BattleBus)}.{nameof(BattleBus.Roll)} отклонён: поднят признак превью — случай в " +
+                    "нём не разыгрывается.");
             return BattleConfigController.Get().RollLogic.Roll(input);
         }
 
