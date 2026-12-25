@@ -122,6 +122,9 @@ namespace Vortex.SpineExtensions.UIs
 
         #endregion
 
+        /// <summary>Канал (track) вывода анимации.</summary>
+        public int Channel => channel;
+
         /// <summary>Ссылка на длительность не пересоздаётся — событие не поднимается.</summary>
         public event Action OnUpdateLink
         {

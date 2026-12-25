@@ -17,7 +17,7 @@ Features:
 
 - **Price** — mana, charges, a share of health, an item from the inventory; traits of pawns can change the price or forbid the use
 - **Targets** — nine kinds: picked by the player, defined by the position in battle, or random
-- **Hit** — from a characteristic or a share of the basic attack, in a series of up to 60 hits; bonuses to damage and crit chance
+- **Hit** — from a characteristic, a share of the basic attack or a share of ability power, in a series of up to 60 hits; bonuses to damage and crit chance
 - **After a hit** — execution, vampirism
 - **Support** — healing, mana, revival, debuff removal, mana for a kill
 - **Buffs** — applied at the end of the use or after every landed hit
@@ -95,7 +95,8 @@ Different prices in one ability are all paid, but there is at most one logic per
 | Logic | Damage |
 |---|---|
 | `BasicAttackHit` | a characteristic × a multiplier, of the picked damage type. In the pawn's first ability this is its basic attack |
-| `AttackShareHit` | a share of the pawn's basic attack; not used in the first ability |
+| `AttackShareHit` | a share of the pawn's basic attack, of the same damage type; not used in the first ability |
+| `AbilityPowerHit` | a share of ability power (`ability`), of the picked damage type; does not depend on the basic attack; not used in the first ability |
 
 For a hit, pick the target kind, whether it can be dodged, and an adjustment to the dodge chance. Damage types come from the list in the combat math settings.
 
@@ -275,7 +276,8 @@ A custom hit (`AbilityHit`) and a custom target kind (`TargetKind`, `RandomTarge
 AbilityLogicsBus                             — access point: forecasts, trials, numbers, conditions of buff logics
 Logics
   *Price                                     — price: how much it costs and how to pay
-  BasicAttackHit, AttackShareHit             — hit
+  BasicAttackHit, AttackShareHit,
+  AbilityPowerHit                            — hit
   *Bonus                                     — hit bonuses
   ExecuteTarget, Vampirism                   — after a hit
   HealTarget, RestoreMana, ReviveTarget,

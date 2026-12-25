@@ -7,7 +7,7 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
 {
     /// <summary>
     /// Доступ к ассету настроек пакета в игре: ленивый поиск по типу (<see cref="SettingsAssetFinder"/>), проверенный
-    /// ассет — в кэш; нет ассета, их несколько или нет формулы роста — ошибка в лог и
+    /// ассет — в кэш; нет ассета, их несколько, нет формулы роста или негоден коэффициент здоровья — ошибка в лог и
     /// <see cref="InvalidOperationException"/> при каждом обращении (неверный ассет не кэшируется). Кэш сбрасывается на
     /// старте сессии.
     /// </summary>
@@ -22,7 +22,9 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
         private static void ResetOnSessionStart() => _settings = null;
 
         /// <summary>Настройки пакета</summary>
-        /// <exception cref="InvalidOperationException">Нет ассета, их несколько или нет формулы роста</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Нет ассета, их несколько, нет формулы роста или коэффициент здоровья меньше 1
+        /// </exception>
         internal static BattleSystemCharacterSettings Get()
         {
             if (_settings != null)
@@ -33,6 +35,9 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
                 Fail(problem);
             if (!settings.HasGrowthFormula)
                 Fail("В настройках пакета персонажей нет формулы роста: слот пуст или тип формулы не найден.");
+            if (!settings.HasValidHealthCoefficient)
+                Fail($"В настройках пакета персонажей коэффициент здоровья {settings.HealthCoefficient} меньше " +
+                     $"{BattleSystemCharacterSettings.MinHealthCoefficient}.");
 
             _settings = settings;
             return settings;

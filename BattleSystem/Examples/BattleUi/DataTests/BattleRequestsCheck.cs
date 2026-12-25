@@ -4,7 +4,6 @@ using System.Linq;
 using Vortex.BattleSystem.Examples.BattleUi.Config;
 using Vortex.BattleSystem.Examples.BattleUi.Editor;
 using UnityEditor;
-using UnityEditor.AddressableAssets;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Battlefields.Settings;
 using Vortex.BattleSystem.Examples.Character.Model;
@@ -54,7 +53,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.DataTests
         /// <param name="squads">Вызванные отряды: ключ → guid участников</param>
         private static void CheckPrefabs(GameBattleCheckRun run, Dictionary<string, List<string>> squads)
         {
-            var known = ReadPrefabs(run);
+            var known = ReadPrefabs();
             foreach (var character in run.Load<ExampleCharacterPreset>())
             {
                 var guid = character.GuidPreset;
@@ -71,20 +70,12 @@ namespace Vortex.BattleSystem.Examples.BattleUi.DataTests
         }
 
         /// <summary>
-        /// Персонажи с префабом — из тех списков <see cref="PrefabBinder"/>, которые бой найдёт по своему label
+        /// Персонажи с префабом — из тех списков <see cref="PrefabBinder"/>, которые заданы в настройках показа боя
         /// </summary>
-        private static HashSet<string> ReadPrefabs(GameBattleCheckRun run)
-        {
-            var label = BattleSystemBattleUiSettings.Load().PawnPrefabLabel;
-            var addressables = AddressableAssetSettingsDefaultObject.Settings;
-            return run.Load<PrefabBinder>()
-                .Where(binder => addressables.FindAssetEntry(
-                    AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(binder)), true)?.labels
-                    .Contains(label) == true)
-                .SelectMany(binder => binder.List)
-                .Where(bind => bind.Prefab.editorAsset != null)
-                .Select(bind => bind.Id).ToHashSet(StringComparer.Ordinal);
-        }
+        private static HashSet<string> ReadPrefabs() => BattleSystemBattleUiSettings.Load().PawnBinders
+            .SelectMany(binder => binder.List)
+            .Where(bind => bind.Prefab.editorAsset != null)
+            .Select(bind => bind.Id).ToHashSet(StringComparer.Ordinal);
 
         private static Dictionary<string, List<string>> ReadSquads(GameBattleCheckRun run)
         {

@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEditor;
 using UnityEngine;
-using Vortex.BattleSystem.Examples.Character.Abstractions;
 using Vortex.BattleSystem.Examples.Character.Controllers;
 using Vortex.BattleSystem.Examples.Character.Model;
 using Vortex.BattleSystem.Examples.Character.Settings;
@@ -78,14 +77,15 @@ namespace Vortex.BattleSystem.Examples.Character.Presets
             }
 
             foreach (var (key, _, title) in CharacteristicRows.All)
-                lines.Add((title, DescribeCharacteristic(record, key, settings.GrowthFormula)));
+                lines.Add((title, DescribeCharacteristic(record, key, settings)));
         }
 
-        private string DescribeCharacteristic(ExampleCharacterDefinition record, string key, GrowthFormula formula)
+        private string DescribeCharacteristic(ExampleCharacterDefinition record, string key,
+            BattleSystemCharacterSettings settings)
         {
             try
             {
-                var value = ExampleCharacterController.GetCharacteristic(record, key, _previewLevel, formula);
+                var value = ExampleCharacterController.GetCharacteristic(record, key, _previewLevel, settings);
                 return ((decimal)value / FixedPoint.Scale).ToString("0.##");
             }
             catch (Exception exception)

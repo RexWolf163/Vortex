@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Vortex.BattleSystem.Examples.Character.Abstractions;
 using Vortex.BattleSystem.Examples.Character.Model;
+using Vortex.BattleSystem.Examples.Character.Settings;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.Extensions.LogicExtensions;
@@ -111,16 +111,15 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
         /// <param name="character">Персонаж</param>
         /// <param name="key">Ключ Vocabulary: максимумы здоровья и маны, атака, сила способностей, удача,
         /// скорость</param>
-        /// <returns>Значение ×100</returns>
+        /// <returns>Значение ×100; у здоровья — уже с коэффициентом здоровья из настроек</returns>
         /// <exception cref="ArgumentException">Ключ не из шести характеристик</exception>
-        /// <exception cref="InvalidOperationException">Персонаж не восстановлен; нет ассета настроек или формулы роста;
+        /// <exception cref="InvalidOperationException">Персонаж не восстановлен; нет ассета настроек или он негоден;
         /// ответ формулы меньше допустимого</exception>
         /// <exception cref="OverflowException">Значение не уместилось в число</exception>
         public static long GetCharacteristic(this ExampleCharacter character, string key)
         {
             var definition = character.Definition;
-            var formula = CharacterSettingsController.Get().GrowthFormula;
-            return GetCharacteristic(definition, key, character.Level.Value, formula);
+            return GetCharacteristic(definition, key, character.Level.Value, CharacterSettingsController.Get());
         }
 
         /// <summary>
@@ -130,11 +129,12 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
         /// <param name="definition">Описание персонажа</param>
         /// <param name="key">Ключ характеристики</param>
         /// <param name="level">Уровень, не меньше 1</param>
-        /// <param name="formula">Формула роста</param>
+        /// <param name="settings">Настройки с формулой роста и коэффициентом здоровья</param>
         /// <returns>Значение ×100</returns>
         internal static long GetCharacteristic(ExampleCharacterDefinition definition, string key, int level,
-            GrowthFormula formula) =>
-            CharacterGrowthController.Calculate(GetGrowth(definition, key), key, level, formula, definition.Name);
+            BattleSystemCharacterSettings settings) =>
+            CharacterGrowthController.Calculate(GetGrowth(definition, key), key, level, settings.GrowthFormula,
+                key == ExampleParameterKeys.HpMax ? settings.HealthCoefficient : 1, definition.Name);
 
         /// <summary>Способности, открытые на текущем уровне</summary>
         /// <param name="character">Персонаж</param>

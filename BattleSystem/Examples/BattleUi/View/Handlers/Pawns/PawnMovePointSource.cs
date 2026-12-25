@@ -34,12 +34,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
         /// (<see cref="BattleSlot.Slot"/>) — сами пешки, а не место атакующего перед ними
         /// </summary>
         Enemy,
-
-        /// <summary>
-        /// Земля под пешкой: X и Z — от подвижного объекта пешки, Y — пол её слота (<see cref="BattleSlot.Slot"/>).
-        /// Пешка взлетает или уходит за край экрана — точка остаётся на земле под ней
-        /// </summary>
-        Floor,
     }
 
     /// <summary>
@@ -59,10 +53,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
     /// (<see cref="BattleShowBus.GetTargetFloorPoints"/>). Целей на поле нет — хранилище точку не отдаёт
     /// (<see cref="GetData{T}"/> — <c>null</c>): потребитель сам решает, что делать без точки (например, кость Spine
     /// остаётся в позе анимации).</item>
-    /// <item><see cref="PawnMovePoint.Floor"/> — земля под пешкой: X и Z от <see cref="follow"/> (подвижный объект
-    /// пешки, который двигает хореография), Y — пол слота бойца (<see cref="BattleShowBus.GetFloorPoint"/>). Пешки нет
-    /// в слоте — точка не отдаётся (<see cref="GetData{T}"/> — <c>null</c>); <see cref="follow"/> не задан — ошибка в лог
-    /// один раз, точка не отдаётся.</item>
     /// <item>Над краем экрана (<see cref="aboveScreen"/>) — X и Z от точки режима, Y — верхний край корневой канвы плюс
     /// запас (<see cref="screenMargin"/>, в единицах канвы): например, взлёт пешки за верх экрана и падение оттуда. Канвы
     /// над источником нет — ошибка в лог один раз, точка режима без сдвига.</item>
@@ -72,10 +62,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
     {
         [SerializeField, InfoBox("$GetPointInfo")]
         private PawnMovePoint point;
-
-        [SerializeField, ShowIf(nameof(point), PawnMovePoint.Floor), Required,
-         Tooltip("Подвижный объект пешки, под которым ищется земля: X и Z точки — от него (обычно цель ChoreographyMover).")]
-        private Transform follow;
 
         [SerializeField, Tooltip("Над верхним краем экрана: X — от точки режима, Y — верхний край корневой канвы плюс запас.")]
         private bool aboveScreen;
@@ -92,11 +78,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
         /// Ошибка «нет канвы» уже в логе
         /// </summary>
         private bool _noCanvasLogged;
-
-        /// <summary>
-        /// Ошибка «не задан подвижный объект для земли под пешкой» уже в логе
-        /// </summary>
-        private bool _noFollowLogged;
 
         /// <summary>
         /// Точки целей текущего чтения — без выделения памяти на каждый кадр
@@ -128,10 +109,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
                     if (TryGetTargetsCenter(true, out var enemy))
                         return enemy;
                     break;
-                case PawnMovePoint.Floor:
-                    if (TryGetFloorUnder(out var floor))
-                        return floor;
-                    break;
             }
 
             return transform.position;
@@ -148,8 +125,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
 
         /// <summary>
         /// Отдаёт себя по типу <see cref="IMoveTarget"/>; другие типы — <c>null</c>. Режим
-        /// <see cref="PawnMovePoint.Enemy"/> без целей на поле, режим <see cref="PawnMovePoint.Floor"/> без пешки в слоте —
-        /// <c>null</c>
+        /// <see cref="PawnMovePoint.Enemy"/> без целей на поле — <c>null</c>
         /// </summary>
         public T GetData<T>() where T : class
         {
@@ -157,35 +133,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
                 return null;
             if (point == PawnMovePoint.Enemy && !TryGetTargetsCenter(true, out _))
                 return null;
-            if (point == PawnMovePoint.Floor && !TryGetFloorUnder(out _))
-                return null;
             return this as T;
-        }
-
-        /// <summary>
-        /// Земля под пешкой: X и Z — от <see cref="follow"/>, Y — пол слота бойца. Пешки нет в слоте — <c>false</c>;
-        /// <see cref="follow"/> не задан — ошибка в лог один раз и <c>false</c>
-        /// </summary>
-        private bool TryGetFloorUnder(out Vector3 position)
-        {
-            position = Vector3.zero;
-            if (follow == null)
-            {
-                if (!_noFollowLogged)
-                {
-                    _noFollowLogged = true;
-                    Debug.LogError($"[PawnMovePointSource] «{name}»: не задан подвижный объект пешки — земли под ней нет.", this);
-                }
-
-                return false;
-            }
-
-            var floor = Data == null ? null : BattleShowBus.GetFloorPoint(Data.Pawn);
-            if (floor == null)
-                return false;
-            position = follow.position;
-            position.y = floor.position.y;
-            return true;
         }
 
         /// <summary>
@@ -247,8 +195,6 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Handlers.Pawns
                                     "место покоя. Цели выводит поле в начале атаки, источник их только читает.",
             PawnMovePoint.Enemy => "Точка врага на полу: среднее мест, где стоят пешки целей последнего применения " +
                                    "бойца. Целей на поле нет — точка не отдаётся (кость Spine остаётся в позе анимации).",
-            PawnMovePoint.Floor => "Земля под пешкой: X и Z — от подвижного объекта пешки (Follow), Y — пол её слота. " +
-                                   "Пешки нет в слоте — точка не отдаётся (кость Spine остаётся в позе анимации).",
             _ => string.Empty
         }) + (aboveScreen ? " Сдвиг: над верхним краем экрана — Y = верх корневой канвы + запас." : string.Empty);
     }

@@ -71,6 +71,14 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         internal static LogicConditions GetConditions(TraitInstance ability, SlotLogic logic) =>
             GetComposition(ability).GetConditions(logic);
 
+        /// <summary>Слоты поведения способности, по порядку</summary>
+        /// <param name="ability">Способность</param>
+        /// <exception cref="InvalidOperationException">Черта — не способность</exception>
+        internal static IReadOnlyList<SlotLogic> GetBehaviour(TraitInstance ability) =>
+            TryGetDefinition(ability, out var definition)
+                ? definition.Behaviour.Slots
+                : throw new InvalidOperationException($"{ability} — не способность: такой записи в Database нет.");
+
         /// <summary>Пешка-владелец способности</summary>
         /// <param name="ability">Способность</param>
         /// <exception cref="InvalidOperationException">Владелец — не пешка образца</exception>

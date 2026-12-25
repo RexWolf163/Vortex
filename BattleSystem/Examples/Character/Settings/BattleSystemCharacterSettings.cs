@@ -12,8 +12,8 @@ using Vortex.Unity.DatabaseSystem.Attributes;
 namespace Vortex.BattleSystem.Examples.Character.Settings
 {
     /// <summary>
-    /// Настройки пакета персонажей — одни на проект: ключи классов, формула роста характеристик, врождённые черты и
-    /// стартовые баффы.
+    /// Настройки пакета персонажей — одни на проект: ключи классов, формула роста характеристик, коэффициент здоровья,
+    /// врождённые черты и стартовые баффы.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -28,12 +28,19 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
     [CreateAssetMenu(fileName = nameof(BattleSystemCharacterSettings), menuName = "Vortex/Settings/Battle Character")]
     public sealed partial class BattleSystemCharacterSettings : ScriptableObject, ICoreAsset
     {
+        /// <summary>Наименьший коэффициент здоровья</summary>
+        internal const int MinHealthCoefficient = 1;
+
         [SerializeField, Tooltip("Ключи классов персонажей. Непустой список без пустых строк и повторов; регистр " +
                                  "важен. Переименованный класс нужно выбрать заново в пресетах персонажей.")]
         private List<string> classes = new() { "Soldier", "Guardian", "Trikster", "Support", "Heal", "Mage" };
 
         [SerializeReference, InlineProperty, Tooltip("Формула роста — одна на все характеристики; обязательна.")]
         private GrowthFormula growthFormula = new LinearGrowthFormula();
+
+        [SerializeField, Min(MinHealthCoefficient), Tooltip("Сколько здоровья даёт единица характеристики «Здоровье»: " +
+                                                            "4 — характеристика 10 это 40 здоровья. Не меньше 1.")]
+        private int healthCoefficient = 4;
 
         [SerializeField, DbRecord(typeof(InnateTraitDefinition), RecordTypes.Singleton),
          Tooltip("Врождённые черты всех персонажей, героев и мобов. Без пустых строк и повторов; может быть пустым.")]
@@ -52,6 +59,12 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
 
         /// <summary>Формула роста задана: слот заполнен и тип формулы найден</summary>
         internal bool HasGrowthFormula => growthFormula != null;
+
+        /// <summary>Сколько здоровья даёт единица характеристики «Здоровье»</summary>
+        internal int HealthCoefficient => healthCoefficient;
+
+        /// <summary>Коэффициент здоровья допустим: не меньше 1</summary>
+        internal bool HasValidHealthCoefficient => healthCoefficient >= MinHealthCoefficient;
 
         /// <summary>Guid врождённых черт в порядке настройки — одни на всех персонажей</summary>
         internal IReadOnlyList<string> InnateTraits => innateTraits;

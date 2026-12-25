@@ -27,7 +27,8 @@ namespace Vortex.BattleSystem.Examples.Character.Model
     [Serializable]
     public sealed class CharacterComposition
     {
-        [SerializeField, Tooltip("Рост максимума здоровья; K не меньше 1.")]
+        [SerializeField, Tooltip("Рост характеристики «Здоровье»; K не меньше 1. Максимум здоровья в бою — её " +
+                                 "значение, умноженное на коэффициент здоровья из настроек персонажей.")]
         private CharacterGrowth health = new();
 
         [SerializeField, Tooltip("Рост максимума маны.")]
@@ -55,7 +56,7 @@ namespace Vortex.BattleSystem.Examples.Character.Model
         [SerializeReference, Tooltip("Данные других пакетов; каждого типа — не больше одного.")]
         private List<CharacterPresetExtension> extensions = new();
 
-        /// <summary>Рост максимума здоровья</summary>
+        /// <summary>Рост характеристики «Здоровье», без коэффициента здоровья</summary>
         internal CharacterGrowth Health => health;
 
         /// <summary>Рост максимума маны</summary>

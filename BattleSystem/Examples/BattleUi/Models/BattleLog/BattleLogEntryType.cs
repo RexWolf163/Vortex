@@ -2,7 +2,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Models.BattleLog
 {
     /// <summary>
     /// Вид события боя в журнале. Ключ фразы пункта — имя вида; у удара и итога — с уточнением через точку
-    /// (<c>Hit.Damage</c>, <c>BattleResult.Win</c>)
+    /// (<c>Hit.Damage</c>, <c>BattleResult.Win</c>). Порядок значений хранится в префабах панелей: новые — только в конец
     /// </summary>
     public enum BattleLogEntryType
     {

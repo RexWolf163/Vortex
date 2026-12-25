@@ -38,8 +38,9 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
     /// хэндлеры слоя состояния) — это минимальная длительность анимации. Вызов закрывает текущий запрос и открывает
     /// следующий.</item>
     /// <item>Очередь пуста: после Disappear — Hidden (пешка ушла с поля), после прочих разовых состояний — возврат в
-    /// покой; оба тоже ждут <see cref="CompleteAnimation"/> (минимальная длительность покоя между действиями); после
-    /// покоя или Hidden пешка остаётся в нём без ожидания — новый запрос выполняется сразу.</item>
+    /// покой; оба тоже ждут <see cref="CompleteAnimation"/> (минимальная длительность покоя между действиями). После
+    /// покоя он сверяется ещё раз: сменился, пока прежний ждал в очереди, — переход в новый; тот же покой или Hidden —
+    /// пешка остаётся в нём без ожидания, новый запрос выполняется сразу.</item>
     /// <item>То же состояние подряд проигрывается заново.</item>
     /// <item>Удерживаемый запрос (<see cref="Appear"/> с <c>hold</c>) стоит в очереди, но не начинается, пока его не
     /// отпустят (<see cref="ReleaseAppear"/>): очередь на нём останавливается, запросы за ним ждут. Так появление при
@@ -218,9 +219,9 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         /// <summary>
         /// Анимация текущего состояния закончилась — для хэндлеров слоя состояния. Текущий запрос закрывается и
         /// открывается следующий; очередь пуста — после Disappear в Hidden, после прочих разовых состояний в состояние
-        /// покоя (<see cref="RestState"/>: Idle, Active, Ready или Knockout; тоже ждут этого вызова), после покоя или
-        /// Hidden — пешка остаётся в нём. Выполняется в конце кадра: вызов из включения слоя не переключает
-        /// свитчер внутри его переключения. Текущего запроса нет — ничего
+        /// покоя (<see cref="RestState"/>: Idle, Active, Ready или Knockout; тоже ждут этого вызова), после покоя — в
+        /// новый, если он сменился; тот же покой или Hidden — пешка остаётся в нём. Выполняется в конце кадра: вызов из
+        /// включения слоя не переключает свитчер внутри его переключения. Текущего запроса нет — ничего
         /// </summary>
         public void CompleteAnimation()
         {
@@ -236,13 +237,16 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
 
                 _playing = null;
                 DropClosedAttacks();
-                // Очередь пуста: после ухода — в Hidden, после прочих разовых — в покой (Idle, Active, Ready или
-                // Knockout; все — запросы, ждут CompleteAnimation); после покоя или Hidden — остаётся в нём
-                if (_queue.Count == 0 && !IsRest(playing.State) && playing.State != PlayerPawnState.Hidden)
-                    _queue.Add(new Request
-                    {
-                        State = playing.State == PlayerPawnState.Disappear ? PlayerPawnState.Hidden : RestState()
-                    });
+                // Очередь пуста: после ухода — в Hidden, после прочих — в покой (Idle, Active, Ready или Knockout; все —
+                // запросы, ждут CompleteAnimation); уже в нужном покое или в Hidden — остаётся. После покоя сверка
+                // нужна тоже: пока он ждал в очереди, ход мог смениться, а CheckRest при непустой очереди не решает
+                if (_queue.Count == 0 && playing.State != PlayerPawnState.Hidden)
+                {
+                    var next = playing.State == PlayerPawnState.Disappear ? PlayerPawnState.Hidden : RestState();
+                    if (next != playing.State)
+                        _queue.Add(new Request { State = next });
+                }
+
                 Advance();
                 playing.Done.TrySetResult();
             }, this);

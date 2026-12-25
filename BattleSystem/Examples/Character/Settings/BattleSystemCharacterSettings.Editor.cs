@@ -13,8 +13,8 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
 {
     /// <summary>
     /// Редакторная часть настроек персонажей: классы для списка выбора, самопроверка (один ассет в папках
-    /// <c>Resources</c>, список классов, формула роста, врождённые черты, стартовые баффы) и её показ под полями. Данные
-    /// не меняет.
+    /// <c>Resources</c>, список классов, формула роста, коэффициент здоровья, врождённые черты, стартовые баффы) и её
+    /// показ под полями. Данные не меняет.
     /// </summary>
     public sealed partial class BattleSystemCharacterSettings : ISelfCheck
     {
@@ -63,6 +63,9 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
                 issues.AddNested(nameof(growthFormula), growthFormula);
             else
                 issues.Add(Error(nameof(growthFormula), NoFormulaProblem));
+            if (!HasValidHealthCoefficient)
+                issues.Add(Error(nameof(healthCoefficient),
+                    $"Коэффициент здоровья — {healthCoefficient}, нужно не меньше {MinHealthCoefficient}."));
 
             for (var i = 0; i < innateTraits.Count; i++)
                 if (InnateTraitProblem(i) is { } problem)

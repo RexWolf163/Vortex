@@ -12,12 +12,18 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         /// <param name="logic">Тип логики, которая его назвала</param>
         /// <param name="number">Число ×100</param>
         /// <param name="effect">Эффект баффа; число не от баффа — <see cref="BuffEffect.None"/></param>
+        /// <param name="governedEffect">
+        /// Эффект баффа, на наложение которого действует условие; не условие или логика под ним бафф не накладывает —
+        /// <see cref="BuffEffect.None"/>
+        /// </param>
         /// <exception cref="ArgumentNullException">Нет типа логики</exception>
-        public AbilityValue(Type logic, long number, BuffEffect effect = BuffEffect.None)
+        public AbilityValue(Type logic, long number, BuffEffect effect = BuffEffect.None,
+            BuffEffect governedEffect = BuffEffect.None)
         {
             Logic = logic ?? throw new ArgumentNullException(nameof(logic));
             Number = number;
             Effect = effect;
+            GovernedEffect = governedEffect;
         }
 
         /// <summary>Тип логики способности; у чисел баффа — логики баффа</summary>
@@ -25,6 +31,12 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
 
         /// <summary>Эффект баффа; число не от баффа — <see cref="BuffEffect.None"/></summary>
         public BuffEffect Effect { get; }
+
+        /// <summary>
+        /// К чему относится число условия (шанса, уклонения): эффект баффа, который накладывает логика под ним. Не
+        /// условие или бафф под ним не накладывается — <see cref="BuffEffect.None"/>
+        /// </summary>
+        public BuffEffect GovernedEffect { get; }
 
         /// <summary>Число ×100</summary>
         public long Number { get; }

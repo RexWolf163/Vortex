@@ -13,7 +13,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
 {
     /// <summary>
     /// Индекс префабов пешек: id записи персонажа → AssetReference. Строится один раз за запуск, на готовности Database, из
-    /// <see cref="PrefabBinder"/>-ассетов по label из настроек (<see cref="BattleSystemBattleUiSettings.PawnPrefabLabel"/>).
+    /// списков <see cref="PrefabBinder"/> в настройках (<see cref="BattleSystemBattleUiSettings.PawnBinders"/>).
     /// Сами префабы здесь НЕ хранятся — их держит <c>AssetCache</c> за владельцем, запросившим <see cref="Load"/>
     /// </summary>
     internal static class BattlePawnIndex
@@ -22,7 +22,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
 
         /// <summary>
         /// Готовность индекса. Источник завершения, а не задача: его можно ждать сколько угодно раз, в том числе
-        /// пока индекс ещё строится
+        /// до построения
         /// </summary>
         private static UniTaskCompletionSource _ready = new();
 
@@ -90,44 +90,35 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void AttachOnStart() => Database.OnInit += Build;
 
-        private static void Build() =>
-            BuildAsync(BattleSystemBattleUiSettings.Load().PawnPrefabLabel, _ready).Forget(Debug.LogException);
-
         /// <summary>
-        /// Построение с отметкой готовности: ошибка логируется и передаётся ожидающим.
-        /// НЕ привязано к токену представления: операция короткая, наполняет статический индекс
+        /// Построение с отметкой готовности: ошибка логируется и передаётся ожидающим
         /// </summary>
-        private static async UniTask BuildAsync(string label, UniTaskCompletionSource ready)
+        private static void Build()
         {
             try
             {
-                await LoadLinksAsync(label);
-                ready.TrySetResult();
+                ReadLinks(BattleSystemBattleUiSettings.Load().PawnBinders);
+                _ready.TrySetResult();
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
-                ready.TrySetException(e);
+                _ready.TrySetException(e);
             }
         }
 
         /// <summary>
-        /// Грузит все <see cref="PrefabBinder"/> по label и пишет их (id, AssetReference) в индекс. Handle на биндеры
-        /// освобождается сразу — AssetReference внутри валидны без удержания биндеров
+        /// Пишет строки списков (id, AssetReference) в индекс
         /// </summary>
-        /// <exception cref="InvalidOperationException">Label не задан</exception>
-        private static async UniTask LoadLinksAsync(string label)
+        /// <exception cref="InvalidOperationException">Списков нет</exception>
+        private static void ReadLinks(PrefabBinder[] binders)
         {
-            if (string.IsNullOrWhiteSpace(label))
-                throw new InvalidOperationException("[BattlePawnIndex] Label префабов пешек в настройках боя не задан.");
+            if (binders.Length == 0)
+                throw new InvalidOperationException("[BattlePawnIndex] Списки префабов пешек в настройках боя не заданы.");
 
-            var handle = Addressables.LoadAssetsAsync<PrefabBinder>(label,
-                p =>
-                {
-                    foreach (var bind in p.List) Links.AddNew(bind.Id, bind.Prefab);
-                });
-            await handle.ToUniTask();
-            if (handle.IsValid()) Addressables.Release(handle);
+            foreach (var binder in binders)
+            foreach (var bind in binder.List)
+                Links.AddNew(bind.Id, bind.Prefab);
         }
     }
 }

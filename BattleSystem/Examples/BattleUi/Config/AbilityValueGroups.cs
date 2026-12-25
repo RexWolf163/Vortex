@@ -29,8 +29,8 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Config
 
 #if UNITY_EDITOR
         /// <summary>
-        /// Самопроверка для Data Tests: пустой ключ и его повтор, вид числа без <c>{0}</c>, логика, которой нет, и число,
-        /// которое входит в группы дважды
+        /// Самопроверка для Data Tests: пустой ключ и его повтор, вид числа без <c>{0}</c>, логика или условие, которых
+        /// нет, и число, которое входит в группы дважды
         /// </summary>
         public IReadOnlyList<SelfCheckIssue> SelfCheck()
         {
@@ -38,6 +38,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Config
             var keys = new HashSet<string>();
             var used = new HashSet<string>();
             var logics = AbilityValueGroup.Link.GetLogics();
+            var conditions = AbilityValueGroup.GetConditions();
             for (var i = 0; i < groups.Length; i++)
             {
                 var group = groups[i];
@@ -49,6 +50,14 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Config
                     Report($"Повтор ключа «{group.Key}»: в описании берётся первая группа.");
                 if (!group.Template.Contains("{0}"))
                     Report($"Вид числа «{group.Template}» без {{0}}: число не выводится.");
+                if (!string.IsNullOrEmpty(group.Condition))
+                {
+                    if (!conditions.ContainsValue(group.Condition))
+                        Report($"Условия «{group.Condition}» нет.");
+                    if (!group.ConditionTemplate.Contains("{0}"))
+                        Report($"Вид числа условия «{group.ConditionTemplate}» без {{0}}: число не выводится.");
+                }
+
                 foreach (var link in group.Links)
                 {
                     if (!logics.Contains(link.Logic))

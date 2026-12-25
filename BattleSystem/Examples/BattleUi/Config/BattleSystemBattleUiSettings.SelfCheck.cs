@@ -5,8 +5,8 @@ using Vortex.Unity.DataTestsSystem.SelfCheck;
 namespace Vortex.BattleSystem.Examples.BattleUi.Config
 {
     /// <summary>
-    /// Самопроверка настроек показа боя для Data Tests: один ассет в папках <c>Resources</c>, префаб поля и label
-    /// заданы. Данные не меняет.
+    /// Самопроверка настроек показа боя для Data Tests: один ассет в папках <c>Resources</c>, префаб поля и списки
+    /// пешек заданы. Данные не меняет.
     /// </summary>
     public sealed partial class BattleSystemBattleUiSettings : ISelfCheck
     {
@@ -18,9 +18,13 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Config
             if (view == null)
                 issues.Add(new SelfCheckIssue(nameof(view), SelfCheckIssueKind.Error,
                     "Префаб поля боя не задан: окно боя откроется пустым."));
-            if (string.IsNullOrEmpty(pawnPrefabLabel))
-                issues.Add(new SelfCheckIssue(nameof(pawnPrefabLabel), SelfCheckIssueKind.Error,
-                    "Label списков «персонаж → префаб пешки» не задан: бой не начнётся."));
+            if (pawnBinders.Length == 0)
+                issues.Add(new SelfCheckIssue(nameof(pawnBinders), SelfCheckIssueKind.Error,
+                    "Списки «персонаж → префаб пешки» не заданы: бой не начнётся."));
+            for (var i = 0; i < pawnBinders.Length; i++)
+                if (pawnBinders[i] == null)
+                    issues.Add(new SelfCheckIssue($"{nameof(pawnBinders)}[{i}]", SelfCheckIssueKind.Error,
+                        "Список «персонаж → префаб пешки» не выбран: бой не начнётся."));
             return issues;
         }
     }

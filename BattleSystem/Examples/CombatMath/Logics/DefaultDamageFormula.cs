@@ -37,8 +37,8 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Logics
         /// <summary>Делитель готового урона, 10⁶: урон и два сопротивления — по 10²</summary>
         private const decimal ResistedDivisor = FixedPoint.Scale * PercentFactor.One * PercentFactor.One;
 
-        [SerializeField, Tooltip("Коэффициент ×100: 10 — это 0,1. Больше 0.")]
-        private int coefficient = 10;
+        [SerializeField, Tooltip("Коэффициент ×100: 100 — это 1, урон равен силе; 10 — это 0,1. Больше 0.")]
+        private int coefficient = 100;
 
         /// <summary>Описание правила с текущим коэффициентом</summary>
         public override string Description =>

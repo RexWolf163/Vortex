@@ -228,12 +228,12 @@ Rules only calculate: the operation collects numbers from pawns and passes them 
 
 | Rule | Calculation | Parameter |
 |---|---|---|
-| `DefaultDamageFormula` | floor(0.1 × power × multiplier × share × crit multiplier × (1 + type boost) × (1 + any boost) × (1 − type resistance) × (1 − any resistance)); each bracket is not below 0. Ready damage: floor(damage × the same two resistance brackets) | `coefficient` = 10 (×100), above 0 |
+| `DefaultDamageFormula` | floor(coefficient × power × multiplier × share × crit multiplier × (1 + type boost) × (1 + any boost) × (1 − type resistance) × (1 − any resistance)); each bracket is not below 0. Ready damage: floor(damage × the same two resistance brackets) | `coefficient` = 100 (×100, that is 1: without multipliers damage equals power), above 0 |
 | `DefaultDodgeChanceFormula` | floor(luck × 0.5) + additions + adjustment | `coefficient` = 50 (×100), not below 0 |
 | `DefaultCritChanceFormula` | standard chance + additions + adjustment; luck is not used | `standardChance` = 5 (whole percents), from 0 to 100 |
 | `DefaultChanceCheck` | one 100-sided die: "yes" if the result is not above the chance | — |
 
-Damage example: power 200, multiplier 1.5, share 100%, no crit, type boost 20%, any-damage resistance 10% — 0.1 × 200 × 1.5 × 1.2 × 0.9 = 32.4, the answer is 32 units (3200). With a ×1.5 crit — 48.6, the answer is 48.
+Damage example: power 25, multiplier 1.5, share 100%, no crit, type boost 20%, any-damage resistance 10%, coefficient 1 — 25 × 1.5 × 1.2 × 0.9 = 40.5, the answer is 40 units (4000). With a ×1.5 crit — 60.75, the answer is 60.
 Dodge example: luck 25, addition +5, adjustment −10 — 12 + 5 − 10 = 7%.
 
 ### Modifier keys

@@ -15,7 +15,8 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
         private static readonly Regex KeyPattern = new(@"\{([^{}]+)\}");
 
         /// <summary>
-        /// Блоки способности: группы с иконкой, у которых есть хоть одно число, в порядке групп
+        /// Блоки способности: группы с иконкой, у которых есть хоть одно число, в порядке групп. Бафф группы
+        /// накладывается с её условием (<see cref="AbilityValueGroup.Condition"/>) — в блоке число условия, а не группы
         /// </summary>
         /// <param name="groups">Группы</param>
         /// <param name="values">Числа способности</param>
@@ -28,8 +29,12 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
                 if (group.Icon == null)
                     continue;
                 var numbers = Collect(groups, group, values);
-                if (numbers.Count > 0)
-                    blocks.Add((group, Join(numbers, group.Template, group.IsCollapsed)));
+                if (numbers.Count == 0)
+                    continue;
+                var conditions = values.Where(group.IsCondition).Select(value => value.Number).ToList();
+                blocks.Add((group, conditions.Count > 0
+                    ? Join(conditions, group.ConditionTemplate, group.IsCollapsed)
+                    : Join(numbers, group.Template, group.IsCollapsed)));
             }
 
             return blocks;

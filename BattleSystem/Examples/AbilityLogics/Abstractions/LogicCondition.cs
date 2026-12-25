@@ -36,9 +36,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
         /// <summary>Число годно</summary>
         void IValueRequirement.CheckValues(List<ValueProblem> problems) => CheckValues(problems);
 
-        /// <summary>Число условия</summary>
+        /// <summary>Число условия и эффект баффа, к наложению которого оно относится</summary>
         void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
-            AbilityValuesController.AddWhole(values, this, Percent);
+            AbilityValuesController.AddCondition(values, ability, this);
 
         /// <summary>Источник — любой: в бою условие не исполняется</summary>
         public sealed override Type SourceType => null;
