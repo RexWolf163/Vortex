@@ -55,7 +55,7 @@ Outside the package:
 
 The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` (the **Battle Examples** toggle, ExampleCode section in SDK Settings) and `USING_VORTEX_BATTLE_IMPACTS` (the **Battle Impacts** toggle) define symbols.
 
-Settings — the `BattleSystemBattleSettings` asset in `Resources/Settings`; the editor creates it automatically (menu **Vortex/Settings/Battle Example**).
+Settings — the `BattleSystemBattleSettings` asset; the editor creates it in `Resources/Settings` automatically (menu **Vortex/Settings/Battle Example**). The asset is found by type: any `Resources` subfolder will do, but exactly one asset is required.
 
 ---
 

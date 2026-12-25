@@ -47,7 +47,13 @@ Out of scope:
 
 The assembly compiles only with the `USING_VORTEX_BATTLE_IMPACTS` define — the **Battle Impacts** toggle in SDK Settings (`DefineSettings/SdkSettings.BattleImpacts.cs`; it gates BattleTraits and the battle example as well). Without the define the assembly is stripped entirely.
 
-Settings asset: `Resources/Settings/BattleSystemImpactRulesSettings` (menu **Vortex/Settings/Battle Base**); with the toggle on, the editor creates it by itself. Without it, registering the list of available pawns throws.
+Settings asset: `BattleSystemImpactRulesSettings` (menu **Vortex/Settings/Battle Base**); with the toggle on, the editor creates it in `Resources/Settings` by itself. Without it, registering the list of available pawns throws.
+
+The asset is found by type (`SettingsAssetFinder`); packages on top of the base use the same search:
+
+- any subfolder of any `Resources` folder will do, the file name does not matter;
+- exactly one asset is required: with none or several, no asset is returned and the error states the reason;
+- the found asset is remembered until the end of the session; in the editor — until project files change.
 
 ---
 
@@ -131,6 +137,7 @@ BasePawn (abstract)                 — ImpactWave participant and source: param
   PawnCapsule, *Reaction (Execution) — pawn capsule and base reactions (apply and remove effects, validator)
 SlotLogic (abstract)                — slot logic; ILogicCarrier — logic carrier; IModifierSource — modifier source
 BattleSystemImpactRulesSettings     — priority scale, validator, signature chain limit, call kind catalog, tag dictionary
+SettingsAssetFinder (static)        — finds a settings asset by type, once per session
 ```
 
 Values are changed only by ImpactWave; the carrier set and membership — only by base commands and the delegate.

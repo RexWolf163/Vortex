@@ -114,12 +114,14 @@ ImpactWave (ru.vortex.core.impactwave)      — кадры, цепочка, на
 
 Файлы тумблеров компилируются в сборку SdkSettings (через asmref), поэтому тумблер доступен и при выключенной системе.
 
-При включённом тумблере редактор сам создаёт ассеты настроек:
+При включённом тумблере редактор сам создаёт ассеты настроек в `Resources/Settings`:
 
 | Ассет | Меню | Без ассета |
 |---|---|---|
-| `Resources/Settings/BattleSystemImpactRulesSettings` | **Vortex/Settings/Battle Base** | регистрация списка доступных пешек бросает исключение |
-| `Resources/Settings/BattleSystemTraitsSettings` | **Vortex/Settings/Battle Traits** | первый запуск способности, ставящий шаг, бросает исключение |
+| `BattleSystemImpactRulesSettings` | **Vortex/Settings/Battle Base** | регистрация списка доступных пешек бросает исключение |
+| `BattleSystemTraitsSettings` | **Vortex/Settings/Battle Traits** | первый запуск способности, ставящий шаг, бросает исключение |
+
+Все ассеты настроек боя, в том числе у пакетов образца, ищутся по типу: подпапка `Resources` и имя файла не важны. Ассет каждого типа нужен ровно один: два ассета — такая же ошибка, как ни одного. Найденный запоминается до конца сессии.
 
 Пресеты черт создаются через **Database/Battle/Buff Trait** и **Database/Battle/Ability Trait**.
 

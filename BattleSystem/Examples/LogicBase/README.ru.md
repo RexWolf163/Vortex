@@ -43,9 +43,9 @@
 
 Сборка компилируется только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` и `USING_VORTEX_BATTLE_IMPACTS`.
 
-**Обязательная настройка:** в ассете настроек основы `Resources/Settings/BattleSystemImpactRulesSettings` поставить в слот **Validator** логику `ResourceLimitValidator` с приоритетом 0. Пустой слот выключает правило лимита ресурса молча — его показывает проверка данных **Battle** ([DataTests](../DataTests/README.ru.md)).
+**Обязательная настройка:** в ассете настроек основы `BattleSystemImpactRulesSettings` поставить в слот **Validator** логику `ResourceLimitValidator` с приоритетом 0. Пустой слот выключает правило лимита ресурса молча — его показывает проверка данных **Battle** ([DataTests](../DataTests/README.ru.md)).
 
-Настройки пакета — ассет `Resources/Settings/BattleSystemLogicBaseSettings`; редактор создаёт его сам (меню **Vortex/Settings/Battle Logic Base**).
+Настройки пакета — ассет `BattleSystemLogicBaseSettings`; редактор сам создаёт его в `Resources/Settings` (меню **Vortex/Settings/Battle Logic Base**). Ассет ищется по типу: подходит любая подпапка `Resources`, но ассет нужен ровно один.
 
 ---
 

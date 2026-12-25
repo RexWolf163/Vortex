@@ -66,7 +66,7 @@ internal sealed class PawnExtensionsCheck : IBattleCheckPart
 
     public void Run(BattleCheckRun run)
     {
-        if (!run.TryLoadSettings<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath, out var asset))
+        if (!run.TryLoadSettings<BattleSystemBattleSettings>(out var asset))
             return;
 
         var hasAny = asset.PawnExtensions.Count > 0;
@@ -82,7 +82,7 @@ internal sealed class PawnExtensionsCheck : IBattleCheckPart
 |---|---|
 | `FindPresets(types)` | paths of presets of the exact types, without excluded folders |
 | `Load<T>(paths)` | loads presets one by one, shows progress, handles cancellation |
-| `TryLoadSettings<T>(path, out asset)` | loads a settings asset; if it is missing, adds the "no settings asset" finding itself |
+| `TryLoadSettings<T>(out asset)` | finds a settings asset by type; if there is none or several, adds the "no settings asset" finding itself |
 | `Locate(asset, property)` | the location of a finding in a settings asset |
 | `Add(location, target, category, details)` | adds a finding |
 
@@ -95,7 +95,7 @@ The window shows the titles in Russian; they are given in parentheses.
 | Kind | Severity | Condition | Rule |
 |---|---|---|---|
 | OK | ok | no violations | all |
-| No settings asset («Нет ассета настроек») | error | the base, traits or battle settings asset is not found in Resources | all settings rules |
+| No settings asset («Нет ассета настроек») | error | the base, traits or battle settings asset is not found in the `Resources` folders, or there are several | all settings rules |
 | Ability composed incorrectly («Способность собрана неверно») | error | the ability composition breaks battle rules; one finding per violation | `AbilityCompositionCheck` |
 | Composition does not see the logic's target kind («Состав не видит вида цели логики») | error | a logic has a target kind field, but the kind does not get into the ability composition | `AbilityCompositionCheck` |
 | Record database not reloaded («База записей не перечитана») | warning | a run in Play Mode: buffs are judged by the database the game has loaded | `AbilityCompositionCheck` |
@@ -136,7 +136,7 @@ DataTests/
 
 - Rules run in the order of the `Parts` list; they keep no state between runs and do not change assets.
 - The record database is reloaded before abilities are scanned if there is at least one ability preset; in Play Mode it is not.
-- A missing settings asset gives one finding per run, even if several rules need it.
+- A settings asset that is missing or not the only one gives one finding per run, even if several rules need it.
 - The report shows the number of distinct files scanned.
 - A repeated problem kind Id throws when the report is assembled.
 

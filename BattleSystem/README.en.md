@@ -114,12 +114,14 @@ Some sample packages need more:
 
 The toggle files compile into the SdkSettings assembly (via asmref), so a toggle stays available while the system is off.
 
-With the toggle on, the editor creates the settings assets by itself:
+With the toggle on, the editor creates the settings assets in `Resources/Settings` by itself:
 
 | Asset | Menu | Without the asset |
 |---|---|---|
-| `Resources/Settings/BattleSystemImpactRulesSettings` | **Vortex/Settings/Battle Base** | registering the list of available pawns throws |
-| `Resources/Settings/BattleSystemTraitsSettings` | **Vortex/Settings/Battle Traits** | the first ability launch that places a step throws |
+| `BattleSystemImpactRulesSettings` | **Vortex/Settings/Battle Base** | registering the list of available pawns throws |
+| `BattleSystemTraitsSettings` | **Vortex/Settings/Battle Traits** | the first ability launch that places a step throws |
+
+All battle settings assets, including those of the sample packages, are found by type: the `Resources` subfolder and the file name do not matter. Exactly one asset of each type is required: two assets are the same error as none. The found asset is remembered until the end of the session.
 
 Trait presets are created via **Database/Battle/Buff Trait** and **Database/Battle/Ability Trait**.
 

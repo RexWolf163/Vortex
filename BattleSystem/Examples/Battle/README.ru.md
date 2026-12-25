@@ -55,7 +55,7 @@
 
 Сборка компилируется только с define-символами `USING_VORTEX_EXAMPLES_BATTLE` (тумблер **Battle Examples**, раздел ExampleCode в SDK Settings) и `USING_VORTEX_BATTLE_IMPACTS` (тумблер **Battle Impacts**).
 
-Настройки — ассет `BattleSystemBattleSettings` в `Resources/Settings`; редактор создаёт его сам (меню **Vortex/Settings/Battle Example**).
+Настройки — ассет `BattleSystemBattleSettings`; редактор сам создаёт его в `Resources/Settings` (меню **Vortex/Settings/Battle Example**). Ассет ищется по типу: подходит любая подпапка `Resources`, но ассет нужен ровно один.
 
 ---
 

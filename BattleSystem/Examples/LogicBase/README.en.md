@@ -43,9 +43,9 @@ Outside the package:
 
 The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
-**Required setup:** in the base settings asset `Resources/Settings/BattleSystemImpactRulesSettings`, put the `ResourceLimitValidator` logic into the **Validator** slot with priority 0. An empty slot silently turns the resource limit rule off — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports it.
+**Required setup:** in the base settings asset `BattleSystemImpactRulesSettings`, put the `ResourceLimitValidator` logic into the **Validator** slot with priority 0. An empty slot silently turns the resource limit rule off — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports it.
 
-Package settings — the `Resources/Settings/BattleSystemLogicBaseSettings` asset; the editor creates it by itself (menu **Vortex/Settings/Battle Logic Base**).
+Package settings — the `BattleSystemLogicBaseSettings` asset; the editor creates it in `Resources/Settings` by itself (menu **Vortex/Settings/Battle Logic Base**). The asset is found by type: any `Resources` subfolder will do, but exactly one asset is required.
 
 ---
 

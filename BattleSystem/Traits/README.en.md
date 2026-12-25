@@ -44,7 +44,7 @@ Out of scope:
 - `ru.vortex.unity.datatests.selfcheck` — editor self-checks
 - Odin Inspector — preset and settings editors
 
-The assembly compiles only with the `USING_VORTEX_BATTLE_IMPACTS` define — the **Battle Impacts** toggle in SDK Settings (it gates the base as well). When the toggle is on, the editor creates `Resources/Settings/BattleSystemTraitsSettings` (menu **Vortex/Settings/Battle Traits**) by itself. Without the asset the first ability launch that places a step throws.
+The assembly compiles only with the `USING_VORTEX_BATTLE_IMPACTS` define — the **Battle Impacts** toggle in SDK Settings (it gates the base as well). When the toggle is on, the editor creates the `BattleSystemTraitsSettings` asset in `Resources/Settings` (menu **Vortex/Settings/Battle Traits**) by itself. The asset is found by type: any `Resources` subfolder will do, but exactly one asset is required. With none or several, the first ability launch that places a step throws.
 
 ---
 
@@ -190,4 +190,4 @@ Trait field values change only through ImpactWave frames and restore; the trait 
 | Launch from a logic (counterattack) | a sub-action of the initiator's wave; "completed" when the whole wave is computed |
 | Simultaneous launches of one ability | allowed; told apart only by the launch object |
 | Restore when a base fill fails mid-way | exception to the caller; already filled traits stay — discard the pawn |
-| Package settings asset missing | the first launch that places a step throws |
+| Package settings asset missing, or several of them | the first launch that places a step throws |

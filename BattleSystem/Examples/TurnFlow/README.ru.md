@@ -47,7 +47,7 @@
 
 Пакет запускается сам на старте сессии: регистрирует обработчик ходов и поставщики в бою и подписывается на его события. Вызывать ничего не нужно.
 
-Обязательная настройка: в ассете `BattleSystemBattleSettings` (`Resources/Settings`) выбрать формулу отсчёта, например `DefaultCountdownFormula`. Без формулы настройки боя недопустимы — бой не стартует. Виды обращения `example.countdown.set`, `example.time.advance`, `example.turn.start`, `example.turn.end` должны быть в каталоге видов настроек основы.
+Обязательная настройка: в ассете настроек боя `BattleSystemBattleSettings` выбрать формулу отсчёта, например `DefaultCountdownFormula`. Без формулы настройки боя недопустимы — бой не стартует. Виды обращения `example.countdown.set`, `example.time.advance`, `example.turn.start`, `example.turn.end` должны быть в каталоге видов настроек основы.
 
 ---
 

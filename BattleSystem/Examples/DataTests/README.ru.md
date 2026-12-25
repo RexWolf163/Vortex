@@ -66,7 +66,7 @@ internal sealed class PawnExtensionsCheck : IBattleCheckPart
 
     public void Run(BattleCheckRun run)
     {
-        if (!run.TryLoadSettings<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath, out var asset))
+        if (!run.TryLoadSettings<BattleSystemBattleSettings>(out var asset))
             return;
 
         var hasAny = asset.PawnExtensions.Count > 0;
@@ -82,7 +82,7 @@ internal sealed class PawnExtensionsCheck : IBattleCheckPart
 |---|---|
 | `FindPresets(types)` | пути пресетов точных типов, без исключённых папок |
 | `Load<T>(paths)` | загружает пресеты по одному, показывает прогресс, обрабатывает отмену |
-| `TryLoadSettings<T>(path, out asset)` | загружает ассет настроек; если его нет — сама ставит находку «Нет ассета настроек» |
+| `TryLoadSettings<T>(out asset)` | находит ассет настроек по типу; если его нет или их несколько — сама ставит находку «Нет ассета настроек» |
 | `Locate(asset, property)` | место находки в ассете настроек |
 | `Add(location, target, category, details)` | дописывает находку |
 
@@ -93,7 +93,7 @@ internal sealed class PawnExtensionsCheck : IBattleCheckPart
 | Вид | Тяжесть | Условие | Правило |
 |---|---|---|---|
 | OK | норма | нарушений нет | все |
-| Нет ассета настроек | ошибка | ассет настроек основы, черт или боя не найден в Resources | все правила настроек |
+| Нет ассета настроек | ошибка | ассет настроек основы, черт или боя не найден в папках `Resources` или их несколько | все правила настроек |
 | Способность собрана неверно | ошибка | состав способности нарушает правила боя; по находке на нарушение | `AbilityCompositionCheck` |
 | Состав не видит вида цели логики | ошибка | у логики есть поле вида цели, но в состав способности он не попадает | `AbilityCompositionCheck` |
 | База записей не перечитана | предупреждение | прогон в Play Mode: о баффах судим по базе, загруженной игрой | `AbilityCompositionCheck` |
@@ -134,7 +134,7 @@ DataTests/
 
 - Правила идут по порядку списка `Parts`; состояния между прогонами не хранят, ассеты не меняют.
 - Перед обходом способностей база записей перечитывается, если есть хотя бы один пресет способности; в Play Mode — нет.
-- Ассет настроек, которого нет, даёт одну находку за прогон, даже если он нужен нескольким правилам.
+- Ассет настроек, которого нет или который не один, даёт одну находку за прогон, даже если он нужен нескольким правилам.
 - В отчёте указано число разных просмотренных файлов.
 - Повторный Id вида проблемы — исключение при сборке отчёта.
 

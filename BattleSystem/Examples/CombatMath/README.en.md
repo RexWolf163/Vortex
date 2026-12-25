@@ -48,7 +48,7 @@ Outside the package:
 
 The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
-**Required setup:** in the battle settings asset `Resources/Settings/BattleSystemBattleSettings`, add the combat math element (`CombatMathSettings`) to the **Extensions** list. A new element works right away: the `kinetic` damage type, a 150% crit multiplier and four bundled rules. Without it the battle starts, but the first calculation throws — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports this in advance.
+**Required setup:** in the battle settings asset `BattleSystemBattleSettings`, add the combat math element (`CombatMathSettings`) to the **Extensions** list. A new element works right away: the `kinetic` damage type, a 150% crit multiplier and four bundled rules. Without it the battle starts, but the first calculation throws — the **Battle** data check ([DataTests](../DataTests/README.en.md)) reports this in advance.
 
 ---
 

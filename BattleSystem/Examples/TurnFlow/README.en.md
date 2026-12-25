@@ -47,7 +47,7 @@ The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VO
 
 The package starts itself at session start: it registers the turn handler and the providers in the battle and subscribes to its events. Nothing needs to be called.
 
-Required setup: in the `BattleSystemBattleSettings` asset (`Resources/Settings`) pick a countdown formula, for example `DefaultCountdownFormula`. Without a formula the battle settings are invalid — no battle starts. The call kinds `example.countdown.set`, `example.time.advance`, `example.turn.start`, `example.turn.end` must be in the call kind catalog of the base settings.
+Required setup: in the battle settings asset `BattleSystemBattleSettings` pick a countdown formula, for example `DefaultCountdownFormula`. Without a formula the battle settings are invalid — no battle starts. The call kinds `example.countdown.set`, `example.time.advance`, `example.turn.start`, `example.turn.end` must be in the call kind catalog of the base settings.
 
 ---
 
