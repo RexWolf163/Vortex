@@ -11,7 +11,7 @@
 
 ## Purpose
 
-The battle pawn of the battle sample: a calculation participant on top of BattleImpactRules and BattleTraits with a fixed parameter map, a name and a class key. The package creates a pawn for battle from character data or from a save, prepares it for battle, takes its state and keeps its battle position.
+The battle pawn of the battle sample: a calculation participant on top of BattleImpactRules and BattleTraits with a fixed parameter map, a name, a class key and a level. The package creates a pawn for battle from character data or from a save, prepares it for battle, takes its state and keeps its battle position.
 
 Features:
 
@@ -19,7 +19,7 @@ Features:
 - **Birth**: creation from character data (`PawnBirthData`) resolving traits by GUID, then preparation attaching the traits
 - **Load**: creation from a save (`PawnSaveData`) restoring the traits, then preparation
 - **State taking** — `PawnSaveData` for the battle save and for transfer back to the character
-- **Predicates** "dead" and "blocked", position recalculation with a change event
+- **Predicates** "dead" and "blocked", expected and real, position recalculation with a change event
 - **Moment values** — free parameters for ability logics
 - **Extensions** (`IPawnExtension`) — data models of other mechanics that live on the pawn: the pawn stores, saves and returns them by type but does not interpret them
 - **Value rules** — one set of checks for the birth input, the load input and state taking
@@ -37,7 +37,7 @@ Out of scope:
 
 - `ru.vortex.battle.impactrules` — the base: `BasePawn`, parameters, base preparation, modifier collection
 - `ru.vortex.battle.traits` — attaching traits, snapshots and restoring, trait definitions
-- `ru.vortex.core.impactwave` — queue busy flag, field accumulators, wave counters
+- `ru.vortex.core.impactwave` — queue busy flag, field accumulators, preview flag
 - `ru.vortex.battle.examples.vocabulary` — sample parameter and modifier keys
 - `ru.vortex.database` — trait definitions by GUID
 - `ru.vortex.extensions`, `ru.vortex.logger`, `ru.vortex.system`
@@ -53,7 +53,7 @@ Parameter values are integers ×100 keyed by `ExampleParameterKeys`.
 Birth — creation, roster registration, preparation:
 
 ```csharp
-var data = new PawnBirthData(id, classKey, values, traitGuids);   // every map key; traits — GUIDs in attach order
+var data = new PawnBirthData(id, classKey, level, values, traitGuids);   // every map key; traits — GUIDs in attach order
 var pawn = PawnCreationController.CreateFromBirth(data, extensions, out var traits);   // extensions — the extension composition
 if (pawn == null)
     return;                                                        // refused: reason in the log, nothing created
@@ -105,8 +105,6 @@ public sealed class ComboData : IPawnExtension
     private readonly ImpactCounter _hits = new();
 
     public int Hits { get => _hits.Value; internal set => _hits.SetValue(value); }   // an int property — for saving
-
-    IReadOnlyList<ImpactCounter> IPawnExtension.GetWaveCounters() => new[] { _hits };
 }
 
 var hits = pawn.GetExtension<ComboData>().Hits;   // not in the extension list — exception
@@ -117,8 +115,8 @@ var hits = pawn.GetExtension<ComboData>().Hits;   // not in the extension list �
 ## Architecture
 
 ```
-ExamplePawn : BasePawn                     — pawn: map, name, class, stage, position, moment values, extensions, position change event
-IPawnExtension                             — contract of an extension model and its wave counters
+ExamplePawn : BasePawn                     — pawn: map, name, class, level, stage, position, moment values, extensions, position change event
+IPawnExtension                             — marker of an extension model, no members
 PawnBirthData                              — birth input: core and trait GUIDs
 PawnSaveData, PawnCore                     — state for the save (load input, state taking output); shared core
 PawnLifecycle, PawnPosition                — lifecycle stage; battle position
@@ -128,7 +126,6 @@ PawnSaveController                         — state taking
 PawnPositionController                     — predicates and position recalculation
 ExamplePawnController                      — setters: stage and position (internal), moment values
 PawnValueRules, PawnExtensionRules, PawnTools (internal) — value rules; extension set rules; log and refusal message format
-PawnExtensionCheck                         — counter check of an extension type (editor only)
 ```
 
 Only creation and preparation write the stage, only the recalculation writes the position, logics write moment values through `SetMoment`; wave values change only in ImpactWave frames.
@@ -157,17 +154,18 @@ Moment values exist for `attack`, `ability`, `luck`, `speed`.
 
 | Operation | Conditions | Result |
 |---|---|---|
-| `CreateFromBirth` | ImpactWave idle; non-empty name; every map key present (extra keys — warning); all values ≥ 0; `hp.max` > 0; a resource not above its limiter; trait list set; every GUID exists in Database; the extension list is valid | pawn "created", extensions are new, with constructor values; an empty class key becomes `null` |
+| `CreateFromBirth` | ImpactWave idle; non-empty name; a level of at least 1; every map key present (extra keys — warning); all values ≥ 0; `hp.max` > 0; a resource not above its limiter; trait list set; every GUID exists in Database; the extension list is valid | pawn "created", extensions are new, with constructor values; an empty class key becomes `null` |
 | `PrepareBirth` | ImpactWave idle; stage "created"; trait list set; the pawn has no carriers | base preparation, traits attached in order (repeats allowed); stage "ready" right after the attach roots are placed — they finish in the ImpactWave queue |
-| `CreateFromSave` | ImpactWave idle; non-empty name; every map key and pure values present; pure values ≥ 0; pure `hp.max` > 0; a resource not above the game value of its limiter; the extension list is valid and each one has a saved model | pawn "created", traits restored in their saved status, extensions are copies of the saved ones |
+| `CreateFromSave` | ImpactWave idle; non-empty name; a level of at least 1; every map key and pure values present; pure values ≥ 0; pure `hp.max` > 0; a resource not above the game value of its limiter; the extension list is valid and each one has a saved model | pawn "created", traits restored in their saved status, extensions are copies of the saved ones |
 | `PrepareLoad` | ImpactWave idle; stage "created" | base preparation; stage "ready"; position recalculated at once |
-| `TakeState` | stage "ready"; ImpactWave idle; accumulators of every map field empty; a resource not above the game value of its limiter; all moment values are 0 | `PawnSaveData` |
+| `TakeState` | stage "ready"; ImpactWave idle; the preview flag is lowered; accumulators of every map field empty; a resource not above the game value of its limiter; all moment values are 0 | `PawnSaveData` |
 
 A broken condition logs an error in the form "{entry} пешки {name}: {reason}." and returns `null` or `false`; the pawn is not changed. Caller preconditions: the pawn is registered in the roster between creation and preparation; birth preparation only for a birth pawn, load preparation only for a load pawn; no foreign attachments on the pawn before preparation; creation and preparation are not called from the ImpactWave idle notification (base preparation is refused there).
 
 ### Position
 
 - "Dead" ⇔ the `hp` value with the current frame accumulator ≤ 0. "Blocked" ⇔ the pawn is not dead and has at least one modifier keyed `action.blocked`. Otherwise "active".
+- The predicates have two answers. `IsDead` and `IsBlocked` give the expected one: under the raised preview flag it is the probe result; logics and battle rules ask for it. `IsReallyDead` and `IsReallyBlocked` give the real one and do not depend on the flag. The position is computed from the real one.
 - Recalculation: if changed — write, then the `OnPositionChanged` event. The first event comes from `Undefined`: it sets the position rather than changes it.
 - Recalculation refuses (error in the log, no write, no event) if the pawn is not "ready" or ImpactWave is busy.
 - Predicates are valid only for a prepared pawn. The base forbids calling `IsBlocked` from a modifier source.
@@ -176,7 +174,7 @@ A broken condition logs an error in the form "{entry} пешки {name}: {reason
 
 ### Moment values
 
-- Free parameters, not wave ones: written past ImpactWave at any moment, including inside a frame; the wave neither sees nor guards them.
+- Free parameters, not wave ones: written past ImpactWave at any moment, including inside a frame; the wave neither sees nor guards them. A probe has no value of its own here: a logic does not write them in a probe — the write would be real.
 - A parameter's result for an ability is the game value plus the moment value. Outside an ability the value is 0, otherwise state taking refuses.
 
 ### Extensions
@@ -184,12 +182,12 @@ A broken condition logs an error in the form "{entry} пешки {name}: {reason
 - The extension list defines the composition only: each pawn gets its own instances of the same types with constructor values. An empty list means a pawn without extensions; `null`, an empty element or a repeated type — creation refused.
 - `GetExtension<T>()` returns the model by its exact type; a type missing from the list — `KeyNotFoundException`. Only the controller of the mechanic writes to its model.
 - A model has its own `[Serializable]`, a parameterless constructor, data in properties saved by the Vortex serializer, and `[Preserve]` for IL2CPP.
-- A number changed by logics during a calculation is an `ImpactCounter` only, otherwise a probe would really change it. The model returns all its counters from `GetWaveCounters()`: the set is constant, the pawn reads it once on creation. A saved counter needs an `int` property.
+- A number changed by logics during a calculation is an `ImpactCounter` only, otherwise a probe would really change it. A counter is a private instance field, not a static one; it is created once together with the model and never replaced. A saved counter needs an `int` property: the serializer skips the counter itself.
 - The wave does not guard extensions: a write is not rolled back when the calculation fails.
 
 ### Save
 
-- `PawnCore.Values` — values for calculation (game values; the current one for a resource), `PawnSaveData.PureValues` — pure values of ordinary parameters and limiters, `PawnSaveData.Traits` — trait snapshots in set order, plus the extension models. The state holds no moment values, stage or position.
+- `PawnCore` — the name, the class key, the level and `Values`: values for calculation (game values; the current one for a resource), `PawnSaveData.PureValues` — pure values of ordinary parameters and limiters, `PawnSaveData.Traits` — trait snapshots in set order, plus the extension models. The state holds no moment values, stage or position.
 - Any taken state loads while the parameter map and the extension list stay the same: game values and resources are checked on load only against the limiter. A new map parameter or a new extension makes earlier saves unloadable; extra ones are skipped with a warning.
 - Type names, namespace, assembly and property names of `PawnSaveData` and `PawnCore` (including the `ValuesData`, `PureValuesData`, `TraitsData`, `ExtensionsData` stores), as well as of extension models, are the save format: do not rename or move them.
 
@@ -216,6 +214,7 @@ A broken condition logs an error in the form "{entry} пешки {name}: {reason
 | ImpactWave busy after base preparation in `PrepareLoad` | recalculation refuses, the operation returns `true`; position "undefined" until the recalculation on idle |
 | Blocking modifier collection refused | `IsBlocked` throws `InvalidOperationException` |
 | A field accumulator is not empty on state taking | state taking refused |
+| State taking while the preview flag is raised | refused: the copy would get wave counter numbers from the probe |
 | Dead pawn or a debuff below 0 in a save | loads |
 | Extra keys in the input | warning, the key is skipped |
 | A save has no model for a listed extension | creation refused |

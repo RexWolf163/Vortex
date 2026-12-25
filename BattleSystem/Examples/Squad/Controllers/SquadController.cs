@@ -14,8 +14,9 @@ namespace Vortex.BattleSystem.Examples.Squad.Controllers
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>После загрузки героев читают не раньше <c>GameController.OnLoadGame</c>: до него персонажи не
-    /// восстановлены.</item>
+    /// <item>Загруженных героев отряд восстанавливает на переходе игры в <c>Play</c>. Он всегда идёт раньше
+    /// <c>GameController.OnLoadGame</c>, поэтому подписчики загрузки читают героев при любом порядке подписки. До
+    /// <c>OnLoadGame</c> героев не читают.</item>
     /// <item>Кто из героев идёт в бой, отряд не хранит.</item>
     /// <item>Во время боя героев не эволюционируют: бой, загруженный из сохранения, прежнего персонажа в отряде не
     /// найдёт и доиграет без передачи ему результата.</item>
@@ -41,19 +42,48 @@ namespace Vortex.BattleSystem.Examples.Squad.Controllers
 
         private static List<SquadHero> List => GameController.Get<SquadData>().Heroes;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetOnSessionStart() => OnEvolved = null;
-
         /// <summary>
-        /// Подписка до загрузки сцены — раньше квестов: они подписываются после неё, и квест, продолженный загрузкой,
-        /// видит восстановленных героев
+        /// Данные игры загружаются, герои ещё не восстановлены. Отличает начало игры от снятия паузы: в <c>Play</c> игра
+        /// переходит в обоих случаях
         /// </summary>
+        private static bool _isRestorePending;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetOnSessionStart()
+        {
+            OnEvolved = null;
+            _isRestorePending = false;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Subscribe()
         {
-            GameController.OnLoadGame -= Restore;
-            GameController.OnLoadGame += Restore;
+            GameController.OnGameStateChanged -= OnGameStateChanged;
+            GameController.OnGameStateChanged += OnGameStateChanged;
             BattleBus.RegisterParticipantAdapter(new SquadParticipantAdapter());
+        }
+
+        /// <summary>
+        /// Игра начинается после загрузки данных — восстановить героев. Состояние — любое игровое, а не только
+        /// <c>Play</c>: другой подписчик мог поставить паузу прямо на этом переходе
+        /// </summary>
+        private static void OnGameStateChanged()
+        {
+            switch (GameController.GetState())
+            {
+                case GameStates.Off:
+                    _isRestorePending = false;
+                    break;
+                case GameStates.Loading:
+                    _isRestorePending = true;
+                    break;
+                default:
+                    if (!_isRestorePending)
+                        return;
+                    _isRestorePending = false;
+                    Restore();
+                    break;
+            }
         }
 
         /// <summary>Выдать героя: первый уровень, без опыта, в конец отряда</summary>

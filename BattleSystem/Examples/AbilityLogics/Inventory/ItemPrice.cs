@@ -4,6 +4,8 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.Scripting;
 using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
+using Vortex.BattleSystem.Examples.AbilityLogics.Inventory.Controllers;
+using Vortex.BattleSystem.Examples.AbilityLogics.Inventory.Model;
 using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.Battle.Bus;
 using Vortex.BattleSystem.Examples.Pawn.Model;
@@ -13,27 +15,26 @@ using Vortex.BattleSystem.Traits.Model;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Core.DatabaseSystem.Model.Enums;
 using Vortex.Core.ImpactWaveSystem.Bus;
-using Vortex.Sdk.InventorySystem.Controllers;
 using Vortex.Sdk.ItemsSystem.Model;
-using Vortex.Sdk.ShopSystem.InventoryBridge;
 using Vortex.Unity.DatabaseSystem.Attributes;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Inventory
 {
     /// <summary>
-    /// Цена предметом из инвентаря игрока: монетами, зельями, ключами — чем именно, задаёт поле. Предметы списываются
-    /// сразу при оплате.
+    /// Цена предметом из инвентаря игрока: монетами, зельями, ключами — чем именно, задаёт поле. Предметы тратятся в
+    /// локальном инвентаре боя (<see cref="BattleInventory"/>), из настоящего они уходят после боя.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
     /// <item>Платит только сторона игрока. Противнику доступно 0: своего инвентаря у него нет, и такую способность он не
     /// применит.</item>
-    /// <item>Проба предметы не тратит: инвентарь — не поле пешки, вернуть его опусканием признака превью нельзя.</item>
-    /// <item>Списанное не возвращается, чем бы ни кончился бой.</item>
+    /// <item>Проба предметы не тратит: локальный инвентарь — не поле пешки, вернуть его опусканием признака превью
+    /// нельзя.</item>
+    /// <item>Расход переносится в настоящий инвентарь, когда законченный бой сохраняется, — и после победы, и после
+    /// поражения. Бой, начатый заново или брошенный, предметов не тратит.</item>
     /// <item>Пока идёт бой, предметы цены тратит только он. Потратит другая система между ответом «можно» и оплатой —
-    /// бой уйдёт в «Отказ»; изменит их посреди хода — доступность способности обновится со следующим предрасчётом.</item>
-    /// <item>Инвентарь меняется при оплате, а снимок боя — когда применение доиграно. В сохранении, сделанном между ними,
-    /// предметы уже списаны, а бой — до применения.</item>
+    /// бой уйдёт в «Отказ»; изменит их посреди хода — доступность способности обновится со следующим предрасчётом;
+    /// оставит меньше, чем потрачено в бою, — расход этого предмета не перенесётся, ошибка в лог.</item>
     /// <item>Имена полей заморожены: на них держатся данные пресетов.</item>
     /// </list>
     /// </remarks>
@@ -58,16 +59,15 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Inventory
         internal override PricePart GetPart(TraitInstance ability, ExamplePawn owner) =>
             new(Resource, amount, GetAvailable(owner));
 
-        /// <summary>Списать предметы; в пробе — ничего</summary>
+        /// <summary>Потратить предметы в локальном инвентаре боя; в пробе — ничего</summary>
         /// <exception cref="InvalidOperationException">Инвентаря нет, или предметов меньше, чем в ответе волны</exception>
         internal override void Pay(PriceLine line, TraitInstance ability, in CapsuleContext context)
         {
             if (ImpactWaveBus.IsPreview)
                 return;
-            var inventory = TradingInventory.GetInventory();
-            if (inventory == null || !inventory.RemoveCount(itemGuid, line.Total))
+            if (!BattleInventoryController.Spend(itemGuid, line.Total))
                 throw new InvalidOperationException(
-                    $"Оплата {ability}: инвентарь не списал предмет «{itemGuid}» ({line.Total}), хотя ответ волны — «можно».");
+                    $"Оплата {ability}: предмета «{itemGuid}» меньше, чем нужно ({line.Total}), хотя ответ волны — «можно».");
         }
 
         /// <summary>Сумма не меньше 1, предмет выбран и есть в Database</summary>
@@ -81,15 +81,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Inventory
         }
 
         /// <summary>Запас предмета; у противника и вне боя — 0</summary>
-        private long GetAvailable(ExamplePawn owner)
-        {
-            if (BattleBus.Data.Index.GetByPawn(owner)?.Side != PlayerSide)
-                return 0;
-            var inventory = TradingInventory.GetInventory();
-            if (inventory != null)
-                return inventory.CountOf(itemGuid);
-            AbilityLogicsTools.Error("Цена предметом: на запрос инвентаря игрока никто не ответил — предметов нет.");
-            return 0;
-        }
+        private long GetAvailable(ExamplePawn owner) =>
+            BattleBus.Data.Index.GetByPawn(owner)?.Side == PlayerSide
+                ? BattleInventoryController.CountOf(itemGuid)
+                : 0;
     }
 }

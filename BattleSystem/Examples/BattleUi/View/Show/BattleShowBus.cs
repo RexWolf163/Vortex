@@ -38,7 +38,8 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Show
     /// показ. Ввод игрока закрывает тот же замок.</item>
     /// <item>Шина только читает бой: способностей не запускает, ход не завершает.</item>
     /// <item>Исключение подписчика — ошибка в лог, остальные подписчики событие получают: упавший компонент префаба не
-    /// останавливает ни показ, ни расчёт. Подписки снимаются при старте игры.</item>
+    /// останавливает ни показ, ни расчёт. Упал подписчик признака <see cref="IsShowing"/> или замка — бой уходит в
+    /// «Отказ». Подписки на события снимаются при старте игры.</item>
     /// </list>
     /// </remarks>
     public static class BattleShowBus
@@ -237,8 +238,28 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Show
         {
             // Атаки не было — позу подготовки снять некому
             SetPrepared(null);
-            IsShowing.Set(false, Key);
-            AiBus.WaitLock.Unlock(ShowHolder);
+            SetShowing(false);
+        }
+
+        /// <summary>
+        /// Поднять или опустить признак показа вместе с замком. Их подписчик бросил исключение — бой уходит в «Отказ»;
+        /// перевод не принят (идёт рассылка боя) — исключение уходит вызвавшему: из рассылки его примет сам бой
+        /// </summary>
+        private static void SetShowing(bool isShowing)
+        {
+            try
+            {
+                IsShowing.Set(isShowing, Key);
+                if (isShowing)
+                    AiBus.WaitLock.Lock(ShowHolder);
+                else
+                    AiBus.WaitLock.Unlock(ShowHolder);
+            }
+            catch (Exception exception)
+            {
+                if (!BattleBus.Fault($"Интерфейс боя: {(isShowing ? "начало" : "конец")} показа.", exception))
+                    throw;
+            }
         }
 
         /// <summary>Поставить или снять (<c>null</c>) подготовку способности у пешки, делающей ход</summary>
@@ -327,9 +348,11 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Show
             _show = BattleShowReader.Read(launch);
             if (previous != null)
                 Finish(previous);
-            IsShowing.Set(true, Key);
-            AiBus.WaitLock.Lock(ShowHolder);
             var show = _show;
+            SetShowing(true);
+            // Признак сорвал подписчик: бой в «Отказе», показ уже закрыт
+            if (show.IsClosed)
+                return;
             foreach (var side in Sides)
                 Raise<Action<AbilityShow>>(side.BringTargets, nameof(IPawnPlaces.BringTargets), bring => bring(show));
             Raise(OnShowCreated, nameof(OnShowCreated), handler => handler(show));
@@ -401,14 +424,16 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View.Show
         }
 
         /// <summary>
-        /// Бой окончен, загружается или отказал: показ закрывается и забывается. При отказе бой ещё на экране —
-        /// недосказанное показывается; иначе пешек в бою уже нет, и показ обрывается без событий. Загружается — бой ждёт
-        /// сборки поля
+        /// Бой окончен, загружается или отказал: замок показа отпускается, показ закрывается и забывается. При отказе бой
+        /// ещё на экране — недосказанное показывается; иначе пешек в бою уже нет, и показ обрывается без событий.
+        /// Загружается — бой ждёт сборки поля
         /// </summary>
         private static void OnStateChanged(BattleState previous, BattleState next)
         {
             if (!IsOutOfBattle(next))
                 return;
+            // Конец показа мог сорваться, не дойдя до замка. Вне боя не действует никто — отпустить его можно сразу
+            AiBus.WaitLock.Unlock(ShowHolder);
             WaitingSteps.Clear();
             _turnStartWave = null;
             if (PlayingShow != null && next == BattleState.Faulted)

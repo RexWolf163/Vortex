@@ -57,6 +57,7 @@ The package starts by itself at the start of a session: it registers a carrier o
 **Required setup:**
 
 - the "action counters" (`TurnActionCounters`) in the list of pawn extensions in `BattleSystemBattleSettings`;
+- for the item price: the local battle inventory (`BattleInventory`) in the list of battle extensions in the same asset. Without it a price request throws;
 - in the base catalogue — the call kinds `example.hit`, `example.hit.after`, `example.ability.forecast`, `example.ability.payment`, `example.ability.support`, `example.ability.finish`, `example.ability.recharge`, `example.mana.regen` and the journal tags from `ExampleJournalTags`. The **Battle** data check shows whether the catalogue is complete.
 
 ---
@@ -86,7 +87,7 @@ The plan sets the number of hits, from 1 to 60. The rest is behaviour logics. Th
 | `ChargePrice` | one charge; the setting is the number of uses per turn | the kind `example.ability.recharge`, the field `ability.charge`, the reaction `ChargeRecovery` |
 | `HealthPrice` | health, a fixed amount; the last unit cannot be spent | — |
 | `HealthSharePrice` | a share of current health, rounded down; the last unit cannot be spent | — |
-| `ItemPrice` | an item from the player's inventory: pick the item and the amount | — |
+| `ItemPrice` | an item from the player's inventory: pick the item and the amount | the battle extension `BattleInventory` |
 
 Different prices in one ability are all paid, but there is at most one logic per resource. So `HealthPrice` and `HealthSharePrice` are not used together. Two different items are two resources.
 
@@ -187,7 +188,7 @@ A pawn's basic attack is its first ability, and it must have exactly one `BasicA
 
 ### Restoring mana per turn
 
-An innate trait: `ManaRegen` in the behaviour (the kind `example.mana.regen`), `ManaRegenReaction` in the reactions (the kind `example.turn.start`, priority 100). At the start of a turn a living owner gets its mana characteristic minus a penalty: a fixed one and one for every attack and every skill of the previous turn.
+An innate trait: `ManaRegen` in the behaviour (the kind `example.mana.regen`), `ManaRegenReaction` in the reactions (the kind `example.turn.start`, priority 100). At the start of a turn a living owner gets its mana characteristic minus a penalty: a fixed one and one for every attack and every skill of the previous turn. While the owner has the `mana.regen.blocked` flag, mana is not restored — such a flag comes, for example, from a buff with `MarkBuff`.
 
 ### Reading the forecast and using an ability
 
@@ -217,6 +218,8 @@ private void Use(AbilityForecast forecast, IReadOnlyList<ExamplePawn> targets)
 
 One subscriber launches for a pawn, the others only read. The caller guards against a second launch while the first is running.
 
+The list of abilities without forecasts is `AbilityLogicsBus.GetAbilities(pawn)`: in trait order, the first one is the basic attack. It suits a view that does not need a forecast yet.
+
 ### Finding out how a use would end
 
 ```csharp
@@ -239,6 +242,8 @@ Whoever raised the preview flag lowers it — `BattleBus.SetPreview(false)`. Whi
 `AbilityLogicsBus.GetValues(ability)` returns numbers ×100 in the order of logics, the price comes last. Each number has the type of the logic that named it and, if it comes from a buff, the buff effect (`BuffEffect`). Damage is without a crit and without the target's resistances.
 
 The number of a logic that governs another one — a condition or a buff's trigger counter — comes under the effect of the logic it stands above.
+
+Which numbers a buff will give can be found out without a pawn: `AbilityLogicsBus.GetBuffValueSources(behaviour)` names the buff's logics that have a number and the effect it will come under. The numbers themselves are not there: they depend on the pawn and the strength.
 
 ### Changing the price or forbidding the use
 
@@ -290,8 +295,9 @@ Logics
   ManaRegen, ManaRegenReaction               — mana per turn
   ActionCount*, LaunchStepSignal             — the service on the Observer
 Targets                                      — target kinds
-Inventory
-  ItemPrice                                  — the item price, a separate assembly
+Inventory                                    — a separate assembly
+  ItemPrice                                  — the item price
+  BattleInventory                            — the local battle inventory: how many items are spent
 Abstractions
   AbilityPrice, HealthCost, AbilityHit,
   SupportLogic, HitContributionLogic,
@@ -326,7 +332,9 @@ A step without logics or targets is skipped. The hero's death does not stop the 
 
 - The total: `max(0, floor(amount × (100 + Σ percent) / 100 + Σ units))`.
 - The `CritDiscount` discount is spent in full, even if it exceeds the price.
-- `ItemPrice` items are taken at once on payment and are not returned, however the battle ends. The enemy cannot pay with items: it will not use such an ability. A trial does not spend items.
+- `ItemPrice` spends items in the local battle inventory (`BattleInventory`): what is available is what the player has minus what this battle has spent.
+- The spent items leave the player's inventory when the finished battle is saved — both after a victory and after a defeat. A battle that is started over or abandoned spends no items.
+- The enemy cannot pay with items: it will not use such an ability. A trial does not spend items.
 
 ### Hit
 
@@ -337,7 +345,7 @@ A step without logics or targets is skipped. The hero's death does not stop the 
 
 ### Forecast
 
-- Recalculated at the start of a "control" turn, after every launch and after any pawn is exiled. It is not calculated on request.
+- Recalculated at the start of a "control" turn, after every launch and after any pawn is exiled. It is not calculated on request. While the preview flag is raised, the recalculation waits.
 - As soon as a launch starts calculating, the pawn's forecasts are marked as outdated (`IsActual`), and `OnForecastsOutdated` comes. They can be shown but not used for decisions.
 - `Numbers` has the number of hits, the chances of dodge, crit, buff and revival, the number of random targets and of removed debuffs. Dodge and crit chances may be outside 0–100. Damage, healing and death are shown by the trial.
 - The buff chance already includes the target's dodge.
@@ -348,7 +356,8 @@ A step without logics or targets is skipped. The hero's death does not stop the 
 - A chance below 100% is not rolled: an event with the chance comes in `Events` instead. The damage in the result is without a crit and without a dodge.
 - A random kind strikes all possible targets, and `RandomShares` tells how many it will actually strike.
 - A trait may forbid the use on a particular target. The forecast does not show that, the trial does — in `Answer`.
-- The answer comes at most once. If the battle has gone to "Faulted", there is no answer.
+- The next trial under the same raised flag continues the previous one, and they share the result. To compare options, lower the flag between trials and raise it again. Ask for a new trial after the answer of the previous one.
+- The answer comes at most once. If the battle has gone to "Faulted", there is no answer. The flag cannot be raised from the "cancelled" answer — only on the next frame.
 
 ---
 
@@ -368,8 +377,7 @@ A step without logics or targets is skipped. The hero's death does not stop the 
 - The composition rules do not forbid a free ability: limiting it with a charge is up to the game design.
 - The composition rules do not check the values of a custom hit or bonus from another package: their self-check does, and in battle the hit throws, possibly after the payment.
 - A custom launch check judges each pawn separately. A combination of targets is forbidden by a trait — with a ban in the forecast frame.
-- During a battle nothing else should spend the items that abilities are paid with. If they disappear between the answer "allowed" and the payment, the battle goes to "Faulted".
-- In a save made in the middle of a use with `ItemPrice`, the items are already taken, while the battle is as it was before the use.
+- During a battle nothing else should spend the items that abilities are paid with. If they disappear between the answer "allowed" and the payment, the battle goes to "Faulted". If by the end of the battle there are fewer items than were spent, that item is not taken at all, error in the log.
 - Do not remove the basic attack from a pawn: the next ability with such a hit silently becomes the basic attack.
 - A subscriber of `OnForecastsOutdated` only reads: the event comes from inside a calculation.
 - A `MonoBehaviour` subscriber unsubscribes itself: a static event keeps it alive.

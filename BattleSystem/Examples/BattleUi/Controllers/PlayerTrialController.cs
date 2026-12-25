@@ -27,6 +27,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
     /// закрытие ввода: запуск, конец хода, устаревание предрасчётов.</item>
     /// <item>Уклонение и возможный крит в итог не входят. Способность, которая бьёт случайных врагов, пробуется так,
     /// будто задеты все, кого она может выбрать.</item>
+    /// <item>Проба прервана исключением — бой уходит в «Отказ»: так же сорвался бы и запуск.</item>
     /// </list>
     /// </remarks>
     public static class PlayerTrialController
@@ -113,7 +114,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
             if (previous != null)
                 LowerPreview(previous);
             if (next != null)
-                Run(next).Forget(Debug.LogException);
+                Run(next).Forget(exception => BattleUiTools.Fault($"проба {next.Ability}", exception));
             OnChanged?.Invoke();
         }
 

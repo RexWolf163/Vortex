@@ -36,7 +36,7 @@ Out of scope:
 ## Dependencies
 
 - `ru.vortex.battle.impactrules` — the base: pawn, carrier set, commands, frame journal
-- `ru.vortex.core.impactwave` — orchestrator: frames, accumulators, root queue
+- `ru.vortex.core.impactwave` — orchestrator: frames, accumulators, root queue, preview flag
 - UniTask — reporting exceptions from a launch step continuation to the unobserved-exception handler
 - `ru.vortex.extensions`, `ru.vortex.logger`, `ru.vortex.system`
 - `ru.vortex.database`, `ru.vortex.unity.database` — trait presets
@@ -75,15 +75,22 @@ else
     launch.OnFinished += OnLaunchFinished;                  // completed, interrupted or aborted later
 ```
 
-A probe is the same call with a calculation kind; read the result in `OnFinished`, before the next probe:
+A probe is the same call while the ImpactWave preview flag is raised; read the result in `OnFinished`, before the flag is lowered:
 
 ```csharp
-var probe = ability.LaunchAbility(candidates, selected, kind: CalculationKind.Preview);
-probe.OnFinished += launch =>
-{
-    if (launch.Outcome == LaunchOutcome.Completed)
-        Show(target.GetParameter("hp").Value.GetPreview());
-};
+ImpactWaveBus.SetPreview(true);                             // only while ImpactWave is free
+var probe = ability.LaunchAbility(candidates, selected);
+if (probe.IsFinished)
+    ImpactWaveBus.SetPreview(false);                        // rejected, or there were no steps — no result
+else
+    probe.OnFinished += launch =>
+    {
+        if (launch.Outcome == LaunchOutcome.Cancelled)
+            return;                                         // the flag is already lowered
+        if (launch.Outcome == LaunchOutcome.Completed)
+            Show(target.GetParameter("hp").GetPreview());
+        ImpactWaveBus.SetPreview(false);                    // whoever raised it lowers it
+    };
 ```
 
 A plan strategy answers step by step:
@@ -153,13 +160,14 @@ Trait field values change only through ImpactWave frames and restore; the trait 
 | `Interrupted` | before asking the plan, the ability is not in its pawn's set or not active; after the wave completes | `OnLaunchCompleted` |
 | `Aborted` | the base refused a step, the plan answered undefined or exceeded the step limit, an exception in the step continuation, a launch from a strategy; immediately | none |
 | `Aborted` | the launch wave was not computed to the end (`BattleAction.IsBroken`): a root of the wave hit an ImpactWave limit, including a root of another trait; after the wave completes, some steps are already executed | none |
-| `Cancelled` | probe only: a live root was placed or the list of available pawns was unregistered in the middle of it; not an error, the probe can be repeated | none |
+| `Cancelled` | probe only: the preview flag was lowered before its end; not an error, the probe can be repeated by raising the flag again. A broken wave and a plan error take priority — then `Aborted` | none |
 | `Running` forever | a step root failed (a logic exception), or a subscriber of another launch broke the wave completion broadcast | none |
 
 - One launch object per call (also rejected); the outcome changes once. Order: outcome → `OnFinished` → bus event. Subscribing to a finished launch is ignored — read `IsFinished` first.
 - Steps after the first take the whole common part of the launch root: the launch is one act, and together with its sub-actions — one wave.
-- A probe raises no bus events with any outcome. After the first step any outcome of it, "aborted" included, is set after the wave completes. `AbilityLaunch.Action` is empty if there were no steps: such a probe has no result in the slots.
-- A launch placed by a logic from inside a probe is part of that probe.
+- Live or probe is decided by the preview flag at the moment of the launch; a launch keeps its kind in `AbilityLaunch.Kind`. A probe raises no bus events with any outcome. After the first step any outcome of it, "aborted" included, is set after the wave completes.
+- `AbilityLaunch.Action` is empty if there were no steps (such a probe has no result in the slots) and after the launch is finished: the wave is released right after the bus event. Take what you need from it in `OnFinished` or in the event.
+- A launch placed by a logic from inside a probe is part of that probe. A trait cannot be attached, detached, disabled or enabled while the flag is raised — an error in the log, `null`.
 - An exception in a step continuation does not leave it: the launch is aborted, the exception goes to the UniTask unobserved-exception handler, the wave completes normally.
 - A launch check called from its own check strategy (directly or through other abilities) throws `InvalidOperationException` with the chain of requests. Asking for another ability's check is allowed.
 

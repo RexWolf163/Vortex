@@ -34,7 +34,7 @@
 | Поток | корень и все поддействия, выросшие из его кадров; корень — исток своего потока, поддействие — исток ответвлённого, более мелкого потока | — |
 | Волна | действие и все его поддействия; досчитана, когда досчитаны все её корни | `BattleAction` |
 | Счётчики волны | счётчики событий пешки за волну | счётчики действия (`GetCounter`) |
-| Проба | расчёт теми же логиками в отдельных слотах полей и счётчиков: игровые значения не меняются; на ней стоит предрасчёт способностей | `CalculationKind.Preview` |
+| Проба | расчёт теми же логиками в отдельных слотах полей и счётчиков: игровые значения не меняются; на ней стоит предрасчёт способностей. Идёт, пока поднят признак превью | `ImpactWaveBus.IsPreview`, `CalculationKind.Preview` |
 | Волновой счётчик | целое число модели, у которого в пробе своё значение; подписей и отката нет | `ImpactCounter` |
 | Цепочка подписей | след инициаторов от пускового корня волны; пишется только полностью | — |
 | Волновое поле | поле ImpactWave: значение меняет только расчёт волны — кадры через накопитель | `ImpactField` |
@@ -64,15 +64,15 @@
 | **Combat math** | `combatmath` | урон, лечение, сопротивления, шансы | [README](Examples/CombatMath/README.ru.md) |
 | **Ability logics** | `abilitylogics`, `abilitylogics.inventory` (цена предметом) | логики способностей — цена, цели, удар, поддержка, наложение баффов, условия — и предрасчёт способностей в начале хода и после каждого действия | [README](Examples/AbilityLogics/README.ru.md) |
 | **Buff logics** | `bufflogics` | логики баффов — срок, повторное наложение, действие, кровотечение, гашение потери здоровья; снятие баффов погибших и пересчёт характеристик | [README](Examples/BuffLogics/README.ru.md) |
-| **Character** | `character` | персонаж: пресет, уровень, рост характеристик, открытые способности, врождённые черты | — |
-| **Character battle** | `characterbattle` | участник боя из персонажа: герой или моб | — |
-| **AI** | `ai` | ход ИИ: выбор роли моба по условиям и обычный ИИ | — |
-| **Enemy squads** | `enemysquads` | отряды противника по ключу | — |
-| **Battlefields** | `battlefields` | поля боя: ключ и префаб фона | — |
-| **Player inventory** | `playerinventory` | инвентарь игрока в данных игры | — |
-| **Squad** | `squad`, `squad.datatests` (только редактор) | отряд игрока: герои, опыт, эволюция; логика и условие квестов; проверка данных **Отряд** | — |
-| **Grammar** | `grammar` | сборка фраз по шаблонам с подстановками | — |
-| **Battle UI** | `battleui`, `battleui.datatests` (только редактор) | запуск боя для сценария, действия игрока, поле, карточки, меню действий, журнал боя; проверка данных **Battle Game** | — |
+| **Character** | `character` | персонаж: пресет, уровень, рост характеристик, открытые способности, врождённые черты | [README](Examples/Character/README.ru.md) |
+| **Character battle** | `characterbattle` | участник боя из персонажа: герой или моб | [README](Examples/CharacterBattle/README.ru.md) |
+| **AI** | `ai` | ход ИИ: выбор роли моба по условиям и обычный ИИ | [README](Examples/AI/README.ru.md) |
+| **Enemy squads** | `enemysquads` | отряды противника по ключу | [README](Examples/EnemySquads/README.ru.md) |
+| **Battlefields** | `battlefields` | поля боя: ключ и префаб фона | [README](Examples/Battlefields/README.ru.md) |
+| **Player inventory** | `playerinventory` | инвентарь игрока в данных игры | [README](Examples/PlayerInventory/README.ru.md) |
+| **Squad** | `squad`, `squad.datatests` (только редактор) | отряд игрока: герои, опыт, эволюция; логика и условие квестов; проверка данных **Отряд** | [README](Examples/Squad/README.ru.md) |
+| **Grammar** | `grammar` | сборка фраз по шаблонам с подстановками | [README](Examples/Grammar/README.ru.md) |
+| **Battle UI** | `battleui`, `battleui.datatests` (только редактор) | запуск боя для сценария, действия игрока, поле, карточки, меню действий, журнал боя; проверка данных **Battle Game** | [README](Examples/BattleUi/README.ru.md) |
 | **DataTests** | `datatests` (только редактор) | проверка данных боя **Battle** для Data Tests: способности, баффы, персонажи, типы урона, реакции и настройки | [README](Examples/DataTests/README.ru.md) |
 
 ---

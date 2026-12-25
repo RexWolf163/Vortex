@@ -15,7 +15,7 @@ The logics from which the buffs of the battle sample are assembled in the inspec
 
 Features:
 
-- **Duration** — in the owner's turns (`TurnsDuration`), in times the owner takes damage (`HitsDuration`) or in triggers of one logic of the buff (`TriggersDuration`); the trigger counter can be combined with either of the first two
+- **Duration** — in the owner's turns (`TurnsDuration`), in the owner's turn starts (`TurnStartsDuration`), in times the owner takes damage (`HitsDuration`) or in triggers of one logic of the buff (`TriggersDuration`); the trigger counter can be combined with any of the first three
 - **Repeated application** — of two buffs of one preset only one remains (`BuffRepeat`)
 - **Strength from the ability** — one buff, different strength for different abilities (`AbilityStrength`)
 - **Effect** — damage, a characteristic, chances and healing, flags, bleeding, health loss dampening
@@ -62,12 +62,12 @@ Create a preset: **Create → Database → Battle → Buff Trait**. The required
 
 | Preset list | Logic | Kinds | Priority |
 |---|---|---|---|
-| Behaviour | `TurnsDuration` or `HitsDuration` | `base.apply`, `example.buff.remaining` | — |
-| Reactions | `BuffDurationReaction` | with `TurnsDuration` — `example.turn.end`; with `HitsDuration` — both `example.hit` and `example.damage.periodic` | 100 |
+| Behaviour | `TurnsDuration`, `TurnStartsDuration` or `HitsDuration` | `base.apply`, `example.buff.remaining` | — |
+| Reactions | `BuffDurationReaction` | with `TurnsDuration` — `example.turn.end`; with `TurnStartsDuration` — `example.turn.start`; with `HitsDuration` — both `example.hit` and `example.damage.periodic` | 100 |
 | Newcomer check | `BuffRepeat` | `base.apply` | 100 |
 | Field declarations | `buff.remaining`, `buff.strength` | start value 0 | — |
 
-The duration can also be in triggers: `TriggersDuration` instead of these two or together with one of them — see [Counting triggers](#counting-triggers). Without another duration, `BuffDurationReaction` is not added.
+The duration can also be in triggers: `TriggersDuration` instead of these three or together with one of them — see [Counting triggers](#counting-triggers). Without another duration, `BuffDurationReaction` is not added.
 
 Then add an effect to the required part — one or several:
 
@@ -77,7 +77,7 @@ Then add an effect to the required part — one or several:
 | `CharacteristicBuff` | attack, ability power, luck, speed, maximum health or mana | units | `AbilityStrength` |
 | `IndicatorBuff` | crit chance, crit multiplier, dodge | percentage points | `AbilityStrength` |
 | `IndicatorBuff` | received healing | % | `AbilityStrength` |
-| `MarkBuff` | a flag: the owner is blocked, shielded, a boss; or the buff itself is harmful | not needed | — |
+| `MarkBuff` | a flag: the owner is blocked, shielded, a boss, does not restore mana per turn; or the buff itself is harmful | not needed | — |
 | `Bleeding` | damage at the start of each turn of the owner | % of the source's basic attack | `BleedingReaction`, the `buff.damage-type` field and a duration in turns or triggers |
 | `HealthLossDampening` | the owner loses less health by the given percentage | not needed: the percentage is set in the logic | `HealthLossDampeningReaction`; `Chance` is optional |
 
@@ -169,8 +169,9 @@ Mark a logic that reads the strength from the application data itself with `IBuf
 
 ```
 Logics
-  TurnsDuration, HitsDuration                — the duration: in turns or in times damage is taken
-  BuffDurationReaction                       — what spends a duration in turns or in times damage is taken
+  TurnsDuration, TurnStartsDuration,
+  HitsDuration                               — the duration: in turns, in turn starts or in times damage is taken
+  BuffDurationReaction                       — what spends a duration: a turn end or start, taking damage
   TriggersDuration, SkippedTurnReaction      — the duration in triggers of the logic below; the "turn skipped"
                                                trigger
   BuffRepeat                                 — repeated application
@@ -205,7 +206,8 @@ The state of a buff is in the fields of its trait: the remaining value, the rema
 ### Duration
 
 - A duration in turns goes down at every end of the owner's turn, a skipped one included.
-- A buff applied to the pawn whose turn it is gets 1 extra turn: the end of the current turn does not spend it.
+- A buff applied to the pawn whose turn it is gets 1 extra turn: the end of the current turn does not spend it. The same goes for a buff whose application was placed by the turn start wave.
+- A duration in turn starts goes down at every start of the owner's turn, a skipped one included; there is no extra unit for the current turn. The buff goes out in the last turn start wave: the reactions of that wave still see it, but it is already gone during the owner's turn. If the buff must work for the whole turn, use `TurnsDuration`.
 - A duration in times damage is taken goes down when a hit of an ability or a reaction, or bleeding from another buff, takes the owner's health. A dodge, damage reduced to 0, paying health for an ability and an execution do not spend it.
 - The damage the buff has affected also spends the duration. In a series, a buff for taking damage once affects only the first hit.
 - A duration in triggers goes down with every trigger of the logic below the counter. The last tick of bleeding or the last dampened loss still works in full.
@@ -260,7 +262,7 @@ In a probe the duration goes down and a buff goes out only inside the probe; not
 | Where | What is checked |
 |---|---|
 | preset self-check | kinds and priorities of logics, a duration of at least 1, list values, the damage type, field declarations |
-| Data Tests **Battle**, "Buff composed incorrectly" («Бафф собран неверно») | there is a duration: at most one in turns or in times damage is taken, and at most one in triggers; there are exactly as many `BuffDurationReaction` as durations in turns or in times damage is taken, and it answers all frames of its unit; one `BuffRepeat`; `Bleeding`, `HealthLossDampening` and `TriggersDuration` only together with their reactions (for the counter it is `SkippedTurnReaction`); the counter stands above a logic that has triggers; `Bleeding` not with `HitsDuration` as the only duration; a condition stands right above a logic that accepts it; one logic writes the strength; fields start at 0 |
+| Data Tests **Battle**, "Buff composed incorrectly" («Бафф собран неверно») | there is a duration: at most one in turns, turn starts or times damage is taken, and at most one in triggers; there are exactly as many `BuffDurationReaction` as durations other than the one in triggers, and it answers all frames of its unit; one `BuffRepeat`; `Bleeding`, `HealthLossDampening` and `TriggersDuration` only together with their reactions (for the counter it is `SkippedTurnReaction`); the counter stands above a logic that has triggers; `Bleeding` not with `HitsDuration` as the only duration; a condition stands right above a logic that accepts it; one logic writes the strength; fields start at 0 |
 | Data Tests **Battle**, "Damage type missing from the settings" («Типа урона нет в настройках») | the picked type is in the combat math settings |
 | Data Tests **Battle**, "Reaction answers no earlier than the hit result" («Реакция отвечает не раньше итога удара») | the warning is expected for buffs with a duration in times damage is taken: `BuffDurationReaction` only reads the hit result. Keep priority 100 and confirm the deviation |
 
@@ -270,7 +272,7 @@ The composition is not checked in battle: a buff assembled incorrectly either th
 
 ## Limitations
 
-- Every buff with a duration in turns places its own frame at the end of a turn. If there are more frames than the ImpactWave width limit, the chain is cut and the battle goes to "Faulted". With a limit of 16, a pawn can hold 16 such buffs.
+- Every buff with a duration in turns places its own frame at the end of a turn, one with a duration in turn starts — at the start. If there are more frames than the ImpactWave width limit, the chain is cut and the battle goes to "Faulted". With a limit of 16, a pawn can hold 16 such buffs.
 - A disabled buff does not check newcomers: a second one applied meanwhile sits next to it, and both work after the first is enabled.
 - If a buff with a duration in times damage is taken strikes back itself, a hit that answers its own strike does not spend the duration. Keep the duration and the strike back in different traits.
 - If bleeding and dampening are in one buff and the counter stands above the dampening, the buff's own bleeding tick is dampened but does not spend the counter. A buff does not answer what it has caused itself.

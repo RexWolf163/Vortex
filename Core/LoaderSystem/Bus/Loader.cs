@@ -60,14 +60,14 @@ namespace Vortex.Core.LoaderSystem.Bus
         private static ProcessData _currentProcessSystem;
 
         /// <summary>
-        /// токен-ресурс прерывания
+        /// Прерывание загрузки приложения (<see cref="Run"/>). У одиночных запусков — свои
         /// </summary>
-        private static CancellationTokenSource _cts = new();
+        private static readonly CancellationTokenSource Cts = new();
 
         /// <summary>
-        /// Токен прерывания
+        /// Прерывания идущих одиночных запусков (<see cref="RunAlone"/>), по типу процесса
         /// </summary>
-        private static CancellationToken Token => _cts.Token;
+        private static readonly Dictionary<Type, CancellationTokenSource> AloneRuns = new();
 
         /// <summary>
         /// Очередь загрузки
@@ -192,7 +192,7 @@ namespace Vortex.Core.LoaderSystem.Bus
 
                 try
                 {
-                    await Loading(Token);
+                    await Loading(Cts.Token);
                 }
                 catch (Exception ex)
                 {
@@ -214,36 +214,53 @@ namespace Vortex.Core.LoaderSystem.Bus
         /// <summary>
         /// Запуск процесса одиночной загрузки отдельного модуля
         /// </summary>
+        /// <remarks>
+        /// Прерывание у каждого запуска своё: новый запуск прерывает только идущий процесс того же типа, остальные
+        /// процессы и загрузку приложения не трогает. Прогресс и события загрузки у всех запусков общие: если процессы
+        /// идут одновременно, данные показывают начатый последним, а <see cref="OnComplete"/> приходит по концу каждого.
+        /// </remarks>
         public static async UniTask RunAlone(IProcess controller)
         {
-            _cts.Cancel();
-            _cts.Dispose();
-            _cts = new CancellationTokenSource();
-
-            _progress = 1;
-            _size = 1;
-            OnLoad?.Invoke();
-            App.OnExit += Destroy;
-
-            _currentProcessSystem = controller.GetProcessInfo() ?? new ProcessData
+            var type = controller.GetType();
+            // Освобождать источник не нужно: ни таймера, ни связанных токенов у него нет
+            var cts = new CancellationTokenSource();
+            AloneRuns.TryGetValue(type, out var previous);
+            AloneRuns[type] = cts;
+            App.OnExit += cts.Cancel;
+            try
             {
-                Name = "Loading system",
-                Progress = 1,
-                Size = 1
-            };
+                previous?.Cancel();
 
-            Log.Print(new LogData(LogLevel.Common,
-                $"{controller.GetType().Name}: loading...",
-                "AppLoader"));
+                _progress = 1;
+                _size = 1;
+                OnLoad?.Invoke();
 
-            await controller.RunAsync(Token);
+                _currentProcessSystem = controller.GetProcessInfo() ?? new ProcessData
+                {
+                    Name = "Loading system",
+                    Progress = 1,
+                    Size = 1
+                };
 
-            Log.Print(new LogData(LogLevel.Common,
-                "Loading complete",
-                "AppLoader"));
+                Log.Print(new LogData(LogLevel.Common,
+                    $"{type.Name}: loading...",
+                    "AppLoader"));
 
-            OnComplete?.Invoke();
-            App.OnExit -= Destroy;
+                await controller.RunAsync(cts.Token);
+
+                Log.Print(new LogData(LogLevel.Common,
+                    "Loading complete",
+                    "AppLoader"));
+
+                OnComplete?.Invoke();
+            }
+            finally
+            {
+                App.OnExit -= cts.Cancel;
+                // Запись могла уже перейти к следующему запуску того же типа
+                if (AloneRuns.TryGetValue(type, out var current) && current == cts)
+                    AloneRuns.Remove(type);
+            }
         }
 
         #endregion
@@ -253,7 +270,7 @@ namespace Vortex.Core.LoaderSystem.Bus
         private static void Destroy()
         {
             App.OnExit -= Destroy;
-            _cts.Cancel();
+            Cts.Cancel();
         }
 
         /// <summary>
@@ -348,7 +365,7 @@ namespace Vortex.Core.LoaderSystem.Bus
                 Log.Print(new LogData(LogLevel.Common,
                     $"{controller.GetType().Name}: loading...",
                     "AppLoader"));
-                await controller.RunAsync(Token);
+                await controller.RunAsync(token);
                 loaded.Add(controller.GetType());
                 Log.Print(new LogData(LogLevel.Common,
                     $"{controller.GetType().Name}: loaded",

@@ -37,7 +37,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
         private static BattleOrder _order;
 
         /// <summary>
-        /// Провести бой: старт, ожидание закрытия, исход. «Начать заново» ожидание не прерывает
+        /// Провести бой: старт на следующем кадре, ожидание закрытия, исход. «Начать заново» ожидание не прерывает
         /// </summary>
         /// <param name="enemySquad">Ключ отряда противника</param>
         /// <param name="battlefield">Ключ поля боя</param>
@@ -49,6 +49,9 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
         public static async UniTask<BattleOutcome> Run(string enemySquad, string battlefield, CancellationToken token)
         {
             await BattlePawnIndex.WaitReady(token);
+            // Сценарий может запустить бой прямо из события загрузки игры, а снимок боя из сохранения применяется следом,
+            // в том же кадре, и погасил бы начатый бой. Кадром позже снимок уже принят, и новый бой его заменяет
+            await UniTask.NextFrame(token);
             var order = new BattleOrder(enemySquad, battlefield);
             if (!TryStart(order))
                 return BattleOutcome.None;

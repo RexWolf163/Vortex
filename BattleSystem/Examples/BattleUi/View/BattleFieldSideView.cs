@@ -25,7 +25,8 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
     /// <list type="bullet">
     /// <item>Бой начался или view включился посреди него — пешки всех участников стороны создаются заново, затем
     /// <see cref="OnBuilt"/>. Сборка окончена — отчёт шине показа (<see cref="BattleShowBus.ReportBuilt"/>): до отчётов
-    /// обеих сторон в бою никто не действует. Бой погас или view выключился — пешки убираются.</item>
+    /// обеих сторон в бою никто не действует. Сборка сорвалась — бой уходит в «Отказ». Бой погас или view выключился —
+    /// пешки убираются.</item>
     /// <item>Пешка — инстанс префаба из <see cref="BattlePawnIndex"/>; участник боя — в её <see cref="DataStorage"/>
     /// (<see cref="PawnShowData"/>). Префабы удерживаются в <c>AssetCache</c> за этим view до его выключения.</item>
     /// <item>Пешки на поле — в общем слое <see cref="layer"/>, а не в слотах (слоты в раскладке не сортируются).
@@ -178,7 +179,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         {
             Clear();
             _building = new CancellationTokenSource();
-            BuildAsync(_building.Token).Forget(Debug.LogException);
+            BuildAsync(_building.Token).Forget();
         }
 
         /// <summary>Прервать идущую сборку и убрать всех пешек. Префабы остаются за view до его выключения</summary>
@@ -195,6 +196,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             _pawns.Clear();
         }
 
+        /// <summary>Собрать пешек стороны; ошибка — бой уходит в «Отказ»: без отчёта о сборке он стоял бы молча</summary>
         private async UniTask BuildAsync(CancellationToken token)
         {
             try
@@ -211,9 +213,13 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
                 await OnBuilt(token);
                 BattleShowBus.ReportBuilt(this);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Штатное прерывание: бой погас, начат заново или view выключился
+            }
+            catch (Exception exception)
+            {
+                await BattleUiTools.FaultNextFrame($"пешки стороны {Side} не собраны", exception, token);
             }
         }
     }

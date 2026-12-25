@@ -37,9 +37,12 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
     /// <see cref="attackPrepareCommand"/>): обычная цепочка, обычно из одной точки (StepForward), где пешка и остаётся.
     /// Подготовка снята (или у способности нет команды подготовки) — <see cref="restCommand"/> (у пешки игрока — покой
     /// своего хода, Active).
-    /// Идёт или ждёт запуска удар — подготовка не трогается; удар её сменяет.</item>
-    /// <item>Цепочка дошла до конца сама (не прервана) — <see cref="onChainCompleted"/>, например
-    /// <c>PlayerPawnView.CompleteAnimation</c>. Удар уже ждёт запуска — не вызывается: поза пешки уже его.</item>
+    /// Состояние View или удар ещё не доиграны — подготовка их не прерывает: она сверяется по их концу. Сами они
+    /// подготовку сменяют, и после них она запускается снова, если ещё нужна.</item>
+    /// <item>Концы цепочек — два разных сигнала. Доиграно состояние View или удар — <see cref="onChainCompleted"/>,
+    /// например <c>PlayerPawnView.CompleteAnimation</c>. Доиграна подготовка или возврат из неё —
+    /// <see cref="onPrepareCompleted"/>: View подготовку не запускала и её конца не ждёт. Прерванная цепочка и цепочка,
+    /// за которой уже ждёт запуска другая команда, сигнала не дают.</item>
     /// <item>Выключение посреди удара или до его запуска — показ применения закрывается.</item>
     /// </list>
     /// </summary>
@@ -123,8 +126,11 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         [ListDrawerSettings(ListElementLabelName = "EditorLabel"), OnInspectorGUI("BindOwners", false)]
         private Bind[] binds = new Bind[0];
 
-        [SerializeField, Tooltip("Цепочка дошла до конца сама (не прервана).")]
+        [SerializeField, Tooltip("Состояние пешки или удар доиграны до конца. О подготовке — отдельное событие ниже.")]
         private UnityEvent onChainCompleted = new();
+
+        [SerializeField, Tooltip("Подготовка способности или возврат из неё доиграны до конца.")]
+        private UnityEvent onPrepareCompleted = new();
 
         /// <summary>
         /// Показ, чей удар играет идущая цепочка: по её концу он закрывается; идёт не удар — <c>null</c>
@@ -151,6 +157,12 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         /// </summary>
         private string _prepared;
 
+        /// <summary>
+        /// Состояние View или удар запрошены и ещё не доиграны: их конца ждёт View. Пока так, подготовка не запускается,
+        /// поэтому конец цепочки при снятом признаке — конец подготовки
+        /// </summary>
+        private bool _isAwaited;
+
         protected override void OnEnable()
         {
             _subscribed = choreographer;
@@ -163,6 +175,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             base.OnDisable();
             TimeController.RemoveCall(this);
             _pending = null;
+            _isAwaited = false;
             _subscribed.OnChainEnded -= OnChainEnded;
             _subscribed = null;
         }
@@ -173,13 +186,13 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             if (Data == null)
                 return;
             BattleShowBus.OnAttackStarted += OnAttackStarted;
-            BattleShowBus.OnPreparedChanged += OnPreparedChanged;
+            BattleShowBus.OnPreparedChanged += SyncPrepared;
         }
 
         protected override void DeInit()
         {
             BattleShowBus.OnAttackStarted -= OnAttackStarted;
-            BattleShowBus.OnPreparedChanged -= OnPreparedChanged;
+            BattleShowBus.OnPreparedChanged -= SyncPrepared;
             DropPendingStrike();
             EndStrike();
             _prepared = null;
@@ -195,8 +208,11 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         /// </summary>
         public void RunCommand(string command)
         {
-            // Команда снаружи сменяет подготовку: следующая подготовка запустится заново
+            if (string.IsNullOrEmpty(command))
+                return;
+            // Команда снаружи сменяет подготовку: после неё подготовка запустится заново
             _prepared = null;
+            _isAwaited = true;
             Request(command);
         }
 
@@ -205,16 +221,17 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             if (show.Caster != Data.Pawn)
                 return;
             _prepared = null;
+            _isAwaited = true;
             RequestStrike(show);
         }
 
         /// <summary>
-        /// Подготовка сменилась: своя (ход этой пешки) — её команда; снята или чужая, а пешка готовилась — возврат.
-        /// Идёт или ждёт запуска удар — ничего
+        /// Сверить позу с готовящейся способностью: своя (ход этой пешки) — её команда; снята или чужая, а пешка
+        /// готовилась — возврат. Состояние View или удар ещё не доиграны — ничего: сверка повторится по их концу
         /// </summary>
-        private void OnPreparedChanged()
+        private void SyncPrepared()
         {
-            if (_strike != null || _pendingStrike != null)
+            if (Data == null || _isAwaited)
                 return;
 
             var ability = BattleShowBus.PreparedAbility;
@@ -285,7 +302,11 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             choreographer.Stop();
             _strike = strike;
             choreographer.RunCommand(command);
-            if (strike != null && !((IChoreographyStateView)choreographer).IsRunning)
+            if (((IChoreographyStateView)choreographer).IsRunning)
+                return;
+            // Хореограф команду не принял и написал почему: конца цепочки не будет, ждать нечего
+            _isAwaited = false;
+            if (strike != null)
                 FailStrike(command);
         }
 
@@ -305,9 +326,20 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
         private void OnChainEnded(bool interrupted)
         {
             EndStrike();
-            // Удар уже ждёт запуска: кончилась подготовка или прежняя цепочка, а поза пешки — уже поза этого удара
-            if (!interrupted && _pendingStrike == null)
-                onChainCompleted.Invoke();
+            // Следующая команда уже ждёт запуска: кончилась прежняя цепочка, а ждут конца новой
+            if (interrupted || _pending != null)
+                return;
+            if (!_isAwaited)
+            {
+                onPrepareCompleted.Invoke();
+                return;
+            }
+
+            _isAwaited = false;
+            onChainCompleted.Invoke();
+            // Способность могли выбрать, пока состояние играло. Подготовка встаёт в конец кадра после View: перейдёт
+            // пешка в новое состояние — его команда подготовку сменит
+            SyncPrepared();
         }
 
         /// <summary>

@@ -23,7 +23,8 @@ Features:
 - Slot logics (`SlotLogic`) — behaviour steps with preset parameters: capsule phase by call kinds and reaction phase with priority
 - Loop protection: a signature chain from the launch root, with a length limit
 - Root view (`RootView`) — tracking a placed root and its wave
-- **Probe** — a wave computed by the same rules in preview slots: real values and the carrier set do not change, facts do not go outside
+- **Probe** — a wave placed while the ImpactWave preview flag is raised: computed by the same rules in preview slots, real values and the carrier set do not change, facts do not go outside
+- For views — the reactive parameter value `Parameter.Current` and the carrier set event `OnCarriersChanged`
 
 Out of scope:
 
@@ -37,7 +38,7 @@ Out of scope:
 
 ## Dependencies
 
-- `ru.vortex.core.impactwave` — orchestrator: frames, chain, accumulators, root queue, limits
+- `ru.vortex.core.impactwave` — orchestrator: frames, chain, accumulators, root queue, limits, preview flag
 - UniTask — an assembly reference; the package itself awaits nothing, ImpactWave yields the frames
 - `ru.vortex.extensions`, `ru.vortex.logger`, `ru.vortex.system`
 - `ru.vortex.unity.CoreAssetsSystem` — base settings asset
@@ -104,18 +105,23 @@ protected override void ExecuteReaction(in ReactionContext context)
 }
 ```
 
-A probe — compute a hit without landing it:
+A probe — compute a hit without landing it. The kind of a wave is set by the ImpactWave preview flag; the command has no such argument:
 
 ```csharp
-if (PreviewController.CanStart)
+if (!ImpactWaveBus.IsBusy && !ImpactWaveBus.IsPreview)
 {
-    var probe = attacker.PlaceRoot(ability, "game.hit", new[] { target }, hitData, null,
-        kind: CalculationKind.Preview);
-    if (probe != null)
+    ImpactWaveBus.SetPreview(true);              // may be raised only while ImpactWave is free
+    var probe = attacker.PlaceRoot(ability, "game.hit", new[] { target }, hitData, null);
+    if (probe == null)
+        ImpactWaveBus.SetPreview(false);
+    else
         probe.Action.OnCompleted += wave =>
         {
-            if (!wave.IsCancelled && !wave.IsBroken)
-                Show(target.GetParameter("hp").Value.GetPreview());
+            if (wave.IsCancelled)
+                return;                          // the flag is already lowered, there is no result
+            if (!wave.IsBroken)
+                Show(target.GetParameter("hp").GetPreview());
+            ImpactWaveBus.SetPreview(false);     // whoever raised it lowers it
         };
 }
 ```
@@ -130,7 +136,8 @@ BasePawn (abstract)                 — ImpactWave participant and source: param
   RootDelegateController            — base work on a root's result, in a fixed order
   CallMetadataController            — single builder of root and child-frame metadata; current frame
   ChildFrameController              — placing a child frame from a reaction
-  PreviewController                 — probe accounting: whether it can start, preview slot reset, cancellation
+  PreviewController                 — rules under the preview flag: the kind of a new wave, what may not be placed, cancellation, an incomplete probe
+  ParameterValueController          — reactive parameter values for views
   JournalController                 — frame journal and the transition rule
   CarrierSetController              — carrier set records, the "membership allows kind" rule
   ActionController                  — wave accounting: running roots, counter sets, completion
@@ -165,12 +172,12 @@ Membership changes only between roots — by the delegate and synchronous comman
 
 | Command | Behaviour |
 |---|---|
-| `PlaceRoot(executor, callKind, targets, data, onComplete, inherit, kind)` | a consumer-kind root; the executor is an active carrier of the source pawn; `kind` — live (default) or a probe |
+| `PlaceRoot(executor, callKind, targets, data, onComplete, inherit)` | a consumer-kind root; the executor is an active carrier of the source pawn; live or probe is decided by the preview flag |
 | `AttachCarrier(carrier, data, inherit)` | the carrier enters as a ghost, "apply" root |
 | `DetachCarrier` / `DisableCarrier` / `EnableCarrier` | "remove" / "disable" / "enable" roots |
 | `RejectGhost(ghost)` | remove a ghost without a root — only from a logic of the wave that attached it, and not from a frame of its own apply root |
-| `Init()` | synchronous init root; `false` — the orchestrator is busy |
-| `FillCarrier(carrier, status)` | a carrier from a save outside the computation, immediately active or disabled |
+| `Init()` | synchronous init root; `false` — the orchestrator is busy, the idle notification is running, the preview flag is raised or the contract is violated |
+| `FillCarrier(carrier, status)` | a carrier from a save outside the computation, immediately active or disabled; refused while the preview flag is raised |
 
 A command from a logic (and from synchronous code under it — fact and event subscribers) places a **sub-action** of the current wave with its signature chain; outside logics — a new wave. Parts of another root's metadata (`RootInheritance`) are passed only outside logics. To learn whether a frame is running — `CallMetadataController.TryGetCurrentFrame`. A failed check — an error in the log and an empty reference; an ImpactWave refusal in the call itself — the command's work is rolled back and the exception reaches the caller.
 
@@ -183,15 +190,22 @@ A command from a logic (and from synchronous code under it — fact and event su
 
 ### Probe
 
-- One at a time, never overlapping live waves: it can start when `PreviewController.CanStart`. "No" is a normal answer, not an error. The next probe may be placed from `OnCompleted` of the previous one.
-- Before the first root the base resets the preview slots of the pawns — fields and wave counters from `GetWaveCounters()`. A counter the heir did not list there is read by the probe with the number of the previous one.
-- Roots placed by the logics of a probe are a probe too; a live root cannot be placed from its continuation or "root completed". Carriers are not attached, detached, disabled or enabled in a probe — an error in the log.
-- A live root placed from outside cancels the running probe: `IsCancelled`, there is no result. Completion comes for a cancelled one as well.
-- Read the result in `OnCompleted` of the wave with `GetPreview()` of fields and counters; root logs — `PreviewLogs`. The slots live until the next probe.
+- The kind of computation is a state of the whole system: `ImpactWaveBus.IsPreview`. Raised — any new wave becomes a probe; lowered — live. The base does not switch the flag, it only follows it; `PreviewController.CurrentKind` tells which kind a wave would get now, a created wave has its own `BattleAction.Kind`.
+- The flag may be raised only while ImpactWave is free (`ImpactWaveBus.SetPreview`); whoever raised it lowers it. There are no live roots under the flag: a root does not join a wave of the other kind — an error in the log.
+- While the flag is raised, carriers are not attached, detached, disabled or enabled, a pawn is neither initialised nor filled — an error in the log.
+- Lowering the flag cancels the running probe: `IsCancelled`, there is no result. Completion comes for a cancelled one as well, and so do the root continuations: check `IsCancelled` before placing the next root of a chain.
+- Read the result in `OnCompleted` of the wave, before the flag is lowered: under it `Value` of fields and wave counters (`ImpactCounter`) returns the probe result, `RealValue` — the real number. Lowering drops the slots. Root logs — `BattleAction.RootLogs`, the same as for a live wave.
+- The next wave may be placed under the same flag: it continues from the result of the previous one.
 
 ### Incomplete computation
 
-`BattleAction.IsBroken` — the wave was not computed to the end. Live or probe — a root hit an ImpactWave limit (depth, width, frame count): the continuation of that root already sees the flag. Probe only — also a refusal by the signature chain limit, an exception of its subscriber, a fault reset. The other roots are computed further and completion comes as usual: the consumer decides what to do with an incomplete battle.
+`BattleAction.IsBroken` — the wave was not computed to the end. Live or probe — a root hit an ImpactWave limit (depth, width, frame count): the continuation of that root already sees the flag. Probe only — also a refusal by the signature chain limit, an exception of the continuation or a subscriber of its root, and a mark from a system above the base (`PreviewController.MarkIncomplete`). The other roots are computed further and completion comes as usual: the consumer decides what to do with an incomplete battle. A broken probe may be cancelled as well: look for the cause in `IsBroken` first.
+
+### For views
+
+- `parameter.Current` — the reactive value of a parameter: updated after every root that changed the pawn's fields and when the preview flag is lowered. Under the flag it shows the probe result. Subscribe to `OnUpdate`, take the initial number from `Value`; computations read the fields, not this.
+- `parameter.GetPreview()` — the expected value: under the preview flag — the probe result, without it — the real one.
+- `pawn.OnCarriersChanged` — the carrier set or the status of one of the carriers changed: once per pawn when a root completes. Filling outside the computation does not raise the event by itself; the event does not report a carrier's own fields (charges, duration).
 
 ### Frame journal and tags
 
@@ -201,7 +215,7 @@ A command from a logic (and from synchronous code under it — fact and event su
 
 ### Root delegate
 
-On a root log, for any status: deferred field publication and counter sets for available pawns → carrier transition → the caller's continuation → "root completed" → wave accounting (the last root — "wave completed", counter sets removed). The delegate is the outcome handler passed to ImpactWave with the root: it runs before the next root starts, so the delegate's changes already apply in the next root. In a probe the continuation and "root completed" run in the preview scope: they read its intermediate result.
+On a root log, for any status: deferred field publication and counter sets for available pawns → carrier transition → reactive parameter values and the carrier event → the caller's continuation → "root completed" → wave accounting (the last root — "wave completed", counter sets removed). The delegate is the outcome handler passed to ImpactWave with the root: it runs before the next root starts, so the delegate's changes already apply in the next root. In a probe the continuation and "root completed" see its intermediate result: the preview flag is still raised.
 
 ### Logics and helpers
 
@@ -216,7 +230,7 @@ On a root log, for any status: deferred field publication and counter sets for a
 ## Limitations
 
 - FailFast failure policy: a contract violation — an error in the log and the operation stops; logic exceptions are not caught — ImpactWave passes them to the root's failure handler, the base logs them; there is no delegate, the root and the wave stay "running" forever, the computation is faulted until the ImpactWave fault is reset (`ImpactWaveBus.ResetFault`) or the next session. The base handles the fault reset on its own — deferred field publication of the broken root is dropped; pawns of the broken computation (carriers mid-transition, waves "running" forever) are not restored — the computation owner discards them and unregisters its pawn roster.
-- An exception from the caller's continuation, a subscriber or a carrier's reaction collection in the delegate — a loud failure: an error in the log, the rest of the delegate does not run. The computation is not faulted; a live wave stays "running" forever, a probe is broken and cancelled but still completes.
+- An exception from the caller's continuation, a subscriber or a carrier's reaction collection in the delegate — a loud failure: an error in the log, the rest of the delegate does not run. The computation is not faulted; a live wave stays "running" forever, a probe is broken but still completes.
 - Logics are synchronous: a command from deferred code (await, timer) runs outside the frame and starts a new wave.
 - A modifier source and reaction collection do not call pawn commands — refused (collecting flag).
 - Main thread only.
@@ -232,5 +246,7 @@ On a root log, for any status: deferred field publication and counter sets for a
 | A ghost or a disabled carrier as the executor of a consumer root | the command refuses; at frame time — "target unavailable: removed" |
 | Reattaching a carrier while the old apply root is queued | a new record with its own root; the old root runs with "removed" and does not touch the new record |
 | Rejecting a ghost outside logics (including an ImpactWave pause mid-root) | refused, error in the log |
-| Signature chain longer than the limit | the request is not placed, error in the log |
+| Signature chain longer than the limit | the request is not placed, error in the log; a probe is marked broken |
+| The chain of another root is passed, but its wave is already completed or cancelled | the root is not placed, error in the log |
+| The preview flag is lowered in the middle of a probe | its roots are removed, the continuations and the completion come with the "cancelled" status |
 | Logic type mismatch | error in the log, the capsule exits; the transition is not accepted |

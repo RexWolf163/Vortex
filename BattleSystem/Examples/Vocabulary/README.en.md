@@ -16,8 +16,8 @@ The shared vocabulary of the battle sample — keys and markers that one system 
 Contents:
 
 - **Pawn parameter keys** (`ExampleParameterKeys`) — parameter map rows: `hp`, `hp.max`, `mana`, `mana.max`, `attack`, `ability`, `luck`, `speed`, `countdown`
-- **Flag modifier keys** (`ExampleModifierKeys`) — flags without a row in the parameter map: `action.blocked` (the pawn cannot choose actions), `trait.debuff` (debuff removal removes the trait), `pawn.shield` (a shield holds), `pawn.boss` (execution does not work)
-- **Call kinds** (`ExampleCallKinds`) — open kinds of the sample mechanics: hit and "after hit", time advance, countdown setting, turn start and end, ability steps — forecast, payment, support, finish, recharge; buff remaining, periodic damage, characteristic recalculation
+- **Flag modifier keys** (`ExampleModifierKeys`) — flags without a row in the parameter map: `action.blocked` (the pawn cannot choose actions), `trait.debuff` (debuff removal removes the trait), `pawn.shield` (a shield holds), `pawn.boss` (execution does not work), `mana.regen.blocked` (mana is not restored per turn)
+- **Call kinds** (`ExampleCallKinds`) — open kinds of the sample mechanics: hit and "after hit", time advance, countdown setting, turn start and end, mana regeneration per turn, ability steps — forecast, payment, support, finish, recharge; buff remaining, periodic damage, characteristic recalculation
 - **Frame journal tags** (`ExampleJournalTags`) — records exchanged by abilities and traits: the price and its shifts, a ban, the availability answer, random targets, the forecast (`ability.*`), hit power, crit and outcomes (`hit.*`), an event with a chance in a probe (`chance.event`)
 - **Trait removal reasons** (`ExampleRemovalReasons`) — why a buff ended: `example.removal.expired` (its duration ran out), `example.removal.replaced` (a new one took its place), `example.removal.owner-death` (its owner died)
 - **Roster phases** (`ExampleRosterPhases`) — the phase the battle gives the base: "birth" and "battle"

@@ -22,6 +22,7 @@ Features:
 - **Revival** — a pawn back from "dead" gets a new countdown
 - **Impersonal waves** — the queue places all its waves from the battle's Observer; no service traits on fighters
 - **Single access point** — executors and views see the turn through `BattleBus`: the current turn, start and end events, the "turn done" request
+- **Turn forecast** — who moves next and in what order, by the same rules as the real queue
 - **Saving mid-turn** — the turn state is part of the battle snapshot; a load continues the turn from the same point
 
 Outside the package:
@@ -80,6 +81,13 @@ BattleBus.OnTurnStarted += () => ShowMover(BattleBus.CurrentTurn);   // kind "sk
 BattleBus.OnTurnEnded += () => HideMover(BattleBus.CurrentTurn.Pawn); // the turn is still visible during the dispatch
 ```
 
+A ribbon of upcoming turns:
+
+```csharp
+foreach (var pawn in BattleBus.GetTurnForecast(8))         // the next 8 turns; the mover is not at the head
+    AddToRibbon(pawn);                                     // one pawn may appear several times
+```
+
 A custom tempo formula:
 
 ```csharp
@@ -100,7 +108,7 @@ public sealed class SlowFormula : CountdownFormula
 ```
 BattlePart (asmref into the battle assembly)
   BattleBus.TurnFlow                          — bus part: CurrentTurn, OnTurnStarted/OnTurnEnded, EndTurn,
-                                                handler registration with an owner key, formula from settings
+                                                GetTurnForecast, handler registration with an owner key, formula from settings
   ICurrentTurn, ITurnFlowHandler, TurnKind    — current turn, turn handler, turn kind
   TurnKey                                     — turn key: each turn has its own object, compared by reference
   CountdownFormula                            — tempo formula abstraction, settings slot element
@@ -125,7 +133,7 @@ Only `TurnFlowDataController` writes the model. The queue controller decides the
 
 ### Queue step
 
-Every step runs on the frame after an ImpactWave idle while the battle is in "battle"; the battle's idle pass has already run by that frame. A step does one action — the first that applies:
+Every step runs on the frame after an ImpactWave idle while the battle is in "battle"; the battle's idle pass has already run by that frame. While the preview flag is raised, the queue stands still; the step is done after the flag is lowered. A step does one action — the first that applies:
 
 1. The first placement is not done yet — "countdown set" for all selectable pawns.
 2. There are revived pawns — "countdown set" for them.
@@ -155,7 +163,8 @@ On an ImpactWave idle the phase is only "no turn" or "control": "start" and "end
 | `CurrentTurn` | turn key, pawn, side, turn kind, ending flag; "no turn" — empty key and pawn, side −1, kind `None`, not ending, all at once |
 | `OnTurnStarted` | `CurrentTurn` is already filled |
 | `OnTurnEnded` | `CurrentTurn` still shows the pawn that finished; after the dispatch there is no turn |
-| `EndTurn(key)` | a request: the answer comes at once. Rejected (`false`, error in the log) — the key is empty or belongs to another turn, the turn is not in "control", the battle is not in "battle", a request was already accepted, the call comes from inside a trial |
+| `EndTurn(key)` | a request: the answer comes at once. Rejected (`false`, error in the log) — the key is empty or belongs to another turn, the turn is not in "control", the battle is not in "battle", a request was already accepted, the preview flag is raised |
+| `GetTurnForecast(count)` | the next turns with the present countdowns, parameters and living pawns; calculated on every call, writes nothing to the battle. The mover stands at its next place. The battle is not in "battle" or there is no one to select — empty; `count` below 0 — exception. While the preview flag is raised, parameters and living pawns come from the trial |
 | `RegisterTurnFlowHandler` | one handler per session; the package registers itself |
 | `RaiseTurnStarted/Ended` | only for the owner of the handler key; a foreign key throws |
 | `CountdownFormula` | the formula from settings; null — the settings are invalid |
@@ -229,6 +238,7 @@ A formula is a pure function: the input is game parameter values by Vocabulary k
 | All pawns are dead or exiled | the battle decides the outcome; the queue places nothing |
 | The formula returned less than 1 or threw | the battle goes "Faulted" |
 | An `EndTurn` request while ImpactWave is free | a step on the next frame |
+| A turn start subscriber raised the preview flag on a skipped turn | the battle goes "Faulted": the turn end wave would become a trial. Raise the flag only in a "control" turn |
 | A subsystem needs ImpactWave after the queue step | wait for the second free frame in a row: the step takes the first one after an idle (the ability forecast does this) |
 | The battle left "battle" during a turn wave | the wave continuation does nothing; the turn is closed |
 | Loading with a turn in "control" | the start event again, without a start wave |

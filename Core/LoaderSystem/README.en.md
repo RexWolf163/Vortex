@@ -170,6 +170,8 @@ Open fields without encapsulation (access optimization):
 - Order is fully determined by `WaitingFor()`
 - Cyclic dependencies are detected and terminate the application
 - Each step is logged via `Log.Print`
+- Each `RunAlone()` has its own cancellation: it interrupts neither `Run()` nor single loads of other types
+- Application exit cancels all running loads
 
 ### Limitations
 
@@ -178,7 +180,7 @@ Open fields without encapsulation (access optimization):
 | Strictly sequential loading | No parallelism for independent modules |
 | Cancellation does not roll back state | Already loaded modules remain in memory |
 | `_isRunning` is never reset | Repeated `Run()` impossible without restart |
-| `CancellationTokenSource` is a mutable static field | `_cts` is not `readonly`: `RunAlone()` cancels, disposes and recreates the token source before a single-module load |
+| Progress and events are shared by `Run()` and every `RunAlone()` | With simultaneous runs the data shows the one started last, and `OnComplete` comes at the end of each |
 | `Queue` is `Dictionary<Type, IProcess>` | One instance per type |
 
 ---
@@ -193,4 +195,5 @@ Open fields without encapsulation (access optimization):
 | Duplicate registration of the same type | `LogLevel.Warning`, skip |
 | `CancellationToken` cancelled | Loop breaks without rollback; `AppStates` remains `Starting` |
 | Repeated `Run()` | Ignored |
+| `RunAlone()` while a single load of the same type is running | The previous one is cancelled, the new one runs |
 | `GetProcessInfo()` returns `null` | Default `ProcessData` used |

@@ -5,7 +5,6 @@ using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Bus;
 using Vortex.BattleSystem.Examples.Battlefields.Controllers;
 using Vortex.BattleSystem.Examples.Battlefields.Model;
-using Vortex.Core.AssetHandleSystem;
 using Vortex.Core.Extensions.DefaultEnums;
 using Vortex.Unity.UI.Attributes;
 using Vortex.Unity.UI.StateSwitcher;
@@ -65,7 +64,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
             if (string.IsNullOrEmpty(key))
                 return;
             _building = new CancellationTokenSource();
-            _lastBuild = BuildAsync(_lastBuild, BattlefieldController.GetPrefab(key), _building.Token);
+            _lastBuild = BuildAsync(_lastBuild, key, _building.Token);
         }
 
         /// <summary>Прервать идущую сборку и убрать фон</summary>
@@ -81,12 +80,13 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
                 Destroy(battlefieldContainer.GetChild(i).gameObject);
         }
 
-        /// <summary>Поставить фон и держать его префаб до отмены; ошибка — в лог</summary>
-        private async UniTask BuildAsync(UniTask previous, AssetHandle<GameObject> prefab, CancellationToken token)
+        /// <summary>Поставить фон и держать его префаб до отмены; ошибка — бой уходит в «Отказ»</summary>
+        private async UniTask BuildAsync(UniTask previous, string key, CancellationToken token)
         {
             await previous;
             try
             {
+                var prefab = BattlefieldController.GetPrefab(key);
                 await BattlePawnIndex.WaitAssetCacheReady(token);
                 // Отпустить префаб можно только после конца загрузки, поэтому отмена её не прерывает
                 var asset = await prefab.LoadAsync();
@@ -99,13 +99,13 @@ namespace Vortex.BattleSystem.Examples.BattleUi.View
 
                 prefab.Release();
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Бой погас раньше, чем началась загрузка
             }
             catch (Exception exception)
             {
-                Debug.LogException(exception, this);
+                await BattleUiTools.FaultNextFrame("фон поля не поставлен", exception, token);
             }
         }
     }

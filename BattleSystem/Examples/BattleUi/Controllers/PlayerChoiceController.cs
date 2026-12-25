@@ -33,7 +33,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
     /// <item>Запуск и передача хода выполняются в конце кадра, когда расчёт свободен, а признак превью опущен. С этого
     /// момента и до их конца действие отправлено (<see cref="IsSent"/>): выбор сброшен, ввод закрыт.</item>
     /// <item>Бой отклонил действие — ввод открывается снова. Об отказе в запуске пишет в лог сам запуск, о непереданном
-    /// ходе — контроллер.</item>
+    /// ходе — контроллер. Действие прервано исключением — бой уходит в «Отказ».</item>
     /// <item>Выбор сбрасывают отмена, отправка действия, устаревание предрасчётов, конец хода и выход из боя.</item>
     /// </list>
     /// </remarks>
@@ -115,7 +115,7 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
             if (!IsInputOpen)
                 return false;
             DropChoice();
-            Send(EndTurnAsync(BattleBus.CurrentTurn.Key));
+            Send(EndTurnAsync(BattleBus.CurrentTurn.Key), "передача хода");
             return true;
         }
 
@@ -181,14 +181,19 @@ namespace Vortex.BattleSystem.Examples.BattleUi.Controllers
         private static void Launch(TraitInstance ability, IReadOnlyList<ExamplePawn> targets)
         {
             _choice = null;
-            Send(LaunchAsync(ability, targets, BattleBus.CurrentTurn.Key));
+            Send(LaunchAsync(ability, targets, BattleBus.CurrentTurn.Key), $"запуск способности {ability}");
         }
 
-        private static void Send(UniTask action)
+        /// <summary>
+        /// Отправить действие; оно сорвалось исключением — бой уходит в «Отказ»: ввод сам уже не откроется
+        /// </summary>
+        /// <param name="action">Действие</param>
+        /// <param name="name">Название для причины отказа</param>
+        private static void Send(UniTask action, string name)
         {
             IsSent = true;
             Notify();
-            action.Forget(Debug.LogException);
+            action.Forget(exception => BattleUiTools.Fault(name, exception));
         }
 
         private static async UniTask LaunchAsync(TraitInstance ability, IReadOnlyList<ExamplePawn> targets, TurnKey turn)

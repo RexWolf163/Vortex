@@ -34,7 +34,7 @@ Computation terms shared by the battle packages. Code names in the base do not c
 | Flow | a root and all sub-actions grown from its frames; the root is the source of its flow, a sub-action is the source of a smaller branched flow | — |
 | Wave | an act and all its sub-actions; computed when all its roots are computed | `BattleAction` |
 | Wave counters | a pawn's event counters for a wave | action counters (`GetCounter`) |
-| Probe | a computation by the same logics in separate slots of fields and counters: game values do not change; the ability forecast is built on it | `CalculationKind.Preview` |
+| Probe | a computation by the same logics in separate slots of fields and counters: game values do not change; the ability forecast is built on it. It runs while the preview flag is raised | `ImpactWaveBus.IsPreview`, `CalculationKind.Preview` |
 | Wave counter | a model's integer with its own value in a probe; no signatures and no rollback | `ImpactCounter` |
 | Signature chain | the trail of initiators from the wave's launch root; always written in full | — |
 | Wave field | an ImpactWave field: its value is changed only by the wave computation — frames via the accumulator | `ImpactField` |
@@ -64,15 +64,15 @@ Sample packages, bottom up:
 | **Combat math** | `combatmath` | damage, healing, resistances, chances | [README](Examples/CombatMath/README.en.md) |
 | **Ability logics** | `abilitylogics`, `abilitylogics.inventory` (the item price) | ability logics — price, targets, hit, support, applying buffs, conditions — and the ability forecast at the turn start and after every act | [README](Examples/AbilityLogics/README.en.md) |
 | **Buff logics** | `bufflogics` | buff logics — duration, repeated application, effect, bleeding, health loss dampening — plus removing the buffs of dead pawns and recalculating characteristics | [README](Examples/BuffLogics/README.en.md) |
-| **Character** | `character` | the character: preset, level, characteristic growth, unlocked abilities, innate traits | — |
-| **Character battle** | `characterbattle` | a battle participant made from a character: a hero or a mob | — |
-| **AI** | `ai` | the AI turn: picking a mob's role by conditions, and the usual AI | — |
-| **Enemy squads** | `enemysquads` | enemy squads by key | — |
-| **Battlefields** | `battlefields` | battlefields: a key and a background prefab | — |
-| **Player inventory** | `playerinventory` | the player's inventory in the game data | — |
-| **Squad** | `squad`, `squad.datatests` (editor only) | the player's squad: heroes, experience, evolution; a quest logic and a quest condition; the squad data check («Отряд») | — |
-| **Grammar** | `grammar` | building phrases from templates with substitutions | — |
-| **Battle UI** | `battleui`, `battleui.datatests` (editor only) | launching a battle for a script, the player's actions, the field, cards, the action menu, the battle log; the **Battle Game** data check | — |
+| **Character** | `character` | the character: preset, level, characteristic growth, unlocked abilities, innate traits | [README](Examples/Character/README.en.md) |
+| **Character battle** | `characterbattle` | a battle participant made from a character: a hero or a mob | [README](Examples/CharacterBattle/README.en.md) |
+| **AI** | `ai` | the AI turn: picking a mob's role by conditions, and the usual AI | [README](Examples/AI/README.en.md) |
+| **Enemy squads** | `enemysquads` | enemy squads by key | [README](Examples/EnemySquads/README.en.md) |
+| **Battlefields** | `battlefields` | battlefields: a key and a background prefab | [README](Examples/Battlefields/README.en.md) |
+| **Player inventory** | `playerinventory` | the player's inventory in the game data | [README](Examples/PlayerInventory/README.en.md) |
+| **Squad** | `squad`, `squad.datatests` (editor only) | the player's squad: heroes, experience, evolution; a quest logic and a quest condition; the squad data check («Отряд») | [README](Examples/Squad/README.en.md) |
+| **Grammar** | `grammar` | building phrases from templates with substitutions | [README](Examples/Grammar/README.en.md) |
+| **Battle UI** | `battleui`, `battleui.datatests` (editor only) | launching a battle for a script, the player's actions, the field, cards, the action menu, the battle log; the **Battle Game** data check | [README](Examples/BattleUi/README.en.md) |
 | **DataTests** | `datatests` (editor only) | the **Battle** data check for Data Tests: abilities, buffs, characters, damage types, reactions and settings | [README](Examples/DataTests/README.en.md) |
 
 ---
