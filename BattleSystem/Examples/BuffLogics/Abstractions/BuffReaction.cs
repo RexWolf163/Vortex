@@ -14,8 +14,9 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
     /// — фактическая цель и жив, а сам бафф не погашен.
     /// </summary>
     /// <remarks>
-    /// Отбор закрыт: наследник его не переопределяет. Работает только у черты с полем остатка. Изменяемых полей у
-    /// наследника быть не должно: экземпляр общий для всех пешек с этим баффом. Наследники — только в этом пакете.
+    /// Отбор закрыт: наследник называет только, нужен ли ему кадр, смертельный для носителя. Работает только у черты с
+    /// полем остатка. Изменяемых полей у наследника быть не должно: экземпляр общий для всех пешек с этим баффом.
+    /// Наследники — только в этом пакете.
     /// </remarks>
     [Serializable]
     public abstract class BuffReaction : GameReaction
@@ -30,6 +31,12 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
         /// <summary>Цели — любые: свой носитель среди них отбирается при ответе</summary>
         public sealed override Type TargetType => null;
 
+        /// <summary>
+        /// Отвечает и на кадр, после которого у носителя 0 здоровья, — для реакции, которая может это изменить. По
+        /// умолчанию нет
+        /// </summary>
+        private protected virtual bool AnswersFatalFrame => false;
+
         /// <summary>Закрытый отбор: чужой кадр, погашенный бафф и погибший носитель — ничего</summary>
         /// <param name="context">Вход реакции основы</param>
         /// <param name="own">Свой бафф</param>
@@ -37,7 +44,7 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
         {
             var owner = (ExamplePawn)own.Owner;
             if (!context.Metadata.ActualTargets.Contains(owner) || BuffStateController.IsExtinguished(own) ||
-                owner.IsDead())
+                owner.IsDead() && !AnswersFatalFrame)
                 return;
             RespondForOwner(in context, own, owner);
         }
@@ -45,7 +52,7 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
         /// <summary>Ответ на кадр, в котором носитель — цель</summary>
         /// <param name="context">Вход реакции основы</param>
         /// <param name="own">Свой бафф, не погашен</param>
-        /// <param name="owner">Его носитель, жив</param>
+        /// <param name="owner">Его носитель; жив, если реакция не отвечает на смертельный кадр</param>
         private protected abstract void RespondForOwner(in ReactionContext context, TraitInstance own,
             ExamplePawn owner);
     }

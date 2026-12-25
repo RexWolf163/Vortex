@@ -1,6 +1,6 @@
 #if UNITY_EDITOR
-using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Settings;
+using Vortex.BattleSystem.ImpactRules.Settings;
 
 namespace Vortex.BattleSystem.Examples.CombatMath.Settings
 {
@@ -12,8 +12,8 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
     /// <list type="bullet">
     /// <item>Читает ассет напрямую, а не через шину боя: шина на недопустимом ассете пишет ошибки в лог при каждом
     /// обращении, а инспектор обращается при каждой отрисовке.</item>
-    /// <item>Ничего не запоминает между поисками: ассет могли перенести, а элемент — заменить. Уже загруженный ассет
-    /// Unity отдаёт без чтения с диска.</item>
+    /// <item>Элемент берётся из ассета при каждом поиске: его могли заменить. Сам ассет помнит
+    /// <see cref="SettingsAssetFinder"/>.</item>
     /// <item>Содержимое элемента не проверяет.</item>
     /// </list>
     /// </remarks>
@@ -22,7 +22,7 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
         /// <summary>Чем закончился поиск</summary>
         internal enum SearchState
         {
-            /// <summary>Нет ассета настроек боя</summary>
+            /// <summary>Нет ассета настроек боя или их несколько</summary>
             NoAsset,
 
             /// <summary>Ассет есть, элемента в нём нет или его тип не найден</summary>
@@ -32,12 +32,15 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
             Ready
         }
 
+        private readonly string _assetProblem;
+
         private CombatMathEditorSettings(SearchState state, BattleSystemBattleSettings asset,
-            CombatMathSettings element)
+            CombatMathSettings element, string assetProblem)
         {
             State = state;
             Asset = asset;
             Element = element;
+            _assetProblem = assetProblem;
         }
 
         /// <summary>Чем закончился поиск</summary>
@@ -56,19 +59,19 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Settings
             SearchState.NoElement =>
                 "В настройках боя нет элемента «Математика боя» или его тип не найден: добавьте " +
                 $"{nameof(CombatMathSettings)} в слот расширений ассета {nameof(BattleSystemBattleSettings)}.",
-            _ => $"Нет ассета настроек боя: Resources/{BattleSystemBattleSettings.ResourcePath}."
+            _ => _assetProblem
         };
 
         /// <summary>Найти элемент; вызывать один раз на действие</summary>
         internal static CombatMathEditorSettings Find()
         {
-            var asset = Resources.Load<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath);
+            var asset = SettingsAssetFinder.Find<BattleSystemBattleSettings>(out var problem);
             if (asset == null)
-                return new CombatMathEditorSettings(SearchState.NoAsset, null, null);
+                return new CombatMathEditorSettings(SearchState.NoAsset, null, null, problem);
 
             var element = asset.GetExtension<CombatMathSettings>();
             return new CombatMathEditorSettings(element == null ? SearchState.NoElement : SearchState.Ready, asset,
-                element);
+                element, null);
         }
     }
 }

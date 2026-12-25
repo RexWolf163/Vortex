@@ -10,6 +10,7 @@ using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Logics;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
@@ -23,7 +24,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class Vampirism : SlotLogic, IAnsweredKindsRequirement, IValueRequirement
+    public sealed partial class Vampirism : SlotLogic, IAnsweredKindsRequirement, IValueRequirement,
+        IAbilityValueSource
     {
         [SerializeField, Min(RecoveryController.MinPercent),
          Tooltip("Доля снятого ударом здоровья, целые проценты; больше 100 — можно.")]
@@ -36,6 +38,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         void IValueRequirement.CheckValues(List<ValueProblem> problems) =>
             LogicRequirementController.CheckRange(problems, nameof(percent), "Доля снятого здоровья, %", percent,
                 RecoveryController.MinPercent);
+
+        /// <summary>Доля снятого здоровья</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this,percent);
 
         /// <summary>Источник — пешка образца</summary>
         public override Type SourceType => typeof(ExamplePawn);

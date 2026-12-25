@@ -9,12 +9,13 @@
 
 ## Purpose
 
-The battle data check for [DataTestsSystem](../../../Unity/DataTestsSystem/README.en.md). A single check — **Battle** — gathers the rules of all sample packages, and the report groups findings by kind of problem.
+The battle data check for [DataTestsSystem](../../../Unity/DataTestsSystem/README.en.md). A single check — **Battle** — gathers the battle rules: abilities, buffs, characters and settings. The report groups findings by kind of problem.
 
 What is checked:
 
-- **Abilities** — a composition the battle would not accept
-- **Buffs** — the composition: the duration and its reaction, repeated application, the pair of bleeding logics, who writes the strength, fields starting at zero
+- **Abilities** — a composition the battle would not accept, conditions above logics included; a limit on the number of uses
+- **Buffs** — the composition: the duration and its reaction, repeated application, logics paired with their reactions (bleeding, health loss dampening), conditions above logics, who writes the strength, fields starting at zero
+- **Characters** — exactly one basic attack hit in the basic attack
 - **Damage types** — a type picked in any trait preset is in the combat math settings
 - **Reactions** — their place in preset lists and the order of answering a hit
 - **Settings** — the validator, key catalogues, launch step limit, act counters, combat math
@@ -23,6 +24,8 @@ Outside the package:
 
 - Self-checks of presets and logics: the setup of each logic, empty slots, an empty newcomer check — shown by **Self Checks**
 - The contents of the combat math element — the self-check of the battle settings asset
+- Battles from scripts, names, descriptions and icons of battle records — the **Battle Game** check of the Battle UI package
+- Hero stages and save points when a quest gives a hero — the squad check («Отряд») of the Squad package
 - Fixing data: the check only reads assets
 
 ---
@@ -30,11 +33,13 @@ Outside the package:
 ## Dependencies
 
 - `ru.vortex.unity.datatests` — the check framework: `IDataCheck`, report, menu, excluded folders
-- `ru.vortex.battle.examples.*` — `vocabulary`, `pawn`, `logicbase`, `battle`, `combatmath`, `abilitylogics`, `bufflogics`
+- `ru.vortex.battle.examples.*` — `vocabulary`, `pawn`, `logicbase`, `battle`, `combatmath`, `abilitylogics`, `bufflogics`, `character`
 - `ru.vortex.battle.impactrules`, `ru.vortex.battle.traits` — trait presets, logic lists, settings assets
 - `ru.vortex.database`, `ru.vortex.unity.database` — the record database and presets
+- `ru.vortex.unity.datatests.selfcheck` — the self-check of a damage type
+- `ru.vortex.core.impactwave`, `ru.vortex.system`, `ru.vortex.unity.extensions`
 
-Logic base, Combat math, Ability logics and Buff logics open their internal types to this assembly (`InternalsVisibleTo`). The battle packages do not depend on DataTests.
+Logic base, Combat math, Ability logics, Buff logics and Character open their internal types to this assembly (`InternalsVisibleTo`). The battle packages do not depend on DataTests.
 
 The assembly compiles only with the `USING_VORTEX_EXAMPLES_BATTLE` and `USING_VORTEX_BATTLE_IMPACTS` defines.
 
@@ -106,8 +111,11 @@ The window shows the titles in Russian; they are given in parentheses.
 | Launch step limit is too low («Мал предел шагов запуска») | error | the limit is below the longest ability use; 0 means no limit | `LaunchStepLimitCheck` |
 | No act counters per turn («Нет счётчиков действий за ход») | error | `TurnActionCounters` is not in the pawn extensions: the battle goes into the failed state on the first turn | `TurnActionCountersCheck` |
 | No combat math element («Нет элемента «Математика боя»») | error | `CombatMathSettings` is not in the battle settings extensions: the first calculation throws | `CombatMathSettingsCheck` |
+| Characters: basic attack preset not found («Персонажи: пресет обычной атаки не найден») | error | there is no ability with this guid among the checked presets | `CharacterBasicAttackCheck` |
+| Characters: not exactly one basic attack hit in the basic attack («Персонажи: в обычной атаке не один удар обычной атаки») | error | the behaviour of the basic attack does not have exactly one `BasicAttackHit`: abilities based on the basic attack are calculated from it | `CharacterBasicAttackCheck` |
+| Ability without a limit on uses («Способность без ограничения применений») | error | neither a price in mana, health or items (`ManaPrice`, `HealthPrice`, `ItemPrice`) nor a number of uses per turn (`ChargePrice`): an AI turn with such an ability may never end. A price in a share of health (`HealthSharePrice`) does not count: at low health it is zero | `AbilityLimitCheck` |
 
-The warning "Reaction answers no earlier than the hit result" is a question, not a verdict: a preset does not show whether the reaction changes damage or only reads the result. If it changes damage, raise the priority; if it only reads, confirm the deviation. It is expected for buffs whose duration is measured in hits: `BuffDurationReaction` only reads the result.
+The warning "Reaction answers no earlier than the hit result" is a question, not a verdict: a preset does not show whether the reaction changes damage or only reads the result. If it changes damage, raise the priority; if it only reads, confirm the deviation. It is expected for buffs whose duration is measured in times damage is taken (`HitsDuration`): `BuffDurationReaction` only reads the result.
 
 ---
 
@@ -145,3 +153,5 @@ DataTests/
 | A reaction without frame kinds | treated as answering a hit |
 | A preset with the same name from another namespace | skipped: the type is matched exactly |
 | No ability presets | the ability rules add nothing, the record database is not reloaded |
+| A character has no basic attack set | skipped: the preset self-check reports it |
+| The basic attack is in an excluded folder | "basic attack preset not found" |

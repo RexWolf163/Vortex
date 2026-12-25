@@ -1,0 +1,20 @@
+{
+    "name": "ru.vortex.battle.examples.grammar",
+    "rootNamespace": "Vortex.BattleSystem.Examples.Grammar",
+    "references": [
+        "ru.vortex.localization",
+        "ru.vortex.system"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

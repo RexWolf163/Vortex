@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using Vortex.BattleSystem.Examples.AbilityLogics.Bus;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Logics;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
@@ -11,8 +13,8 @@ using Vortex.BattleSystem.Traits.Model;
 namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
 {
     /// <summary>
-    /// Правила, по которым логики сочетаются в одном баффе: срок и его реакция, повторное наложение, пара кровотечения,
-    /// кто пишет силу и кому она нужна, нулевой старт полей.
+    /// Правила, по которым логики сочетаются в одном баффе: срок и его реакция, повторное наложение, логики, которые
+    /// стоят парой со своей реакцией, условия над логиками, кто пишет силу и кому она нужна, нулевой старт полей.
     /// </summary>
     /// <remarks>
     /// Только для редактора: бой состав баффа не разбирает, нарушение в нём проявится исключением или неверным действием.
@@ -47,7 +49,10 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
             CheckDuration(behaviour, reactions, violations);
             CheckSole(Collect<BuffRepeat>(newcomerCheck).Count, nameof(BuffRepeat), "в списке сверки новичка",
                 violations);
-            CheckBleeding(behaviour, reactions, violations);
+            CheckPair<Bleeding, BleedingReaction>(behaviour, reactions, violations);
+            CheckPair<HealthLossDampening, HealthLossDampeningReaction>(behaviour, reactions, violations);
+            CheckPair<TriggersDuration, SkippedTurnReaction>(behaviour, reactions, violations);
+            AbilityLogicsBus.CheckConditions(behaviour, violations);
             CheckStrength(behaviour, violations);
             CheckStartValues(declarations, violations);
             return violations;
@@ -62,16 +67,25 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
         }
 
         /// <summary>
-        /// Срок и его реакция — ровно по одной, на «остаток баффа» отвечает только срок, а реакция — на кадр, которым
-        /// срок меряется
+        /// Сроков один или два, и два — только если один из них в срабатываниях; у срока в ходах или получениях урона есть
+        /// реакция, и она отвечает на все кадры, которыми он меряется. На «остаток баффа» отвечает только срок
         /// </summary>
         private static void CheckDuration(IReadOnlyList<SlotLogic> behaviour, IReadOnlyList<SlotLogic> reactions,
             List<string> violations)
         {
+            var triggers = Collect<TriggersDuration>(behaviour);
             var durations = Collect<BuffDuration>(behaviour);
+            durations.RemoveAll(duration => duration is TriggersDuration);
             var durationReactions = Collect<BuffDurationReaction>(reactions);
-            CheckSole(durations.Count, nameof(BuffDuration), "в поведении", violations);
-            CheckSole(durationReactions.Count, nameof(BuffDurationReaction), "в реакциях", violations);
+            if (durations.Count + triggers.Count == 0)
+                violations.Add($"Срока ({nameof(BuffDuration)}) в поведении нет: бафф не закончится.");
+            else if (durations.Count > 1 || triggers.Count > 1)
+                violations.Add($"Сроков в ходах или получениях урона — {durations.Count}, в срабатываниях — " +
+                               $"{triggers.Count}, а можно не больше одного каждого вида.");
+            else if (durations.Count != durationReactions.Count)
+                violations.Add($"{nameof(BuffDurationReaction)} в реакциях — {durationReactions.Count}, а нужно " +
+                               $"{durations.Count}: по одной на срок в ходах или получениях урона.");
+            CheckTriggers(behaviour, triggers, violations);
 
             for (var i = 0; i < behaviour.Count; i++)
                 if (behaviour[i] is not BuffDuration && Contains(behaviour[i].AnsweredKinds,
@@ -82,28 +96,43 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
             if (durations.Count != 1 || durationReactions.Count != 1)
                 return;
 
-            var unit = durations[0].Unit;
-            if (!Enum.IsDefined(typeof(BuffDurationUnit), unit))
-            {
-                violations.Add($"Единица срока «{unit}» неизвестна: выберите её заново в {nameof(BuffDuration)}.");
-                return;
-            }
+            foreach (var frameKind in durations[0].FrameKinds)
+                if (!Contains(durationReactions[0].FrameKinds, frameKind))
+                    violations.Add($"{nameof(BuffDurationReaction)} не отвечает на «{frameKind}», а срок меряется по " +
+                                   "этому кадру.");
 
-            var frameKind = BuffDurationReaction.GetFrameKind(unit);
-            if (!Contains(durationReactions[0].FrameKinds, frameKind))
-                violations.Add($"{nameof(BuffDurationReaction)} не отвечает на «{frameKind}», а срок меряется по этому " +
-                               "кадру.");
+            if (durations[0] is HitsDuration && triggers.Count == 0 && Collect<Bleeding>(behaviour).Count > 0)
+                violations.Add($"{nameof(Bleeding)} с единственным сроком {nameof(HitsDuration)}: свой урон срок баффа " +
+                               $"не тратит, кровотечение не закончится. Нужен {nameof(TurnsDuration)} или " +
+                               $"{nameof(TriggersDuration)}.");
         }
 
-        /// <summary>Кровотечение и его реакция стоят только парой и по одной</summary>
-        private static void CheckBleeding(IReadOnlyList<SlotLogic> behaviour, IReadOnlyList<SlotLogic> reactions,
+        /// <summary>Счётчик стоит над логикой, у которой есть срабатывания: иначе тратить его нечему</summary>
+        private static void CheckTriggers(IReadOnlyList<SlotLogic> behaviour, List<TriggersDuration> counters,
             List<string> violations)
         {
-            var count = Collect<Bleeding>(behaviour).Count;
-            var reactionCount = Collect<BleedingReaction>(reactions).Count;
+            foreach (var counter in counters)
+            {
+                var governed = AbilityLogicsBus.GetGoverned(behaviour, counter);
+                if (governed is ITriggeredLogic { HasTriggers: true })
+                    continue;
+                violations.Add($"{nameof(TriggersDuration)} считает срабатывания логики под собой, а " +
+                               (governed == null ? "ниже логики нет" : $"у {governed.GetType().Name} их нет") +
+                               $". Ставьте его прямо над {nameof(Bleeding)}, {nameof(HealthLossDampening)} или " +
+                               $"{nameof(MarkBuff)} с признаком {nameof(BuffMark.ActionBlocked)}.");
+            }
+        }
+
+        /// <summary>Логика и её реакция стоят только парой и по одной</summary>
+        private static void CheckPair<TLogic, TReaction>(IReadOnlyList<SlotLogic> behaviour,
+            IReadOnlyList<SlotLogic> reactions, List<string> violations)
+            where TLogic : SlotLogic where TReaction : BuffReaction
+        {
+            var count = Collect<TLogic>(behaviour).Count;
+            var reactionCount = Collect<TReaction>(reactions).Count;
             if (count == 0 && reactionCount == 0 || count == 1 && reactionCount == 1)
                 return;
-            violations.Add($"{nameof(Bleeding)} в поведении — {count}, {nameof(BleedingReaction)} в реакциях — " +
+            violations.Add($"{typeof(TLogic).Name} в поведении — {count}, {typeof(TReaction).Name} в реакциях — " +
                            $"{reactionCount}: нужны обе и по одной.");
         }
 
@@ -132,7 +161,7 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
         {
             foreach (var declaration in declarations)
                 if (declaration.StartValue != 0 && declaration.Key is BuffFieldKeys.Remaining or BuffFieldKeys.Strength
-                        or BuffFieldKeys.DamageType)
+                        or BuffFieldKeys.DamageType or BuffFieldKeys.Triggers)
                     violations.Add($"Поле «{declaration.Key}» начинается с {declaration.StartValue}, а должно с 0: его " +
                                    "пишет наложение.");
         }

@@ -27,7 +27,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// </remarks>
     [Serializable, Preserve]
     public sealed partial class CritDiscount : SlotLogic, IFieldKeyUser, IAnsweredKindsRequirement,
-        IValueRequirement
+        IValueRequirement, IAbilityValueSource
     {
         [SerializeField, Min(1), Tooltip("На сколько маны один крит удешевит следующее применение; не меньше 1.")]
         private int manaPerCrit = 1;
@@ -41,6 +41,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Скидка за крит не меньше 1</summary>
         void IValueRequirement.CheckValues(List<ValueProblem> problems) =>
             LogicRequirementController.CheckRange(problems, nameof(manaPerCrit), "Мана за крит", manaPerCrit, 1);
+
+        /// <summary>Скидка за один крит</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this,manaPerCrit);
 
         /// <summary>Источник — пешка образца</summary>
         public override Type SourceType => typeof(ExamplePawn);

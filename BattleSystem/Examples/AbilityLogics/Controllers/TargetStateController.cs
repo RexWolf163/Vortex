@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.CombatMath.Bus;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
@@ -70,8 +71,14 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// Порог, целые проценты: от <see cref="MinThresholdPercent"/> до <see cref="MaxThresholdPercent"/> — границы
         /// сверяет состав способности
         /// </param>
-        internal static bool IsHealthBelow(ExamplePawn pawn, int thresholdPercent) =>
+        private static bool IsHealthBelow(ExamplePawn pawn, int thresholdPercent) =>
             checked(pawn.GetParameter(ExampleParameterKeys.Hp).ValueInFrame() * 100) <
             checked(pawn.GetParameter(ExampleParameterKeys.HpMax).ValueInFrame() * thresholdPercent);
+
+        /// <summary>Здоровье пешки подходит под условия логики; порога в них нет — подходит любое</summary>
+        /// <param name="pawn">Пешка</param>
+        /// <param name="conditions">Условия логики</param>
+        internal static bool IsHealthAllowed(ExamplePawn pawn, LogicConditions conditions) =>
+            conditions.HealthThresholdPercent is not { } threshold || IsHealthBelow(pawn, threshold);
     }
 }

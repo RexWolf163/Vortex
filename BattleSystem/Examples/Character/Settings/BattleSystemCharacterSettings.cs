@@ -3,12 +3,17 @@ using Sirenix.OdinInspector;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Character.Abstractions;
 using Vortex.BattleSystem.Examples.Character.Logics;
+using Vortex.BattleSystem.Examples.Character.Model;
+using Vortex.BattleSystem.Traits.Model;
+using Vortex.Core.DatabaseSystem.Model.Enums;
 using Vortex.Unity.CoreAssetsSystem;
+using Vortex.Unity.DatabaseSystem.Attributes;
 
 namespace Vortex.BattleSystem.Examples.Character.Settings
 {
     /// <summary>
-    /// Настройки пакета персонажей — одни на проект: ключи классов и формула роста характеристик.
+    /// Настройки пакета персонажей — одни на проект: ключи классов, формула роста характеристик, врождённые черты и
+    /// стартовые баффы.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -23,15 +28,21 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
     [CreateAssetMenu(fileName = nameof(BattleSystemCharacterSettings), menuName = "Vortex/Settings/Battle Character")]
     public sealed partial class BattleSystemCharacterSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета внутри Resources</summary>
-        internal const string ResourcePath = "Settings/" + nameof(BattleSystemCharacterSettings);
-
         [SerializeField, Tooltip("Ключи классов персонажей. Непустой список без пустых строк и повторов; регистр " +
                                  "важен. Переименованный класс нужно выбрать заново в пресетах персонажей.")]
         private List<string> classes = new() { "Soldier", "Guardian", "Trikster", "Support", "Heal", "Mage" };
 
         [SerializeReference, InlineProperty, Tooltip("Формула роста — одна на все характеристики; обязательна.")]
         private GrowthFormula growthFormula = new LinearGrowthFormula();
+
+        [SerializeField, DbRecord(typeof(InnateTraitDefinition), RecordTypes.Singleton),
+         Tooltip("Врождённые черты всех персонажей, героев и мобов. Без пустых строк и повторов; может быть пустым.")]
+        private List<string> innateTraits = new();
+
+        [SerializeField, DbRecord(typeof(BuffDefinition), RecordTypes.Singleton),
+         Tooltip("Баффы, с которыми каждый персонаж, герой и моб, начинает бой. Без пустых строк и повторов; может быть " +
+                 "пустым. Бафф, которому силу передаёт способность, сюда не подходит: бой остановится на старте.")]
+        private List<string> startBuffs = new();
 
         /// <summary>Ключи классов в порядке настройки</summary>
         internal IReadOnlyList<string> Classes => classes;
@@ -41,5 +52,11 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
 
         /// <summary>Формула роста задана: слот заполнен и тип формулы найден</summary>
         internal bool HasGrowthFormula => growthFormula != null;
+
+        /// <summary>Guid врождённых черт в порядке настройки — одни на всех персонажей</summary>
+        internal IReadOnlyList<string> InnateTraits => innateTraits;
+
+        /// <summary>Guid стартовых баффов в порядке настройки — одни на всех персонажей</summary>
+        internal IReadOnlyList<string> StartBuffs => startBuffs;
     }
 }

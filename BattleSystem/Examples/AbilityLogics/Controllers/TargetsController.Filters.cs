@@ -6,8 +6,8 @@ using Vortex.BattleSystem.ImpactRules.Model;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
-    /// Общие отборы пешек: живые, живые кроме одной, выбранные из допустимых, объединение без повторов. Только из
-    /// аргументов, порядок списка сохраняется.
+    /// Общие отборы пешек: живые, павшие, выбранные из допустимых, объединение без повторов. Только из аргументов, порядок
+    /// списка сохраняется.
     /// </summary>
     internal static partial class TargetsController
     {
@@ -21,6 +21,18 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                 if (!ReferenceEquals(pawn, except) && !pawn.IsDead())
                     living.Add(pawn);
             return living;
+        }
+
+        /// <summary>Павшие пешки списка</summary>
+        /// <param name="pawns">Пешки</param>
+        /// <param name="except">Кого пропустить</param>
+        internal static List<ExamplePawn> GetFallen(IReadOnlyList<ExamplePawn> pawns, ExamplePawn except)
+        {
+            var fallen = new List<ExamplePawn>();
+            foreach (var pawn in pawns)
+                if (!ReferenceEquals(pawn, except) && pawn.IsDead())
+                    fallen.Add(pawn);
+            return fallen;
         }
 
         /// <summary>Дописать в список пешек, которых в нём ещё нет</summary>

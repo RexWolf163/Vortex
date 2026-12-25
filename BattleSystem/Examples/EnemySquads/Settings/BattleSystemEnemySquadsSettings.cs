@@ -14,9 +14,6 @@ namespace Vortex.BattleSystem.Examples.EnemySquads.Settings
         menuName = "Vortex/Settings/Battle Enemy Squads")]
     public sealed partial class BattleSystemEnemySquadsSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета внутри Resources</summary>
-        internal const string ResourcePath = "Settings/" + nameof(BattleSystemEnemySquadsSettings);
-
         [SerializeField, Tooltip("Отряды противника. Ключи не повторяются.")]
         private EnemySquad[] squads = new EnemySquad[0];
 

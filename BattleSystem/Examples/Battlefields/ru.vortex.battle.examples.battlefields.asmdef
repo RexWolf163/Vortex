@@ -3,6 +3,7 @@
     "rootNamespace": "Vortex.BattleSystem.Examples.Battlefields",
     "references": [
         "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.impactrules",
         "ru.vortex.core.assethandle",
         "ru.vortex.extensions",
         "ru.vortex.logger",

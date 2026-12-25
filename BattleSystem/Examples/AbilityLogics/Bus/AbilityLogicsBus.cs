@@ -1,17 +1,20 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
 using Vortex.BattleSystem.Examples.AbilityLogics.Controllers;
 using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.Battle.Turns;
 using Vortex.BattleSystem.Examples.Pawn.Model;
+using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Bus
 {
     /// <summary>
-    /// Вход за предрасчётами и пробами способностей. Предрасчёт — чтение и два события, «пересчитаны» и «устарели»: по
-    /// запросу его не считают, когда считать, решает его контроллер. Проба — только по запросу.
+    /// Вход за предрасчётами, пробами и числами способностей и за условиями логик баффа. Предрасчёт — чтение и два
+    /// события, «пересчитаны» и «устарели»: по запросу его не считают, когда считать, решает его контроллер. Проба, числа
+    /// и условия — только по запросу.
     /// </summary>
     /// <remarks>
     /// Рассылка событий — по подписчику, по снимку подписчиков: подписка из рассылки действует со следующей, отписанный
@@ -72,6 +75,15 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Bus
         }
 
         /// <summary>
+        /// Способности пешки в порядке её черт; первая — базовая атака. Предрасчётов не ждёт: действуют ли они сейчас и
+        /// можно ли применить, говорит <see cref="GetForecast"/>
+        /// </summary>
+        /// <param name="pawn">Пешка</param>
+        /// <returns>Новый список</returns>
+        public static IReadOnlyList<TraitInstance> GetAbilities(ExamplePawn pawn) =>
+            AbilitySlotsController.GetAbilities(pawn);
+
+        /// <summary>
         /// Предрасчёт способности; можно ли по нему решать, говорит <see cref="AbilityForecast.IsActual"/>
         /// </summary>
         /// <param name="ability">Способность</param>
@@ -89,6 +101,58 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Bus
         /// <exception cref="ArgumentNullException">Нет пешки: вне хода ходящей пешки нет</exception>
         public static IReadOnlyList<AbilityForecast> GetForecasts(ExamplePawn pawn) =>
             AbilityForecastController.GetAll(pawn);
+
+        /// <summary>
+        /// Числа способности для показа: урон, шансы, сила и срок баффов, цена. Считаются при каждом вызове по нынешним
+        /// параметрам владельца, без цели: сопротивления и вклады от состояния цели сюда не входят
+        /// </summary>
+        /// <remarks>
+        /// <list type="bullet">
+        /// <item>Порядок — порядок логик в способности, цена в конце. Несколько ударов — несколько одинаковых чисел.</item>
+        /// <item>Урон — без крита. Цена — из последнего предрасчёта, с влияниями черт; предрасчёта нет или отказ
+        /// вынесен до расчёта цены — из настройки способности.</item>
+        /// <item>Работает и вне боя. При поднятом признаке превью параметры — от пробы, поэтому числа под ним не
+        /// берут.</item>
+        /// </list>
+        /// </remarks>
+        /// <param name="ability">Способность</param>
+        /// <returns>Новый список; чисел у логик нет — пустой</returns>
+        /// <exception cref="ArgumentNullException">Нет способности</exception>
+        /// <exception cref="InvalidOperationException">Черта — не способность или собрана неверно</exception>
+        public static IReadOnlyList<AbilityValue> GetValues(TraitInstance ability) =>
+            AbilityValuesController.Get(ability);
+
+        /// <summary>
+        /// Какие логики баффа дают числа способности, которая его накладывает, и под каким эффектом они придут из
+        /// <see cref="GetValues"/>. Самих чисел нет: они зависят от пешки и силы
+        /// </summary>
+        /// <param name="behaviour">Слоты поведения баффа, по порядку</param>
+        /// <returns>Новый список в порядке слотов</returns>
+        public static IReadOnlyList<(IBuffValueSource Source, BuffEffect Effect)> GetBuffValueSources(
+            IReadOnlyList<SlotLogic> behaviour) => AbilityValuesController.GetBuffSources(behaviour);
+
+        /// <summary>
+        /// Условия логики баффа: шанс и порог здоровья из слотов прямо над ней. Правила — те же, что в способности
+        /// </summary>
+        /// <param name="behaviour">Слоты поведения баффа, по порядку</param>
+        /// <param name="logic">Логика из этих слотов</param>
+        /// <returns>Условия; над логикой их нет — шанс 100, порога нет</returns>
+        /// <exception cref="InvalidOperationException">Условия в этих слотах стоят неверно</exception>
+        public static LogicConditions GetConditions(IReadOnlyList<SlotLogic> behaviour, SlotLogic logic) =>
+            LogicConditionsController.Get(behaviour, logic);
+
+        /// <summary>Логика баффа, к которой относится эта: ближайшая ниже, которая сама не относится к другой</summary>
+        /// <param name="behaviour">Слоты поведения баффа, по порядку</param>
+        /// <param name="logic">Логика из этих слотов</param>
+        /// <returns>null — ниже такой логики нет или слот пуст</returns>
+        public static SlotLogic GetGoverned(IReadOnlyList<SlotLogic> behaviour, IGoverningLogic logic) =>
+            LogicConditionsController.GetGoverned(behaviour, logic);
+
+        /// <summary>Какие условия в слотах баффа стоят неверно, по фразе на каждое; верно все — ничего</summary>
+        /// <param name="behaviour">Слоты поведения баффа, по порядку; пустых нет</param>
+        /// <param name="violations">Нарушения — дописываются в конец</param>
+        public static void CheckConditions(IReadOnlyList<SlotLogic> behaviour, List<string> violations) =>
+            LogicConditionsController.Collect(behaviour, violations);
 
         /// <summary>
         /// Проба: что получится, если применить способность к этим целям сейчас. Тот же запуск, что в бою, но при поднятом

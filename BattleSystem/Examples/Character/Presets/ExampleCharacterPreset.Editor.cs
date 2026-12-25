@@ -1,5 +1,4 @@
 #if UNITY_EDITOR
-using System;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEngine;
@@ -35,11 +34,7 @@ namespace Vortex.BattleSystem.Examples.Character.Presets
         /// Потерянный ключ сам не заменяется
         /// </summary>
         /// <remarks>Имя метода задано строкой в атрибуте поля класса</remarks>
-        private IEnumerable<string> ClassOptions()
-        {
-            var settings = BattleSystemCharacterSettings.FindInEditor();
-            return settings == null ? Array.Empty<string>() : settings.SelectableClasses;
-        }
+        private IEnumerable<string> ClassOptions() => BattleSystemCharacterSettings.GetClassOptions();
 
         /// <summary>Замечания самопроверки под полями пресета</summary>
         [OnInspectorGUI, PropertyOrder(1)]

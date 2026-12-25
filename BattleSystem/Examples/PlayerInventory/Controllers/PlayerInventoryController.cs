@@ -27,6 +27,11 @@ namespace Vortex.BattleSystem.Examples.PlayerInventory.Controllers
     {
         private const string Source = "BattleSystem.Examples.PlayerInventory";
 
+        private static BattleSystemPlayerInventorySettings _settings;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetOnSessionStart() => _settings = null;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Subscribe()
         {
@@ -42,7 +47,7 @@ namespace Vortex.BattleSystem.Examples.PlayerInventory.Controllers
         /// Подготовить инвентарь начавшейся игры: нет — создать по шаблону вместе со стартовым наполнением; пришёл
         /// из сохранения — наложить ограничения шаблона, состав не меняется
         /// </summary>
-        /// <exception cref="InvalidOperationException">Нет ассета настроек</exception>
+        /// <exception cref="InvalidOperationException">Нет ассета настроек или их несколько</exception>
         private static void Prepare()
         {
             var data = GameController.Get<PlayerInventoryData>();
@@ -71,15 +76,21 @@ namespace Vortex.BattleSystem.Examples.PlayerInventory.Controllers
             request.Inventory = GameController.Get<PlayerInventoryData>().Inventory;
         }
 
+        /// <summary>
+        /// Ассет настроек: ищется по типу во всех папках <c>Resources</c> один раз за сессию. Нужен ровно один: какой из
+        /// нескольких верный, поиск не решает
+        /// </summary>
         private static BattleSystemPlayerInventorySettings LoadSettings()
         {
-            var settings =
-                Resources.Load<BattleSystemPlayerInventorySettings>(BattleSystemPlayerInventorySettings.ResourcePath);
-            if (settings != null)
-                return settings;
+            if (_settings != null)
+                return _settings;
 
-            const string message = "Ассет настроек инвентаря игрока не найден по пути Resources/" +
-                                   BattleSystemPlayerInventorySettings.ResourcePath + ".";
+            var assets = Resources.LoadAll<BattleSystemPlayerInventorySettings>(string.Empty);
+            if (assets.Length == 1)
+                return _settings = assets[0];
+
+            var message = $"Ассетов {nameof(BattleSystemPlayerInventorySettings)} в папках Resources — " +
+                          $"{assets.Length}, а нужен один.";
             Log.Print(LogLevel.Error, message, Source);
             throw new InvalidOperationException(message);
         }

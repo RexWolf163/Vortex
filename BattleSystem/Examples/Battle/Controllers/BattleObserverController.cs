@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Abstractions;
+using Vortex.BattleSystem.Examples.Battle.Bus;
 using Vortex.BattleSystem.Examples.Battle.Model;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
 using Vortex.BattleSystem.ImpactRules.Abstractions;
@@ -78,7 +79,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         {
             var observer = BattleController.Data.Observer;
             if (observer != null)
-                return observer.PlaceRoot(executor, callKind, targets, executorData, onComplete);
+                return observer.PlaceRoot(executor, callKind, targets, executorData, WithReport(callKind, onComplete));
 
             BattleTools.Error("Корень от Наблюдателя отклонён: Наблюдателя в этом бою нет.");
             return null;
@@ -98,10 +99,30 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         {
             var observer = BattleController.Data.Observer;
             if (observer != null)
-                return observer.PlaceRoot(executor, callKind, new BasePawn[] { observer }, executorData, onComplete);
+                return observer.PlaceRoot(executor, callKind, new BasePawn[] { observer }, executorData,
+                    WithReport(callKind, onComplete));
 
             BattleTools.Error("Корень от Наблюдателя без адресата отклонён: Наблюдателя в этом бою нет.");
             return null;
+        }
+
+        /// <summary>
+        /// Продолжение корня с рассылкой его журнала: сначала рассылка, потом продолжение вызвавшего. Корень превью —
+        /// без рассылки
+        /// </summary>
+        private static Action<ImpactRootLog> WithReport(string callKind, Action<ImpactRootLog> onComplete)
+        {
+            if (BattleBus.IsPreview)
+                return onComplete;
+
+            return log =>
+            {
+                var exception = BattleBus.NotifyObserverRootCompleted(log);
+                if (exception != null)
+                    BattleFaultController.Fail(BattleFailureSource.BattleException,
+                        $"подписчик корня Наблюдателя «{callKind}» бросил исключение", exception);
+                onComplete?.Invoke(log);
+            };
         }
 
         private static bool Fail(string text)

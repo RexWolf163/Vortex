@@ -62,9 +62,18 @@ Sample packages, bottom up:
 | **Battle** | `battle` | two sides, the battle lifecycle, outcome, rolls, snapshot | [README](Examples/Battle/README.en.md) |
 | **TurnFlow** | `turnflow` | the countdown turn queue | [README](Examples/TurnFlow/README.en.md) |
 | **Combat math** | `combatmath` | damage, healing, resistances, chances | [README](Examples/CombatMath/README.en.md) |
-| **Ability logics** | `abilitylogics` | ability logics — price, targets, hit, support — and the ability forecast at the turn start and after every act | — |
-| **Buff logics** | `bufflogics` | buff logics — duration, repeated application, effect, bleeding — plus putting out the buffs of dead pawns and recalculating characteristics | [README](Examples/BuffLogics/README.en.md) |
-| **DataTests** | `datatests` (editor only) | the **Battle** data check for Data Tests: abilities, buffs, reactions and settings | [README](Examples/DataTests/README.en.md) |
+| **Ability logics** | `abilitylogics`, `abilitylogics.inventory` (the item price) | ability logics — price, targets, hit, support, applying buffs, conditions — and the ability forecast at the turn start and after every act | [README](Examples/AbilityLogics/README.en.md) |
+| **Buff logics** | `bufflogics` | buff logics — duration, repeated application, effect, bleeding, health loss dampening — plus removing the buffs of dead pawns and recalculating characteristics | [README](Examples/BuffLogics/README.en.md) |
+| **Character** | `character` | the character: preset, level, characteristic growth, unlocked abilities, innate traits | — |
+| **Character battle** | `characterbattle` | a battle participant made from a character: a hero or a mob | — |
+| **AI** | `ai` | the AI turn: picking a mob's role by conditions, and the usual AI | — |
+| **Enemy squads** | `enemysquads` | enemy squads by key | — |
+| **Battlefields** | `battlefields` | battlefields: a key and a background prefab | — |
+| **Player inventory** | `playerinventory` | the player's inventory in the game data | — |
+| **Squad** | `squad`, `squad.datatests` (editor only) | the player's squad: heroes, experience, evolution; a quest logic and a quest condition; the squad data check («Отряд») | — |
+| **Grammar** | `grammar` | building phrases from templates with substitutions | — |
+| **Battle UI** | `battleui`, `battleui.datatests` (editor only) | launching a battle for a script, the player's actions, the field, cards, the action menu, the battle log; the **Battle Game** data check | — |
+| **DataTests** | `datatests` (editor only) | the **Battle** data check for Data Tests: abilities, buffs, characters, damage types, reactions and settings | [README](Examples/DataTests/README.en.md) |
 
 ---
 
@@ -94,6 +103,14 @@ Both assemblies and the sample are gated by define symbols. The toggles are in S
 |---|---|---|
 | **Battle Impacts** (`ImpactRules/DefineSettings/SdkSettings.BattleImpacts.cs`) | `USING_VORTEX_BATTLE_IMPACTS` | the base and traits; without the symbol both assemblies are stripped entirely |
 | **Battle Examples**, ExampleCode section (`Examples/DefineSettings/SdkSettings.BattleExamples.cs`) | `USING_VORTEX_EXAMPLES_BATTLE` | all sample packages; also needs `USING_VORTEX_BATTLE_IMPACTS` |
+
+Some sample packages need more:
+
+| Assembly (`ru.vortex.battle.examples.…`) | What else is needed |
+|---|---|
+| `abilitylogics.inventory`, `playerinventory` | `USING_VORTEX_ITEMS`, `USING_VORTEX_SHOP` |
+| `squad`, and `battleui` along with it | `USING_VORTEX_QUESTS`, `USING_VORTEX_ITEMS`, `USING_VORTEX_SHOP` |
+| `squad.datatests` | the same plus `USING_NANINOVELL` |
 
 The toggle files compile into the SdkSettings assembly (via asmref), so a toggle stays available while the system is off.
 
@@ -149,14 +166,23 @@ BattleSystem/
 │   ├── Presets/                  (TraitPreset, BuffPreset, AbilityPreset)
 │   └── Settings/                 (BattleSystemTraitsSettings)
 └── Examples/                     (battle sample; each package has its own assembly)
-    ├── AbilityLogics/            (ability logics and the forecast)
+    ├── AbilityLogics/            (ability logics and the forecast; Inventory — the item price, its own assembly)
+    ├── AI/                       (the AI turn)
     ├── Battle/                   (battle: sides, lifecycle, rolls, snapshot)
+    ├── Battlefields/             (battlefields)
+    ├── BattleUi/                 (battle presentation and the player's actions; DataTests — its own assembly)
     ├── BuffLogics/               (buff logics)
+    ├── Character/                (the character)
+    ├── CharacterBattle/          (a battle participant made from a character)
     ├── CombatMath/               (combat math)
     ├── DataTests/                (battle data check, editor only)
     ├── DefineSettings/           (sample toggle — into the SdkSettings assembly)
+    ├── EnemySquads/              (enemy squads)
+    ├── Grammar/                  (building phrases)
     ├── LogicBase/                (logic bases)
     ├── Pawn/                     (the pawn)
+    ├── PlayerInventory/          (the player's inventory; ItemCategories goes into the items assembly)
+    ├── Squad/                    (the player's squad; DataTests — its own assembly)
     ├── TurnFlow/                 (turn queue; BattlePart goes into the battle assembly)
     └── Vocabulary/               (shared keys)
 ```

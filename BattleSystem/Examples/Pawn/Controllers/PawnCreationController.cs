@@ -57,8 +57,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
             if (!PawnExtensionRules.TryCreate(BirthEntry, data.Core.Id, extensions, out var own))
                 return null;
 
-            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own,
-                data.Core.Values, data.Core.Values);
+            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), data.Core.Level,
+                own, data.Core.Values, data.Core.Values);
             traits = resolved;
             return pawn;
         }
@@ -127,8 +127,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
             if (!PawnExtensionRules.TryRestore(LoadEntry, data.Core.Id, extensions, data.Extensions, out var own))
                 return null;
 
-            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), own,
-                data.Core.Values, data.PureValues);
+            var pawn = new ExamplePawn(data.Core.Id, PawnValueRules.ClassKeyOrNull(data.Core.ClassKey), data.Core.Level,
+                own, data.Core.Values, data.PureValues);
             if (!TraitsBus.Restore(pawn, data.Traits))
                 return Fail(LoadEntry, pawn.Id, "восстановление черт отказало");
             return pawn;

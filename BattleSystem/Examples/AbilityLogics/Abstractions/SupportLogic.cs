@@ -7,6 +7,7 @@ using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Logics;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
 {
@@ -58,8 +59,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
         private protected virtual string ForecastKey => null;
 
         /// <summary>Число запроса по допустимой цели, если применить способность сейчас; null — цели логика не касается</summary>
+        /// <param name="ability">Способность, в которой стоит логика</param>
         /// <param name="target">Допустимая цель вида</param>
-        private protected virtual long? GetForecast(ExamplePawn target) => null;
+        private protected virtual long? GetForecast(TraitInstance ability, ExamplePawn target) => null;
 
         /// <summary>Подействовать на цель своего вида; условие на цель проверяет сама логика</summary>
         /// <param name="target">Цель кадра</param>
@@ -87,8 +89,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
                     var data = AbilityJournal.GetPlacementData<ForecastData>(context.Metadata);
                     if (data.IsLaunch)
                         break;
+                    var ability = AbilitySlotsController.GetExecutor(context.Metadata);
                     foreach (var allowed in TargetsController.GetPawns(data.Targets, this))
-                        if (GetForecast(allowed) is { } value)
+                        if (GetForecast(ability, allowed) is { } value)
                             AbilityJournal.Write(context.Metadata, ExampleJournalTags.AbilityForecast,
                                 new ImpactNumber(targetKind.GetType(), allowed, ForecastKey, null, value));
                     break;

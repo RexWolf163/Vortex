@@ -62,9 +62,18 @@
 | **Battle** | `battle` | две стороны, жизненный цикл боя, исход, броски, снимок | [README](Examples/Battle/README.ru.md) |
 | **TurnFlow** | `turnflow` | очередь ходов по отсчёту | [README](Examples/TurnFlow/README.ru.md) |
 | **Combat math** | `combatmath` | урон, лечение, сопротивления, шансы | [README](Examples/CombatMath/README.ru.md) |
-| **Ability logics** | `abilitylogics` | логики способностей — цена, цели, удар, поддержка — и предрасчёт способностей в начале хода и после каждого действия | — |
-| **Buff logics** | `bufflogics` | логики баффов — срок, повторное наложение, действие, кровотечение; гашение баффов погибших и пересчёт характеристик | [README](Examples/BuffLogics/README.ru.md) |
-| **DataTests** | `datatests` (только редактор) | проверка данных боя **Battle** для Data Tests: способности, баффы, реакции и настройки | [README](Examples/DataTests/README.ru.md) |
+| **Ability logics** | `abilitylogics`, `abilitylogics.inventory` (цена предметом) | логики способностей — цена, цели, удар, поддержка, наложение баффов, условия — и предрасчёт способностей в начале хода и после каждого действия | [README](Examples/AbilityLogics/README.ru.md) |
+| **Buff logics** | `bufflogics` | логики баффов — срок, повторное наложение, действие, кровотечение, гашение потери здоровья; снятие баффов погибших и пересчёт характеристик | [README](Examples/BuffLogics/README.ru.md) |
+| **Character** | `character` | персонаж: пресет, уровень, рост характеристик, открытые способности, врождённые черты | — |
+| **Character battle** | `characterbattle` | участник боя из персонажа: герой или моб | — |
+| **AI** | `ai` | ход ИИ: выбор роли моба по условиям и обычный ИИ | — |
+| **Enemy squads** | `enemysquads` | отряды противника по ключу | — |
+| **Battlefields** | `battlefields` | поля боя: ключ и префаб фона | — |
+| **Player inventory** | `playerinventory` | инвентарь игрока в данных игры | — |
+| **Squad** | `squad`, `squad.datatests` (только редактор) | отряд игрока: герои, опыт, эволюция; логика и условие квестов; проверка данных **Отряд** | — |
+| **Grammar** | `grammar` | сборка фраз по шаблонам с подстановками | — |
+| **Battle UI** | `battleui`, `battleui.datatests` (только редактор) | запуск боя для сценария, действия игрока, поле, карточки, меню действий, журнал боя; проверка данных **Battle Game** | — |
+| **DataTests** | `datatests` (только редактор) | проверка данных боя **Battle** для Data Tests: способности, баффы, персонажи, типы урона, реакции и настройки | [README](Examples/DataTests/README.ru.md) |
 
 ---
 
@@ -94,6 +103,14 @@ ImpactWave (ru.vortex.core.impactwave)      — кадры, цепочка, на
 |---|---|---|
 | **Battle Impacts** (`ImpactRules/DefineSettings/SdkSettings.BattleImpacts.cs`) | `USING_VORTEX_BATTLE_IMPACTS` | основу и черты; без символа обе сборки вырезаются целиком |
 | **Battle Examples**, раздел ExampleCode (`Examples/DefineSettings/SdkSettings.BattleExamples.cs`) | `USING_VORTEX_EXAMPLES_BATTLE` | все пакеты образца; нужен и `USING_VORTEX_BATTLE_IMPACTS` |
+
+Части пакетов образца этого мало:
+
+| Сборка (`ru.vortex.battle.examples.…`) | Что ещё нужно |
+|---|---|
+| `abilitylogics.inventory`, `playerinventory` | `USING_VORTEX_ITEMS`, `USING_VORTEX_SHOP` |
+| `squad`, а с ней и `battleui` | `USING_VORTEX_QUESTS`, `USING_VORTEX_ITEMS`, `USING_VORTEX_SHOP` |
+| `squad.datatests` | то же и `USING_NANINOVELL` |
 
 Файлы тумблеров компилируются в сборку SdkSettings (через asmref), поэтому тумблер доступен и при выключенной системе.
 
@@ -149,14 +166,23 @@ BattleSystem/
 │   ├── Presets/                  (TraitPreset, BuffPreset, AbilityPreset)
 │   └── Settings/                 (BattleSystemTraitsSettings)
 └── Examples/                     (образец боя; у каждого пакета своя сборка)
-    ├── AbilityLogics/            (логики способностей и предрасчёт)
+    ├── AbilityLogics/            (логики способностей и предрасчёт; Inventory — цена предметом, своя сборка)
+    ├── AI/                       (ход ИИ)
     ├── Battle/                   (бой: стороны, жизненный цикл, броски, снимок)
+    ├── Battlefields/             (поля боя)
+    ├── BattleUi/                 (показ боя и действия игрока; DataTests — своя сборка)
     ├── BuffLogics/               (логики баффов)
+    ├── Character/                (персонаж)
+    ├── CharacterBattle/          (участник боя из персонажа)
     ├── CombatMath/               (математика боя)
     ├── DataTests/                (проверка данных боя, только редактор)
     ├── DefineSettings/           (тумблер образца — в сборку SdkSettings)
+    ├── EnemySquads/              (отряды противника)
+    ├── Grammar/                  (сборка фраз)
     ├── LogicBase/                (базы логик)
     ├── Pawn/                     (пешка)
+    ├── PlayerInventory/          (инвентарь игрока; ItemCategories — в сборку предметов)
+    ├── Squad/                    (отряд игрока; DataTests — своя сборка)
     ├── TurnFlow/                 (очередь ходов; BattlePart — в сборку боя)
     └── Vocabulary/               (общие ключи)
 ```

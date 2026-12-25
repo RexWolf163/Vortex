@@ -22,7 +22,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         internal AbilityForecast(TraitInstance ability)
         {
             Ability = ability ?? throw new ArgumentNullException(nameof(ability));
-            SelectableTargets = new TargetsByKind(new TargetGroup[0]);
+            SelectableTargets = new ReadOnlyCollection<TargetSelection>(new TargetSelection[0]);
             Numbers = new ReadOnlyCollection<ImpactNumber>(new ImpactNumber[0]);
         }
 
@@ -46,11 +46,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         public AvailabilityAnswer Answer { get; internal set; }
 
         /// <summary>
-        /// Кого можно выбрать: только виды цели, которые выбирает игрок, → допустимые пешки. Пустая строка вида — выбирать
-        /// некого. Пешка, применение к которой запретила черта, здесь остаётся: запрет показывает ответ пробы, а запуск на
-        /// такую цель закончится, ничего не сделав
+        /// Кого можно выбрать: не больше чем по одному выбору на сторону боя, и в каждом указывают одну пешку. Выбор без
+        /// пешек — указать некого; выборов нет — способность цель не выбирает. Пешка, применение к которой запретила черта,
+        /// здесь остаётся: запрет показывает ответ пробы, а запуск на такую цель закончится, ничего не сделав
         /// </summary>
-        public TargetsByKind SelectableTargets { get; internal set; }
+        public IReadOnlyList<TargetSelection> SelectableTargets { get; internal set; }
 
         /// <summary>
         /// Числа запроса: удары, цели и шансы; при ответе «нельзя» без расчёта — пусто. Есть проба — шансы читать в ней

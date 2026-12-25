@@ -1,0 +1,39 @@
+{
+    "name": "ru.vortex.battle.examples.ai",
+    "rootNamespace": "Vortex.BattleSystem.Examples.AI",
+    "references": [
+        "ru.vortex.battle.examples.abilitylogics",
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.character",
+        "ru.vortex.battle.examples.characterbattle",
+        "ru.vortex.battle.examples.combatmath",
+        "ru.vortex.battle.examples.pawn",
+        "ru.vortex.battle.examples.vocabulary",
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.battle.traits",
+        "ru.vortex.core.conditionslogic",
+        "ru.vortex.core.impactwave",
+        "ru.vortex.database",
+        "ru.vortex.extensions",
+        "ru.vortex.logger",
+        "ru.vortex.sdk.game.core",
+        "ru.vortex.system",
+        "ru.vortex.unity.conditionslogic",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.datatests.selfcheck",
+        "ru.vortex.unity.editortools",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

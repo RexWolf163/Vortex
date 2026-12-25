@@ -1,17 +1,17 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Settings;
+using Vortex.BattleSystem.ImpactRules.Settings;
 
 namespace Vortex.BattleSystem.Examples.Battle.Controllers
 {
     /// <summary>
-    /// Выдача проверенного ассета настроек боя: кэш или загрузка по
-    /// <see cref="BattleSystemBattleSettings.ResourcePath"/> с проверкой всех полей, слота расширений и частей подсистем
-    /// теми же правилами, что у самопроверки.
+    /// Выдача проверенного ассета настроек боя: кэш или поиск по типу (<see cref="SettingsAssetFinder"/>) с проверкой
+    /// всех полей, слота расширений и частей подсистем теми же правилами, что у самопроверки.
     /// </summary>
     /// <remarks>
-    /// Исключений не бросает: нет ассета или он недопустим — ошибка в лог и null, отказ операции решает вызывающий. В
-    /// кэш попадает только допустимый ассет — недопустимый проверяется заново при каждом запросе. Кэш сбрасывается на
+    /// Исключений не бросает: нет ассета, их несколько или он недопустим — ошибка в лог и null, отказ операции решает
+    /// вызывающий. В кэш попадает только допустимый ассет — недопустимый проверяется заново при каждом запросе. Кэш сбрасывается на
     /// старте сессии.
     /// </remarks>
     internal static class BattleConfigController
@@ -19,17 +19,16 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
         private static BattleSystemBattleSettings _config;
 
         /// <summary>Проверенный ассет настроек</summary>
-        /// <returns>Ассет; null — ассета нет или он недопустим (ошибки в лог)</returns>
+        /// <returns>Ассет; null — ассета нет, их несколько или он недопустим (ошибки в лог)</returns>
         internal static BattleSystemBattleSettings Get()
         {
             if (_config != null)
                 return _config;
 
-            var config = Resources.Load<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath);
+            var config = SettingsAssetFinder.Find<BattleSystemBattleSettings>(out var problem);
             if (config == null)
             {
-                BattleTools.Error(
-                    $"Ассет настроек боя не найден по пути Resources/{BattleSystemBattleSettings.ResourcePath}.");
+                BattleTools.Error(problem);
                 return null;
             }
 

@@ -19,14 +19,15 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
         /// <summary>Вход рождения</summary>
         /// <param name="id">Имя пешки</param>
         /// <param name="classKey">Ключ класса; пустой допустим</param>
+        /// <param name="level">Уровень, не меньше 1; на значения не влияет — они уже посчитаны</param>
         /// <param name="values">
         /// Значения по ключам карты ×100: у обычных параметров и ограничителей — чистая база, у ресурсов — текущее
         /// </param>
         /// <param name="traits">GUID описаний черт в порядке наложения</param>
-        public PawnBirthData(string id, string classKey, IReadOnlyDictionary<string, long> values,
+        public PawnBirthData(string id, string classKey, int level, IReadOnlyDictionary<string, long> values,
             IReadOnlyList<string> traits)
         {
-            Core = new PawnCore(id, classKey, values);
+            Core = new PawnCore(id, classKey, level, values);
             if (traits == null)
                 return;
 

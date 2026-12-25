@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Unity.DataTestsSystem.Abstractions;
 using Vortex.Unity.DataTestsSystem.Config;
 using Vortex.Unity.DataTestsSystem.Models;
@@ -70,22 +71,24 @@ namespace Vortex.BattleSystem.Examples.DataTests
             }
         }
 
-        /// <summary>Загрузить ассет настроек; его нет — находка <see cref="NoAsset"/>, одна на ассет за прогон</summary>
+        /// <summary>
+        /// Найти ассет настроек по типу; его нет или их несколько — находка <see cref="NoAsset"/>, одна на ассет за
+        /// прогон
+        /// </summary>
         /// <typeparam name="T">Тип ассета</typeparam>
-        /// <param name="resourcePath">Путь в Resources</param>
-        /// <param name="asset">Ассет; null — его нет</param>
-        internal bool TryLoadSettings<T>(string resourcePath, out T asset) where T : ScriptableObject
+        /// <param name="asset">Ассет; null — его нет или их несколько</param>
+        internal bool TryLoadSettings<T>(out T asset) where T : ScriptableObject
         {
-            asset = Resources.Load<T>(resourcePath);
+            asset = SettingsAssetFinder.Find<T>(out var problem);
             if (asset != null)
             {
                 _scanned.Add(AssetDatabase.GetAssetPath(asset));
                 return true;
             }
 
-            if (_missing.Add(resourcePath))
-                Add(new FindingLocation($"Resources/{resourcePath}", 0, typeof(T).Name, string.Empty), typeof(T).Name,
-                    NoAsset, "ассет не найден — проверять нечего");
+            if (_missing.Add(typeof(T).Name))
+                Add(new FindingLocation("Resources", 0, typeof(T).Name, string.Empty), typeof(T).Name, NoAsset,
+                    problem);
             return false;
         }
 

@@ -45,7 +45,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Controllers
             WriteShare(values, ExampleParameterKeys.Hp, ExampleParameterKeys.HpMax, hpShare);
             WriteShare(values, ExampleParameterKeys.Mana, ExampleParameterKeys.ManaMax, manaShare);
             values[ExampleParameterKeys.Countdown] = 0;
-            return new PawnBirthData(source.Core.Id, source.Core.ClassKey, values, source.Traits);
+            return new PawnBirthData(source.Core.Id, source.Core.ClassKey, source.Core.Level, values, source.Traits);
         }
 
         private static void WriteShare(Dictionary<string, long> values, string key, string maxKey, float share)

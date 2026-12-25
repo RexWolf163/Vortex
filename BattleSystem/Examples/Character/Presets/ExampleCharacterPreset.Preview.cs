@@ -68,11 +68,11 @@ namespace Vortex.BattleSystem.Examples.Character.Presets
 
         private void CollectCharacteristics(List<(string Title, string Text)> lines, ExampleCharacterDefinition record)
         {
-            var settings = BattleSystemCharacterSettings.FindInEditor();
+            var settings = BattleSystemCharacterSettings.FindInEditor(out var problem);
             if (settings == null || !settings.HasGrowthFormula)
             {
                 lines.Add(("Характеристики", settings == null
-                    ? BattleSystemCharacterSettings.NoAssetProblem
+                    ? problem
                     : BattleSystemCharacterSettings.NoFormulaProblem));
                 return;
             }

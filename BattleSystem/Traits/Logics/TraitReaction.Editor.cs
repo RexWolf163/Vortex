@@ -1,7 +1,6 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
@@ -17,8 +16,6 @@ namespace Vortex.BattleSystem.Traits.Logics
     {
         /// <summary>Имя сериализуемого поля «виды кадра» — путь замечания для самопроверок других пакетов</summary>
         public const string FrameKindsField = nameof(frameKinds);
-
-        private static BattleSystemImpactRulesSettings _editorSettings;
 
         /// <summary>Самопроверка роли реакции черты; параметры конкретной реакции — в <see cref="SelfCheckReaction"/></summary>
         /// <param name="issues">Замечания — дописываются в конец</param>
@@ -84,17 +81,9 @@ namespace Vortex.BattleSystem.Traits.Logics
         private static SelfCheckIssue Error(string field, string message) =>
             new(field, SelfCheckIssueKind.Error, message);
 
-        /// <summary>Ассет настроек основы в редакторе (кэш загрузки)</summary>
-        private static BattleSystemImpactRulesSettings EditorSettings
-        {
-            get
-            {
-                if (_editorSettings == null)
-                    _editorSettings =
-                        Resources.Load<BattleSystemImpactRulesSettings>(BattleSystemImpactRulesSettings.ResourcePath);
-                return _editorSettings;
-            }
-        }
+        /// <summary>Ассет настроек основы в редакторе</summary>
+        private static BattleSystemImpactRulesSettings EditorSettings =>
+            SettingsAssetFinder.Find<BattleSystemImpactRulesSettings>(out _);
     }
 }
 #endif

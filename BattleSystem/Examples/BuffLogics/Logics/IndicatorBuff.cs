@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Scripting;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
@@ -29,6 +30,16 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
         public override string Description =>
             $"{GetTitle()} {GetDirectionTitle(direction)} на силу баффа, " +
             $"{(ModifierType == ModifierType.Multiplicative ? "%" : "п. п.")}";
+
+        /// <summary>Выбранный показатель</summary>
+        public override BuffEffect Effect => indicator switch
+        {
+            BuffIndicator.CritChance => BuffEffect.CritChance,
+            BuffIndicator.CritMultiplier => BuffEffect.CritMultiplier,
+            BuffIndicator.Dodge => BuffEffect.Dodge,
+            BuffIndicator.HealingReceived => BuffEffect.HealingReceived,
+            _ => throw UnknownIndicator()
+        };
 
         private protected override string ModifierKey => indicator switch
         {

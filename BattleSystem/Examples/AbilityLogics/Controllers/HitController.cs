@@ -15,8 +15,8 @@ using Vortex.Core.ImpactWaveSystem.Controllers;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
-    /// Удар способности: кого он задевает, шансы и урон со вкладами, сам удар и его числа для запроса предрасчёта. Шансы
-    /// удар и запрос считают одинаково; урон считает только удар.
+    /// Удар способности: кого он задевает, шансы и урон со вкладами, сам удар, его числа для запроса предрасчёта и для
+    /// показа. Шансы удар и запрос считают одинаково; урон по цели считает только удар.
     /// </summary>
     internal static class HitController
     {
@@ -153,6 +153,27 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             void Write(ExamplePawn target, string key, long value) =>
                 AbilityJournal.Write(metadata, ExampleJournalTags.AbilityForecast,
                     new ImpactNumber(logic.TargetKind.GetType(), target, key, null, value));
+        }
+
+        /// <summary>
+        /// Урон каждого удара применения для показа: доля без вкладов, без цели и без крита. Ударов несколько — столько же
+        /// одинаковых чисел
+        /// </summary>
+        /// <param name="logic">Логика удара</param>
+        /// <param name="ability">Способность</param>
+        /// <param name="values">Числа — дописываются в конец</param>
+        /// <exception cref="ArgumentException">Параметры урона недопустимы</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Способность собрана неверно, параметров урона нет, или типа урона нет в настройках
+        /// </exception>
+        internal static void CollectValues(AbilityHit logic, TraitInstance ability, List<AbilityValue> values)
+        {
+            var measure = GetMeasure(logic, ability);
+            var damage = CombatMathBus.GetDamage(attacker: AbilitySlotsController.GetOwner(ability),
+                powerKey: measure.PowerKey, multiplierPercent: measure.MultiplierPercent,
+                sharePercent: logic.SharePercent, isCritical: false, type: measure.DamageType);
+            for (var i = 0; i < AbilitySlotsController.GetComposition(ability).HitCount; i++)
+                values.Add(new AbilityValue(logic.GetType(), damage));
         }
 
         /// <summary>Удар со вкладами из состава способности</summary>

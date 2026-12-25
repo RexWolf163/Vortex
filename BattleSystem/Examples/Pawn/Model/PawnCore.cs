@@ -6,9 +6,9 @@ using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
 namespace Vortex.BattleSystem.Examples.Pawn.Model
 {
     /// <summary>
-    /// Общее ядро состояния боевой пешки: имя (id), ключ класса и значения волновых параметров по ключам карты (×100) —
-    /// значение для расчётов: при рождении — чистая база (игровое равно ей), в сохранении — игровое; у ресурса —
-    /// текущее. Значений в моменте, чистых значений сохранения и черт здесь нет.
+    /// Общее ядро состояния боевой пешки: имя (id), ключ класса, уровень и значения волновых параметров по ключам карты
+    /// (×100) — значение для расчётов: при рождении — чистая база (игровое равно ей), в сохранении — игровое; у ресурса
+    /// — текущее. Значений в моменте, чистых значений сохранения и черт здесь нет.
     /// </summary>
     /// <remarks>
     /// Входит в формат сохранения боя вложенным объектом <see cref="PawnSaveData"/>: имя типа, пространство имён,
@@ -27,11 +27,13 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
         /// <summary>Ядро состояния; значения копируются, отсутствие значений сохраняется как отсутствие</summary>
         /// <param name="id">Имя пешки</param>
         /// <param name="classKey">Ключ класса</param>
+        /// <param name="level">Уровень</param>
         /// <param name="values">Значения по ключам карты ×100</param>
-        internal PawnCore(string id, string classKey, IReadOnlyDictionary<string, long> values)
+        internal PawnCore(string id, string classKey, int level, IReadOnlyDictionary<string, long> values)
         {
             Id = id;
             ClassKey = classKey;
+            Level = level;
             if (values == null)
                 return;
 
@@ -45,6 +47,9 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
 
         /// <summary>Ключ класса; непрозрачен для пакета</summary>
         public string ClassKey { get; private set; }
+
+        /// <summary>Уровень, с которым пешка вышла в бой; не меньше 1</summary>
+        public int Level { get; private set; }
 
         /// <summary>
         /// Значения для расчётов по ключам карты ×100 — обёртка только для чтения над хранилищем, строится при каждом

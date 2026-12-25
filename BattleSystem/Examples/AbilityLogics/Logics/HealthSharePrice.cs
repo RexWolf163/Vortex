@@ -4,12 +4,7 @@ using UnityEngine;
 using UnityEngine.Scripting;
 using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
 using Vortex.BattleSystem.Examples.AbilityLogics.Model;
-using Vortex.BattleSystem.Examples.Pawn.Model;
-using Vortex.BattleSystem.Examples.Vocabulary;
-using Vortex.BattleSystem.ImpactRules.Controllers;
-using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.ImpactRules.Model;
-using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
@@ -21,7 +16,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// держатся данные пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed class HealthSharePrice : AbilityPrice
+    public sealed class HealthSharePrice : HealthCost
     {
         private const int MinPercent = 1;
         private const int MaxPercent = 99;
@@ -32,28 +27,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Описание цены с текущей долей</summary>
         public override string Description => $"Цена: {percent} % текущего здоровья, вниз до целого; остаётся не меньше 1.";
 
-        /// <summary>Ресурс — здоровье</summary>
-        public override string Resource => ExampleParameterKeys.Hp;
-
-        /// <summary>Доля текущего здоровья и здоровье без единицы</summary>
-        internal override PricePart GetPart(TraitInstance ability, ExamplePawn owner)
-        {
-            var health = Math.Max(0, owner.GetParameter(Resource).ValueInFrame());
-            return new PricePart(Resource, health * percent / (100 * FixedPoint.Scale),
-                Math.Max(0, health - FixedPoint.Scale) / FixedPoint.Scale);
-        }
-
-        /// <summary>Списать здоровье</summary>
-        /// <exception cref="InvalidOperationException">После оплаты осталось бы меньше единицы здоровья</exception>
-        internal override void Pay(PriceLine line, TraitInstance ability, in CapsuleContext context)
-        {
-            var parameter = context.Target.GetParameter(Resource);
-            var rest = parameter.ValueInFrame() - line.Total * FixedPoint.Scale;
-            if (rest < FixedPoint.Scale)
-                throw new InvalidOperationException(
-                    $"Оплата {ability}: цена {line.Total} здоровья не оставляет владельцу и единицы.");
-            parameter.WriteValueTarget(rest, context);
-        }
+        /// <summary>Доля текущего здоровья, вниз до целого</summary>
+        private protected override long GetSum(long health) => health * percent / (100 * FixedPoint.Scale);
 
         /// <summary>Доля от 1 до 99</summary>
         private protected override void CheckValues(List<ValueProblem> problems) =>

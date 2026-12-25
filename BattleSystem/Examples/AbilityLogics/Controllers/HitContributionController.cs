@@ -14,7 +14,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
     /// </summary>
     internal static class HitContributionController
     {
-        /// <summary>Сложить вклады удара по цели и записать каждый в журнал кадра; нулевые не пишутся</summary>
+        /// <summary>
+        /// Сложить вклады удара по цели и записать каждый в журнал кадра. Не входят нулевые и те, чей порог здоровья цель
+        /// не прошла
+        /// </summary>
         /// <param name="hit">Удар с вкладами</param>
         /// <param name="tag">Какие вклады: метка силы удара или шанса крита</param>
         /// <param name="damageType">Тип урона удара</param>
@@ -28,9 +31,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         {
             var kind = hit.Hit.TargetKind.GetType();
             var sum = 0;
-            foreach (var contribution in hit.Contributions)
+            foreach (var (contribution, conditions) in hit.Contributions)
             {
-                if (contribution.Tag != tag)
+                if (contribution.Tag != tag || !TargetStateController.IsHealthAllowed(target, conditions))
                     continue;
                 var value = contribution.GetValue(attacker, target, damageType);
                 if (value == 0)

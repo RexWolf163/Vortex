@@ -1,12 +1,13 @@
 using System;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Character.Settings;
+using Vortex.BattleSystem.ImpactRules.Settings;
 
 namespace Vortex.BattleSystem.Examples.Character.Controllers
 {
     /// <summary>
-    /// Доступ к ассету настроек пакета в игре: ленивая загрузка по
-    /// <see cref="BattleSystemCharacterSettings.ResourcePath"/> в кэш; нет ассета или формулы роста — ошибка в лог и
+    /// Доступ к ассету настроек пакета в игре: ленивый поиск по типу (<see cref="SettingsAssetFinder"/>), проверенный
+    /// ассет — в кэш; нет ассета, их несколько или нет формулы роста — ошибка в лог и
     /// <see cref="InvalidOperationException"/> при каждом обращении (неверный ассет не кэшируется). Кэш сбрасывается на
     /// старте сессии.
     /// </summary>
@@ -21,16 +22,15 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
         private static void ResetOnSessionStart() => _settings = null;
 
         /// <summary>Настройки пакета</summary>
-        /// <exception cref="InvalidOperationException">Нет ассета или формулы роста</exception>
+        /// <exception cref="InvalidOperationException">Нет ассета, их несколько или нет формулы роста</exception>
         internal static BattleSystemCharacterSettings Get()
         {
             if (_settings != null)
                 return _settings;
 
-            var settings = Resources.Load<BattleSystemCharacterSettings>(BattleSystemCharacterSettings.ResourcePath);
+            var settings = SettingsAssetFinder.Find<BattleSystemCharacterSettings>(out var problem);
             if (settings == null)
-                Fail("Ассет настроек пакета персонажей не найден по пути " +
-                     $"Resources/{BattleSystemCharacterSettings.ResourcePath}.");
+                Fail(problem);
             if (!settings.HasGrowthFormula)
                 Fail("В настройках пакета персонажей нет формулы роста: слот пуст или тип формулы не найден.");
 

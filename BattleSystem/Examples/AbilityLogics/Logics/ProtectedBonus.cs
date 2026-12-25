@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEngine;
 using UnityEngine.Scripting;
 using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
 using Vortex.BattleSystem.Examples.AbilityLogics.Controllers;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
@@ -16,13 +19,17 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// </summary>
     /// <remarks>Имена полей заморожены: на них держатся данные пресетов.</remarks>
     [Serializable, Preserve]
-    public sealed partial class ProtectedBonus : HitContributionLogic, ITargetKindUser
+    public sealed partial class ProtectedBonus : HitContributionLogic, ITargetKindUser, IAbilityValueSource
     {
         [SerializeReference, InlineProperty, Tooltip("К удару какого вида относится добавка.")]
         private TargetKind targetKind;
 
         [SerializeField, Tooltip("Добавка к доле урона, процентные пункты; минус ослабляет.")]
         private int bonusPercent;
+
+        /// <summary>Добавка к доле урона</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this,bonusPercent);
 
         /// <summary>Описание вклада с текущей добавкой</summary>
         public override string Description =>

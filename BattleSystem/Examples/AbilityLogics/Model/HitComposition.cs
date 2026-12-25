@@ -8,8 +8,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
     {
         /// <summary>Удар с вкладами</summary>
         /// <param name="hit">Логика удара</param>
-        /// <param name="contributions">Вклады в порядке слотов; не меняются</param>
-        internal HitComposition(AbilityHit hit, IReadOnlyList<HitContributionLogic> contributions)
+        /// <param name="contributions">Вклады с их условиями в порядке слотов; не меняются</param>
+        internal HitComposition(AbilityHit hit,
+            IReadOnlyList<(HitContributionLogic Logic, LogicConditions Conditions)> contributions)
         {
             Hit = hit;
             Contributions = contributions;
@@ -18,7 +19,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         /// <summary>Логика удара</summary>
         internal AbilityHit Hit { get; }
 
-        /// <summary>Вклады удара в порядке слотов; где они стоят относительно удара, не важно</summary>
-        internal IReadOnlyList<HitContributionLogic> Contributions { get; }
+        /// <summary>Вклады удара с их условиями в порядке слотов; где они стоят относительно удара, не важно</summary>
+        internal IReadOnlyList<(HitContributionLogic Logic, LogicConditions Conditions)> Contributions { get; }
     }
 }

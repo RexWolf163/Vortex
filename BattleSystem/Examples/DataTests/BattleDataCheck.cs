@@ -35,6 +35,7 @@ namespace Vortex.BattleSystem.Examples.DataTests
             new TurnActionCountersCheck(),
             new CombatMathSettingsCheck(),
             new CharacterBasicAttackCheck(),
+            new AbilityLimitCheck(),
         };
 
         /// <inheritdoc />

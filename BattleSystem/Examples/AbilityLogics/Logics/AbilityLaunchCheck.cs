@@ -12,7 +12,7 @@ using Vortex.BattleSystem.Traits.Model;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
     /// <summary>
-    /// Комплектная проверка запуска: владелец жив, не заблокирован, и каждому виду цели, который выбирает игрок, есть
+    /// Комплектная проверка запуска: владелец жив, не заблокирован, и на каждой стороне, где игрок выбирает цель, есть
     /// кого предложить. Ответ «можно» несёт этих пешек.
     /// </summary>
     /// <remarks>
@@ -28,7 +28,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     public sealed class AbilityLaunchCheck : LaunchCheckStrategy
     {
         /// <summary>Описание проверки</summary>
-        public override string Description => "Владелец жив и не заблокирован, каждому виду цели есть кого выбрать.";
+        public override string Description => "Владелец жив и не заблокирован, на каждый выбор цели есть подходящие.";
 
         /// <summary>Проверить запуск</summary>
         /// <param name="ability">Способность</param>
@@ -46,9 +46,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
             var kinds = AbilitySlotsController.GetComposition(ability).TargetKinds;
             var offered = new List<ExamplePawn>();
             var allowed = TargetsController.GetAllowed(hero, kinds);
-            foreach (var group in TargetsController.GetSelectable(allowed, kinds).Groups)
+            foreach (var selection in TargetsController.GetSelections(allowed, kinds))
             {
-                var found = TargetsController.GetChosen(group.Pawns, candidates);
+                var found = TargetsController.GetChosen(selection.Pawns, candidates);
                 if (found.Count == 0)
                     return LaunchCheckAnswer.Denied(AbilityRefusalReasons.NoTarget);
                 TargetsController.AddMissing(offered, found);

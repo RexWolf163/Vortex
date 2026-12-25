@@ -7,7 +7,7 @@ namespace Vortex.BattleSystem.Examples.Vocabulary
     /// </summary>
     public static class ExampleRemovalReasons
     {
-        /// <summary>Истёк: кончился срок баффа — ходы или полученные удары</summary>
+        /// <summary>Истёк: кончился срок баффа — ходы или получения урона</summary>
         public const string Expired = "example.removal.expired";
 
         /// <summary>Заменён: на пешку лёг новый бафф того же пресета, не слабее</summary>

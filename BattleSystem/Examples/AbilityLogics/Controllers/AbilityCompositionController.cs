@@ -12,9 +12,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 {
     /// <summary>
     /// Разбор слотов способности в её состав и правила, по которым логики в одной способности сочетаются. Правила
-    /// сочетания живут только здесь; настройку каждой логики сверяет <see cref="LogicRequirementController"/>, число
-    /// ударов — сам план. Бой
-    /// отказывает способности с нарушениями, проверка данных показывает те же строки. Логик не исполняет.
+    /// сочетания живут только здесь; настройку каждой логики сверяет <see cref="LogicRequirementController"/>, условия над
+    /// логиками — <see cref="LogicConditionsController"/>, число ударов — сам план. Бой отказывает способности с
+    /// нарушениями, проверка данных показывает те же строки. Логик не исполняет.
     /// </summary>
     internal static class AbilityCompositionController
     {
@@ -35,13 +35,15 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             CheckEmptySlots(behaviour, BehaviourSlot, violations);
             CheckEmptySlots(reactions, ReactionSlot, violations);
             if (violations.Count > 0)
-                return new AbilityComposition(new TargetKind[0], new HitComposition[0], 0, violations);
+                return new AbilityComposition(new TargetKind[0], new HitComposition[0],
+                    new Dictionary<SlotLogic, LogicConditions>(), 0, new IAbilityValueSource[0], violations);
 
             CheckRequirements(behaviour, BehaviourSlot, violations);
             CheckRequirements(reactions, ReactionSlot, violations);
-            CheckReactionKinds(reactions, violations);
+            CheckReactionLogics(reactions, violations);
+            var conditions = LogicConditionsController.Collect(behaviour, violations);
             var kinds = CollectKinds(behaviour, violations);
-            var hits = CollectHits(behaviour);
+            var hits = CollectHits(behaviour, conditions);
             CheckKinds(kinds, violations);
             CheckHits(hits, violations);
             CheckHitUsers(behaviour, hits, violations);
@@ -56,7 +58,20 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             CheckPlan(plan, violations);
             CheckPrices(behaviour, violations);
             CheckReactions(behaviour, reactions, kinds, hits.Count > 0, violations);
-            return new AbilityComposition(kinds, hits, plan is AbilityLaunchPlan own ? own.HitCount : 0, violations);
+            return new AbilityComposition(kinds, hits, conditions, plan is AbilityLaunchPlan own ? own.HitCount : 0,
+                CollectValueSources(behaviour), violations);
+        }
+
+        /// <summary>Логики с числами для показа: по порядку слотов, цены — в конце</summary>
+        private static List<IAbilityValueSource> CollectValueSources(IReadOnlyList<SlotLogic> behaviour)
+        {
+            var sources = new List<IAbilityValueSource>();
+            var prices = new List<IAbilityValueSource>();
+            foreach (var logic in behaviour)
+                if (logic is IAbilityValueSource source)
+                    (logic is AbilityPrice ? prices : sources).Add(source);
+            sources.AddRange(prices);
+            return sources;
         }
 
         /// <summary>В каждом слоте стоит логика; слот пуст и тогда, когда тип его логики пропал</summary>
@@ -67,13 +82,18 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                     violations.Add($"{list} {i} пуст: логика не выбрана или её тип пропал. Остальной состав не разобран.");
         }
 
-        /// <summary>Вид цели стоит только в поведении: целей для вида, названного одной реакцией, никто не определит</summary>
-        private static void CheckReactionKinds(IReadOnlyList<SlotLogic> reactions, List<string> violations)
+        /// <summary>
+        /// Вид цели и условие стоят только в поведении: целей для вида, названного одной реакцией, никто не определит, а
+        /// условий реакции не читают
+        /// </summary>
+        private static void CheckReactionLogics(IReadOnlyList<SlotLogic> reactions, List<string> violations)
         {
             for (var i = 0; i < reactions.Count; i++)
                 if (reactions[i] is ITargetKindUser)
                     violations.Add($"{Slot(reactions, i, ReactionSlot)}: реакция называет вид цели, а виды способности " +
                                    "собираются только из слотов поведения.");
+                else if (reactions[i] is LogicCondition)
+                    violations.Add($"{Slot(reactions, i, ReactionSlot)}: условие действует только в слотах поведения.");
         }
 
         /// <summary>
@@ -122,36 +142,38 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             return kinds;
         }
 
-        /// <summary>Удары и вклады каждого: вклад с видом цели — к ударам этого вида, без него — ко всем</summary>
-        private static List<HitComposition> CollectHits(IReadOnlyList<SlotLogic> behaviour)
+        /// <summary>
+        /// Удары и вклады каждого с их условиями: вклад с видом цели — к ударам этого вида, без него — ко всем
+        /// </summary>
+        private static List<HitComposition> CollectHits(IReadOnlyList<SlotLogic> behaviour,
+            Dictionary<SlotLogic, LogicConditions> conditions)
         {
             var hits = new List<HitComposition>();
             foreach (var logic in behaviour)
             {
                 if (logic is not AbilityHit hit)
                     continue;
-                var contributions = new List<HitContributionLogic>();
+                var contributions = new List<(HitContributionLogic, LogicConditions)>();
                 foreach (var other in behaviour)
                     if (other is HitContributionLogic contribution && BelongsTo(contribution, hit))
-                        contributions.Add(contribution);
+                        contributions.Add((contribution,
+                            conditions.GetValueOrDefault(contribution, LogicConditions.None)));
                 hits.Add(new HitComposition(hit, contributions));
             }
 
             return hits;
         }
 
-        /// <summary>«Соседи врага» — вместе с «врагом»; виды, которые выбирает игрок, не делят одних и тех же пешек</summary>
+        /// <summary>«Соседи врага» — вместе с «врагом»; вид, который выбирает игрок, — с одной стороны боя</summary>
         private static void CheckKinds(List<TargetKind> kinds, List<string> violations)
         {
             if (kinds.Exists(kind => kind is AdjacentEnemiesTarget) && !kinds.Exists(kind => kind is EnemyTarget))
                 violations.Add($"Вид цели {nameof(AdjacentEnemiesTarget)} стоит без вида {nameof(EnemyTarget)}: " +
                                "соседей считать не от кого.");
-            for (var i = 0; i < kinds.Count; i++)
-            for (var j = i + 1; j < kinds.Count; j++)
-                if (kinds[i].Choice == TargetChoice.Player && kinds[j].Choice == TargetChoice.Player &&
-                    CanSharePawn(kinds[i], kinds[j]))
-                    violations.Add($"Виды цели {kinds[i].GetType().Name} и {kinds[j].GetType().Name} выбирает игрок, и " +
-                                   "оба могут взять одну и ту же пешку: к какому виду относится выбор, не понять.");
+            foreach (var kind in kinds)
+                if (kind.Choice == TargetChoice.Player && TargetsController.IsBothSides(kind))
+                    violations.Add($"Вид цели {kind.GetType().Name} выбирает игрок, а зоны у него с обеих сторон боя: " +
+                                   "на каждую сторону — свой выбор, и к какому отнести вид, не понять.");
         }
 
         /// <summary>Два удара не могут задеть одну пешку</summary>
@@ -225,7 +247,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         }
 
         /// <summary>
-        /// Баффу «за применение» нужен удар, который может задеть ту же пешку: без попадания он не ложится. Бафф «за
+        /// Баффу, который ложится в завершении после попадания, нужен удар, который может задеть ту же пешку. Бафф «за
         /// удар» стоит ниже добивания того же вида: иначе он ляжет на цель, которую тут же добьют
         /// </summary>
         private static void CheckBuffs(IReadOnlyList<SlotLogic> behaviour, List<HitComposition> hits,
@@ -235,11 +257,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             {
                 if (behaviour[i] is not ApplyBuff { TargetKind: { } kind } buff)
                     continue;
-                if (buff.Mode == BuffApplyMode.ChancePerUse &&
+                if (buff.Mode == BuffApplyMode.FinishIfHit &&
                     !hits.Exists(hit => hit.Hit.TargetKind is { } struck && CanSharePawn(struck, kind)))
                     violations.Add($"{Slot(behaviour, i)}: бафф ложится после попадания, а удара, который может задеть " +
                                    $"вид цели {kind.GetType().Name}, в способности нет.");
-                if (buff.Mode != BuffApplyMode.ChancePerHit)
+                if (buff.Mode != BuffApplyMode.EachHit)
                     continue;
                 for (var j = i + 1; j < behaviour.Count; j++)
                     if (behaviour[j] is ExecuteTarget execute && kind.IsSameKind(execute.TargetKind))

@@ -21,15 +21,16 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         private const string BirthEntry = PawnTools.BirthEntry;
         private const string LoadEntry = PawnTools.LoadEntry;
         private const string SnapshotEntry = PawnTools.SnapshotEntry;
+        private const int MinLevel = 1;
 
         /// <summary>Ключ класса пешки: пустой — null, «класс не задан»; отказа нет</summary>
         /// <param name="classKey">Ключ класса со входа</param>
         internal static string ClassKeyOrNull(string classKey) => string.IsNullOrEmpty(classKey) ? null : classKey;
 
         /// <summary>
-        /// Проверить вход рождения: имя, значения всех ключей карты, все значения не ниже 0, hp.max выше 0, ресурс не
-        /// выше значения своего ограничителя из входа. Список черт обязателен: пешка без черт — пустой список, null —
-        /// отказ. Черты по существу не проверяются.
+        /// Проверить вход рождения: имя, уровень, значения всех ключей карты, все значения не ниже 0, hp.max выше 0,
+        /// ресурс не выше значения своего ограничителя из входа. Список черт обязателен: пешка без черт — пустой список,
+        /// null — отказ. Черты по существу не проверяются.
         /// </summary>
         /// <param name="data">Вход рождения</param>
         /// <returns>true — вход корректен</returns>
@@ -46,6 +47,7 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return Refuse(BirthEntry, name, "нет списка черт (пешка без черт — пустой список)");
 
             var valid = CheckId(BirthEntry, data.Core.Id);
+            valid &= CheckLevel(BirthEntry, name, data.Core.Level);
             valid &= CheckKeys(BirthEntry, name, "значениях", values, true);
             valid &= CheckNonNegative(BirthEntry, name, "значение", values, true);
             valid &= CheckHpMax(BirthEntry, name, "значение", values);
@@ -54,10 +56,10 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
         }
 
         /// <summary>
-        /// Проверить вход загрузки: имя, значения всех ключей карты, чистые значения обычных параметров и ограничителей,
-        /// чистые значения не ниже 0, чистое hp.max выше 0, ресурс не выше игрового значения своего ограничителя.
-        /// Игровые значения и ресурсы в бою бывают ниже 0 и проверяются только ограничителем — так любое снятое состояние
-        /// загружается. Список снимков черт обязателен; сами снимки проверяет восстановление черт.
+        /// Проверить вход загрузки: имя, уровень, значения всех ключей карты, чистые значения обычных параметров и
+        /// ограничителей, чистые значения не ниже 0, чистое hp.max выше 0, ресурс не выше игрового значения своего
+        /// ограничителя. Игровые значения и ресурсы в бою бывают ниже 0 и проверяются только ограничителем — так любое
+        /// снятое состояние загружается. Список снимков черт обязателен; сами снимки проверяет восстановление черт.
         /// </summary>
         /// <param name="data">Сохранённое состояние</param>
         /// <returns>true — вход корректен</returns>
@@ -79,6 +81,7 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
                 return Refuse(LoadEntry, name, "нет списка снимков черт (пешка без черт — пустой список)");
 
             var valid = CheckId(LoadEntry, data.Core.Id);
+            valid &= CheckLevel(LoadEntry, name, data.Core.Level);
             valid &= CheckKeys(LoadEntry, name, "значениях", values, true);
             valid &= CheckKeys(LoadEntry, name, "чистых значениях", pureValues, false);
             valid &= CheckNonNegative(LoadEntry, name, "чистое значение", pureValues, false);
@@ -123,6 +126,9 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
 
         private static bool CheckId(string entry, string id) =>
             !string.IsNullOrEmpty(id) || Refuse(entry, id, "имя пешки пустое");
+
+        private static bool CheckLevel(string entry, string name, int level) =>
+            level >= MinLevel || Refuse(entry, name, $"уровень {level} меньше {MinLevel}");
 
         private static bool CheckKeys(string entry, string name, string where, IReadOnlyDictionary<string, long> values,
             bool withResources)

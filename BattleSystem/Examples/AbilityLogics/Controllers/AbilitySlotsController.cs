@@ -64,6 +64,13 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                     $"{ability}: способность собрана неверно.\n{string.Join("\n", composition.Violations)}");
         }
 
+        /// <summary>Условия логики в этой способности: шанс и порог из слотов прямо над ней</summary>
+        /// <param name="ability">Способность</param>
+        /// <param name="logic">Логика из её поведения</param>
+        /// <exception cref="InvalidOperationException">Черта — не способность, или она собрана неверно</exception>
+        internal static LogicConditions GetConditions(TraitInstance ability, SlotLogic logic) =>
+            GetComposition(ability).GetConditions(logic);
+
         /// <summary>Пешка-владелец способности</summary>
         /// <param name="ability">Способность</param>
         /// <exception cref="InvalidOperationException">Владелец — не пешка образца</exception>

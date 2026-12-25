@@ -14,9 +14,6 @@ namespace Vortex.BattleSystem.Examples.Battlefields.Settings
         menuName = "Vortex/Settings/Battle Battlefields")]
     public sealed partial class BattleSystemBattlefieldsSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета внутри Resources</summary>
-        internal const string ResourcePath = "Settings/" + nameof(BattleSystemBattlefieldsSettings);
-
         [SerializeField, Tooltip("Поля боя. Ключи не повторяются.")]
         private Battlefield[] battlefields = new Battlefield[0];
 

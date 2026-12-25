@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
+using Vortex.BattleSystem.Examples.Pawn.Model;
+using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.ImpactRules.Model.Enums;
 using Vortex.BattleSystem.Traits.Abstractions;
 using Vortex.BattleSystem.Traits.Logics;
@@ -17,7 +21,7 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
     /// только в этом пакете.
     /// </remarks>
     [Serializable]
-    public abstract partial class BuffModifierLogic : TraitModifierLogic, IFieldKeyUser
+    public abstract partial class BuffModifierLogic : TraitModifierLogic, IFieldKeyUser, IBuffValueSource
     {
         private static readonly string[] FieldKeys = { BuffFieldKeys.Remaining, BuffFieldKeys.Strength };
 
@@ -33,6 +37,15 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Abstractions
 
         /// <summary>Поля остатка и силы — они есть у каждого баффа, даже если сила ему не нужна</summary>
         public IReadOnlyCollection<string> RequiredFieldKeys => FieldKeys;
+
+        /// <summary>Что меняет логика — для показа в способности</summary>
+        public abstract BuffEffect Effect { get; }
+
+        /// <summary>Величина зависит от силы баффа; нет — силу в способности не показывают</summary>
+        public virtual bool HasValue => true;
+
+        /// <summary>Сила баффа без знака; от источника не зависит</summary>
+        long IBuffValueSource.GetValue(ExamplePawn source, int strength) => strength * FixedPoint.Scale;
 
         /// <summary>Ключ, по которому бафф отдаёт модификатор</summary>
         private protected abstract string ModifierKey { get; }

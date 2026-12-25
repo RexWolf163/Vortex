@@ -33,7 +33,7 @@ namespace Vortex.BattleSystem.Examples.CombatMath.Controllers
                 throw new InvalidOperationException(
                     $"{operation}: настройки «Математика боя» недоступны: в ассете настроек боя нет элемента " +
                     $"{nameof(CombatMathSettings)} или ассета нет, или он недопустим целиком — тогда ошибки уже в логе. " +
-                    $"Ассет: Resources/{BattleSystemBattleSettings.ResourcePath}.");
+                    $"Ассет: {nameof(BattleSystemBattleSettings)}.");
 
             if (ReferenceEquals(settings, _verified))
                 return settings;

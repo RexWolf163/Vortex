@@ -33,7 +33,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             while (run.Drafts.Count < run.Abilities.Count)
             {
                 var ability = run.Abilities[run.Drafts.Count];
-                var refusal = ForecastRequestController.FindRefusal(ability, out var targets, out var selectable);
+                var refusal = ForecastRequestController.FindRefusal(ability, out var targets, out var selections);
                 if (refusal != null)
                 {
                     run.Drafts.Add(refusal);
@@ -48,7 +48,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
 
                 ForecastRequestController.Place(ability, targets, action => Resume(run, $"запрос {ability}", () =>
                 {
-                    run.Drafts.Add(ForecastRequestController.Read(ability, selectable, action));
+                    run.Drafts.Add(ForecastRequestController.Read(ability, selections, action));
                     Continue(run, ended);
                 }));
                 return;

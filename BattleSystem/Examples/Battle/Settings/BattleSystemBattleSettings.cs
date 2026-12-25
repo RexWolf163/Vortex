@@ -10,17 +10,14 @@ namespace Vortex.BattleSystem.Examples.Battle.Settings
     /// расширений — данных пакетов выше, которые бой отдаёт по типу. Правит разработчик; в игре не меняется.
     /// </summary>
     /// <remarks>
-    /// Загружает бой по <see cref="ResourcePath"/>; редактор создаёт ассет сам. Имя типа заморожено: по нему создаётся
-    /// и ищется ассет. Правила допустимости полей — статические предикаты, общие для загрузки и самопроверки.
+    /// Бой находит ассет по типу в любой папке <c>Resources</c>; редактор создаёт ассет сам. Имя типа заморожено: по нему
+    /// создаётся ассет. Правила допустимости полей — статические предикаты, общие для загрузки и самопроверки.
     /// Пересчёт долей в данные рождения — у боя, с округлением вниз. Подсистемы выше дописывают к ассету свои
     /// partial-части с полями и правилами; их проверка подключена к загрузке и самопроверке точками частей.
     /// </remarks>
     [CreateAssetMenu(fileName = nameof(BattleSystemBattleSettings), menuName = "Vortex/Settings/Battle Example")]
     public sealed partial class BattleSystemBattleSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета в Resources</summary>
-        public const string ResourcePath = "Settings/" + nameof(BattleSystemBattleSettings);
-
         /// <summary>Максимум пешек на стороне по умолчанию</summary>
         public const int DefaultMaxPawnsPerSide = 3;
 

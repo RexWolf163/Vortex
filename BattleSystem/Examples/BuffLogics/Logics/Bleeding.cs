@@ -4,6 +4,8 @@ using UnityEngine;
 using UnityEngine.Scripting;
 using Vortex.BattleSystem.Examples.AbilityLogics.Abstractions;
 using Vortex.BattleSystem.Examples.AbilityLogics.Controllers;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
+using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Controllers;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.CombatMath.Bus;
@@ -34,7 +36,8 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
     /// </list>
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class Bleeding : SlotLogic, IFieldKeyUser, IBuffStrengthUser
+    public sealed partial class Bleeding : SlotLogic, IFieldKeyUser, IBuffStrengthUser, IBuffValueSource,
+        ITriggeredLogic
     {
         private static readonly string[] FieldKeys =
         {
@@ -57,6 +60,18 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
 
         /// <summary>Поля остатка, силы и типа урона</summary>
         public IReadOnlyCollection<string> RequiredFieldKeys => FieldKeys;
+
+        /// <summary>Срабатывание — каждый удар, даже если защита погасила его целиком</summary>
+        bool ITriggeredLogic.HasTriggers => true;
+
+        /// <summary>Периодический урон</summary>
+        BuffEffect IBuffValueSource.Effect => BuffEffect.PeriodicDamage;
+
+        /// <summary>Число есть всегда</summary>
+        bool IBuffValueSource.HasValue => true;
+
+        /// <summary>Урон одного срабатывания, если бафф наложит этот источник</summary>
+        long IBuffValueSource.GetValue(ExamplePawn source, int strength) => GetDamage(source, strength, out _);
 
         /// <summary>Запомнить урон при наложении или снять его в кадре «периодический урон»</summary>
         /// <param name="context">Вход капсулы; исполнитель кадра — бафф, цель — его носитель</param>
@@ -92,13 +107,21 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
                 throw new InvalidOperationException(
                     $"{buff}: источник кровотечения {data.Source} — не пешка боя, обычной атаки у него нет.");
 
-            var measure = PawnBasicAttack.GetMeasure(source);
-            var type = damageType.IsDefined ? damageType : measure.DamageType;
-            var damage = CombatMathBus.GetDamage(attacker: source, powerKey: measure.PowerKey,
-                multiplierPercent: measure.MultiplierPercent, sharePercent: data.Strength, isCritical: false,
-                type: type);
-            BuffStateController.SetStrength(buff, damage, in context);
+            BuffStateController.SetStrength(buff, GetDamage(source, data.Strength, out var type), in context);
             BuffStateController.SetDamageTypeNumber(buff, CombatMathBus.GetDamageTypeNumber(type), in context);
+        }
+
+        /// <summary>Урон одного срабатывания ×100: доля обычной атаки источника, без крита и без защиты цели</summary>
+        /// <param name="source">Пешка-источник</param>
+        /// <param name="sharePercent">Доля обычной атаки, целые проценты</param>
+        /// <param name="type">Тип урона: из настройки, а не выбран — тип обычной атаки</param>
+        private long GetDamage(ExamplePawn source, int sharePercent, out DamageType type)
+        {
+            var measure = PawnBasicAttack.GetMeasure(source);
+            type = damageType.IsDefined ? damageType : measure.DamageType;
+            return CombatMathBus.GetDamage(attacker: source, powerKey: measure.PowerKey,
+                multiplierPercent: measure.MultiplierPercent, sharePercent: sharePercent, isCritical: false,
+                type: type);
         }
 
         private static void Strike(TraitInstance buff, ExamplePawn owner, in CapsuleContext context)

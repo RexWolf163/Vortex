@@ -65,7 +65,8 @@ namespace Vortex.BattleSystem.Examples.Pawn.Controllers
             var extensions = new List<IPawnExtension>(pawn.Extensions.Count);
             foreach (var extension in pawn.Extensions.Values)
                 extensions.Add(PawnExtensionRules.Copy(extension));
-            return new PawnSaveData(pawn.Id, pawn.ClassKey, values, pureValues, traits, extensions.ToArray());
+            return new PawnSaveData(pawn.Id, pawn.ClassKey, pawn.Level, values, pureValues, traits,
+                extensions.ToArray());
         }
 
         private static PawnSaveData Fail(ExamplePawn pawn, string problem)

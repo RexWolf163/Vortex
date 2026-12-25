@@ -1,0 +1,34 @@
+{
+    "name": "ru.vortex.battle.examples.abilitylogics.inventory",
+    "rootNamespace": "Vortex.BattleSystem.Examples.AbilityLogics.Inventory",
+    "references": [
+        "ru.vortex.battle.examples.abilitylogics",
+        "ru.vortex.battle.examples.battle",
+        "ru.vortex.battle.examples.pawn",
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.battle.traits",
+        "ru.vortex.core.impactwave",
+        "ru.vortex.database",
+        "ru.vortex.extensions",
+        "ru.vortex.sdk.inventorysystem",
+        "ru.vortex.sdk.itemssystem",
+        "ru.vortex.sdk.shopsystem",
+        "ru.vortex.system",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.datatests.selfcheck"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS",
+        "USING_VORTEX_ITEMS",
+        "USING_VORTEX_SHOP"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

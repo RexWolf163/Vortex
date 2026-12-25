@@ -12,11 +12,13 @@ using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.ImpactRules.Model;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
     /// <summary>
-    /// Воскрешение: павшая цель с заданным шансом поднимается с долей максимума здоровья. Живую не трогает.
+    /// Воскрешение: павшая цель поднимается с долей максимума здоровья. Живую не трогает. Шанс задаёт
+    /// <see cref="Chance"/> в слоте прямо над ней; шанса нет — поднимает всегда.
     /// </summary>
     /// <remarks>
     /// Доля — вниз до целого, но не меньше единицы: иначе при малом максимуме воскрешённая осталась бы мёртвой.
@@ -26,36 +28,37 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// воскрешений одной пешки состав способности не пропустит. Имена полей заморожены: на них держатся данные пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class ReviveTarget : SupportLogic
+    public sealed partial class ReviveTarget : SupportLogic, IConditionUser, IAbilityValueSource
     {
-        [SerializeField,
-         Range(LogicRequirementController.MinChancePercent, LogicRequirementController.MaxChancePercent),
-         Tooltip("Шанс воскресить, целые проценты; 100 — всегда, без броска.")]
-        private int chancePercent = 100;
-
         [SerializeField, Range(RecoveryController.MinPercent, RecoveryController.MaxPercent),
          Tooltip("С какой долей максимума здоровья поднимется цель, целые проценты.")]
         private int percent = 10;
 
-        /// <summary>Описание воскрешения с текущими числами</summary>
+        /// <summary>Шанс</summary>
+        ConditionKinds IConditionUser.AllowedConditions => ConditionKinds.Chance;
+
+        /// <summary>Ни одного</summary>
+        ConditionKinds IConditionUser.RequiredConditions => ConditionKinds.None;
+
+        /// <summary>Описание воскрешения с текущей долей</summary>
         public override string Description =>
-            $"Поддержка: павшая цель с шансом {chancePercent} % поднимается с {percent} % максимума здоровья.";
+            $"Поддержка: павшая цель поднимается с {percent} % максимума здоровья.";
 
         /// <summary>Шанс воскрешения</summary>
         private protected override string ForecastKey => ImpactNumberKeys.ReviveChance;
 
-        /// <summary>Шанс и доля от 1 до 100</summary>
-        private protected override void CheckValues(List<ValueProblem> problems)
-        {
-            LogicRequirementController.CheckChance(problems, nameof(chancePercent), "Шанс воскресить, %",
-                chancePercent);
+        /// <summary>Доля от 1 до 100</summary>
+        private protected override void CheckValues(List<ValueProblem> problems) =>
             LogicRequirementController.CheckRange(problems, nameof(percent), "Доля максимума здоровья, %", percent,
                 RecoveryController.MinPercent, RecoveryController.MaxPercent);
-        }
+
+        /// <summary>Доля максимума здоровья</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this, percent);
 
         /// <summary>Шанс — для павшей цели; живой воскрешение не касается</summary>
-        private protected override long? GetForecast(ExamplePawn target) =>
-            target.IsDead() ? chancePercent : null;
+        private protected override long? GetForecast(TraitInstance ability, ExamplePawn target) =>
+            target.IsDead() ? GetChance(ability) : null;
 
         /// <summary>Поднять павшую цель</summary>
         private protected override void Support(ExamplePawn target, in CapsuleContext context)
@@ -64,9 +67,12 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
                 return;
             var health = Math.Max(FixedPoint.Scale,
                 RecoveryController.GetShare(target, ExampleParameterKeys.HpMax, percent));
-            if (CombatMathBus.RollChance(context.Metadata, target, ImpactNumberKeys.ReviveChance, chancePercent,
-                    amount: health))
+            if (CombatMathBus.RollChance(context.Metadata, target, ImpactNumberKeys.ReviveChance,
+                    GetChance(AbilitySlotsController.GetExecutor(context.Metadata)), amount: health))
                 target.GetParameter(ExampleParameterKeys.Hp).WriteValueTarget(health, context);
         }
+
+        private int GetChance(TraitInstance ability) =>
+            AbilitySlotsController.GetConditions(ability, this).ChancePercent;
     }
 }

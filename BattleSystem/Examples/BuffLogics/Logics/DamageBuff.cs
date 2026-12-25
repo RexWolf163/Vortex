@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Scripting;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.CombatMath.Model;
@@ -32,6 +33,14 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
         public override string Description =>
             $"{GetSideTitle()} урон {(damageType.IsDefined ? "выбранного типа" : "любого типа")} " +
             $"{GetDirectionTitle(direction)} на силу баффа, %.";
+
+        /// <summary>Наносимый или получаемый урон; тип урона не различается</summary>
+        public override BuffEffect Effect => side switch
+        {
+            BuffDamageSide.Dealt => BuffEffect.DamageDealt,
+            BuffDamageSide.Received => BuffEffect.DamageReceived,
+            _ => throw UnknownSide()
+        };
 
         private protected override string ModifierKey => side switch
         {

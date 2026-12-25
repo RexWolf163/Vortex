@@ -15,9 +15,6 @@ namespace Vortex.BattleSystem.Traits.Settings
     [CreateAssetMenu(fileName = nameof(BattleSystemTraitsSettings), menuName = "Vortex/Settings/Battle Traits")]
     public sealed partial class BattleSystemTraitsSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета внутри Resources</summary>
-        public const string ResourcePath = "Settings/" + nameof(BattleSystemTraitsSettings);
-
         /// <summary>Предел шагов запуска по умолчанию</summary>
         public const int DefaultMaxLaunchSteps = 64;
 

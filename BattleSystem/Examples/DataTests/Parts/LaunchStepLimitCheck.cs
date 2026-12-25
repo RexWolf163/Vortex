@@ -21,8 +21,7 @@ namespace Vortex.BattleSystem.Examples.DataTests.Parts
         /// <inheritdoc />
         public void Run(BattleCheckRun run)
         {
-            if (!run.TryLoadSettings<BattleSystemTraitsSettings>(BattleSystemTraitsSettings.ResourcePath,
-                    out var asset))
+            if (!run.TryLoadSettings<BattleSystemTraitsSettings>(out var asset))
                 return;
 
             var limit = asset.MaxLaunchSteps;

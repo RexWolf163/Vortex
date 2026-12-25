@@ -19,8 +19,7 @@ namespace Vortex.BattleSystem.Examples.DataTests.Parts
         /// <inheritdoc />
         public void Run(BattleCheckRun run)
         {
-            if (!run.TryLoadSettings<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath,
-                    out var asset))
+            if (!run.TryLoadSettings<BattleSystemBattleSettings>(out var asset))
                 return;
 
             var hasCounters = HasCounters(asset);

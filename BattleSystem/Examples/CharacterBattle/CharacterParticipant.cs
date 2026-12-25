@@ -5,6 +5,7 @@ using Vortex.BattleSystem.Examples.Character.Controllers;
 using Vortex.BattleSystem.Examples.Character.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
+using Vortex.Core.DatabaseSystem.Bus;
 
 namespace Vortex.BattleSystem.Examples.CharacterBattle
 {
@@ -38,6 +39,9 @@ namespace Vortex.BattleSystem.Examples.CharacterBattle
             ExampleParameterKeys.Luck,
             ExampleParameterKeys.Speed
         };
+
+        /// <summary>Знак между guid описания и номером моба в имени пешки</summary>
+        private const char NumberMark = '#';
 
         private readonly ExampleCharacter _character;
 
@@ -82,7 +86,39 @@ namespace Vortex.BattleSystem.Examples.CharacterBattle
         {
             if (character == null)
                 throw new ArgumentNullException(nameof(character));
-            return new CharacterParticipant(character, null, $"#{number}");
+            return new CharacterParticipant(character, null, $"{NumberMark}{number}");
+        }
+
+        /// <summary>Описание персонажа, из которого родилась пешка: и у героя, и у моба, и после загрузки боя</summary>
+        /// <param name="pawn">Пешка, данные рождения которой собрал такой участник</param>
+        /// <returns>Описание из Database</returns>
+        /// <exception cref="ArgumentNullException">Пешка не задана</exception>
+        /// <exception cref="InvalidOperationException">Описания в Database нет: запись удалена или пешка рождена не из
+        /// персонажа</exception>
+        public static ExampleCharacterDefinition GetDefinition(ExamplePawn pawn)
+        {
+            if (pawn == null)
+                throw new ArgumentNullException(nameof(pawn));
+            return FindDefinition(pawn.Id);
+        }
+
+        /// <summary>Описание персонажа, из которого пешка только родится, — для проверок до старта боя</summary>
+        /// <param name="birth">Данные рождения, которые собрал такой участник</param>
+        /// <returns>Описание из Database</returns>
+        /// <exception cref="ArgumentNullException">Данные не заданы</exception>
+        /// <exception cref="InvalidOperationException">Описания в Database нет</exception>
+        public static ExampleCharacterDefinition GetDefinition(PawnBirthData birth)
+        {
+            if (birth == null)
+                throw new ArgumentNullException(nameof(birth));
+            return FindDefinition(birth.Core.Id);
+        }
+
+        private static ExampleCharacterDefinition FindDefinition(string pawnId)
+        {
+            var mark = pawnId.IndexOf(NumberMark);
+            return Database.GetRecord<ExampleCharacterDefinition>(mark < 0 ? pawnId : pawnId.Substring(0, mark)) ??
+                   throw new InvalidOperationException($"Описания персонажа для пешки {pawnId} в Database нет.");
         }
 
         /// <summary>
@@ -90,9 +126,9 @@ namespace Vortex.BattleSystem.Examples.CharacterBattle
         /// на рождённую пешку не влияет
         /// </summary>
         /// <returns>
-        /// Вместо имени пешки — guid описания персонажа, у моба с номером: «guid#номер». По guid до знака «#» можно
-        /// найти описание в Database; в журналах боя вместо имени будет эта строка. Способности — в порядке персонажа: первая —
-        /// обычная атака
+        /// Вместо имени пешки — guid описания персонажа, у моба с номером: «guid#номер». Описание по пешке находит
+        /// <see cref="GetDefinition(ExamplePawn)"/>; в журналах боя вместо имени будет эта строка. Черты — сначала
+        /// способности в порядке персонажа (первая — обычная атака), за ними врождённые черты и стартовые баффы
         /// </returns>
         /// <exception cref="InvalidOperationException">Персонаж не восстановлен после загрузки; нет настроек персонажей
         /// или формулы роста; ответ формулы меньше допустимого</exception>
@@ -103,8 +139,11 @@ namespace Vortex.BattleSystem.Examples.CharacterBattle
             var values = new Dictionary<string, long>(CharacteristicKeys.Length, StringComparer.Ordinal);
             foreach (var key in CharacteristicKeys)
                 values.Add(key, _character.GetCharacteristic(key));
-            return new PawnBirthData(definition.GuidPreset + _nameSuffix, definition.ClassKey, values,
-                _character.GetOpenAbilities());
+            var traits = new List<string>(_character.GetOpenAbilities());
+            traits.AddRange(ExampleCharacterController.GetInnateTraits());
+            traits.AddRange(ExampleCharacterController.GetStartBuffs());
+            return new PawnBirthData(definition.GuidPreset + _nameSuffix, definition.ClassKey, _character.Level.Value,
+                values, traits);
         }
 
         /// <summary>

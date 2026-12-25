@@ -11,8 +11,8 @@ namespace Vortex.BattleSystem.ImpactRules.Settings
     /// подписей, каталог видов обращения и словарь тегов журнала кадра. Правит разработчик.
     /// </summary>
     /// <remarks>
-    /// Загружает контроллер основы по <see cref="ResourcePath"/>; ассета нет — отказ. Имя типа заморожено: по нему
-    /// создаётся и ищется ассет. Ряды эффектов (100) и валидатора (0) неизменяемы — их держит самопроверка; шкала в
+    /// Контроллер основы находит ассет по типу (<see cref="SettingsAssetFinder"/>); ассета нет или их несколько — отказ.
+    /// Имя типа заморожено: по нему создаётся ассет. Ряды эффектов (100) и валидатора (0) неизменяемы — их держит самопроверка; шкала в
     /// рантайме не читается, реакции основы берут значения из <see cref="ReservedPriority"/>. Каталог видов — источник
     /// выбора видов в пресетах логик; в рантайме не читается; виды резерва основы — неизменяемые записи. Словарь тегов —
     /// так же: источник выбора тегов в пресетах, в рантайме не читается, системные теги основы — неизменяемые записи.
@@ -20,9 +20,6 @@ namespace Vortex.BattleSystem.ImpactRules.Settings
     [CreateAssetMenu(fileName = nameof(BattleSystemImpactRulesSettings), menuName = "Vortex/Settings/Battle Base")]
     public sealed partial class BattleSystemImpactRulesSettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета в Resources</summary>
-        public const string ResourcePath = "Settings/" + nameof(BattleSystemImpactRulesSettings);
-
         /// <summary>Предел длины цепочки подписей по умолчанию</summary>
         public const int DefaultMaxChainLength = 64;
 

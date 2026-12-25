@@ -7,8 +7,8 @@ using Vortex.Core.Extensions.LogicExtensions.SerializationSystem;
 namespace Vortex.BattleSystem.Examples.Pawn.Model
 {
     /// <summary>
-    /// Состояние боевой пешки для сохранения боя: ядро (имя, класс, значения для расчётов — игровые, у ресурса —
-    /// текущие), чистые значения обычных параметров и ограничителей, снимки черт в порядке набора и копии расширений.
+    /// Состояние боевой пешки для сохранения боя: ядро (имя, класс, уровень, значения для расчётов — игровые, у ресурса
+    /// — текущие), чистые значения обычных параметров и ограничителей, снимки черт в порядке набора и копии расширений.
     /// Вход загрузки и выход снятия состояния. Значений в моменте, стадии и положения здесь нет.
     /// </summary>
     /// <remarks>
@@ -29,15 +29,16 @@ namespace Vortex.BattleSystem.Examples.Pawn.Model
         /// <summary>Состояние пешки; значения и снимки копируются, отсутствие сохраняется как отсутствие</summary>
         /// <param name="id">Имя пешки</param>
         /// <param name="classKey">Ключ класса</param>
+        /// <param name="level">Уровень</param>
         /// <param name="values">Значения для расчётов по ключам карты ×100</param>
         /// <param name="pureValues">Чистые значения обычных параметров и ограничителей ×100</param>
         /// <param name="traits">Снимки черт в порядке набора</param>
         /// <param name="extensions">Копии расширений — массив переходит состоянию</param>
-        internal PawnSaveData(string id, string classKey, IReadOnlyDictionary<string, long> values,
+        internal PawnSaveData(string id, string classKey, int level, IReadOnlyDictionary<string, long> values,
             IReadOnlyDictionary<string, long> pureValues, IReadOnlyList<TraitSnapshot> traits,
             IPawnExtension[] extensions)
         {
-            Core = new PawnCore(id, classKey, values);
+            Core = new PawnCore(id, classKey, level, values);
             ExtensionsData = extensions;
 
             if (pureValues != null)

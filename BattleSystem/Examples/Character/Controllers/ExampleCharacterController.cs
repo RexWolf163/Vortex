@@ -156,6 +156,16 @@ namespace Vortex.BattleSystem.Examples.Character.Controllers
             return open.AsReadOnly();
         }
 
+        /// <summary>Врождённые черты: одни на всех персонажей, от уровня не зависят</summary>
+        /// <returns>Guid описаний врождённых черт в порядке настройки; черт нет — пусто</returns>
+        /// <exception cref="InvalidOperationException">Нет ассета настроек или формулы роста</exception>
+        public static IReadOnlyList<string> GetInnateTraits() => CharacterSettingsController.Get().InnateTraits;
+
+        /// <summary>Баффы, с которыми персонаж начинает бой: одни на всех, от уровня не зависят</summary>
+        /// <returns>Guid описаний баффов в порядке настройки; баффов нет — пусто</returns>
+        /// <exception cref="InvalidOperationException">Нет ассета настроек или формулы роста</exception>
+        public static IReadOnlyList<string> GetStartBuffs() => CharacterSettingsController.Get().StartBuffs;
+
         /// <summary>
         /// Рост характеристики по её ключу; список характеристик для инспектора — в редакторной части пресета, менять
         /// вместе

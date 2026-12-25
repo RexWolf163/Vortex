@@ -3,20 +3,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sirenix.OdinInspector;
-using UnityEngine;
+using Vortex.BattleSystem.Examples.Character.Model;
+using Vortex.BattleSystem.ImpactRules.Settings;
+using Vortex.BattleSystem.Traits.Model;
+using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
 
 namespace Vortex.BattleSystem.Examples.Character.Settings
 {
     /// <summary>
     /// Редакторная часть настроек персонажей: классы для списка выбора, самопроверка (один ассет в папках
-    /// <c>Resources</c>, список классов, формула роста) и её показ под полями. Данные не меняет.
+    /// <c>Resources</c>, список классов, формула роста, врождённые черты, стартовые баффы) и её показ под полями. Данные
+    /// не меняет.
     /// </summary>
     public sealed partial class BattleSystemCharacterSettings : ISelfCheck
     {
-        /// <summary>Что делать, если ассета настроек нет</summary>
-        internal const string NoAssetProblem = "Нет ассета настроек персонажей: Resources/" + ResourcePath + ".";
-
         /// <summary>Что не так, если формулы роста нет</summary>
         internal const string NoFormulaProblem =
             "Формула роста не выбрана или её тип не найден (класс перенесён без [MovedFrom] или выключена сборка): " +
@@ -24,12 +25,20 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
 
         private IReadOnlyList<SelfCheckIssue> _shownIssues;
 
+        /// <summary>Ассет настроек для редактора; <c>null</c> — ассета нет или их несколько, в лог не пишет</summary>
+        /// <param name="problem">Почему ассета нет; найден — <c>null</c></param>
+        internal static BattleSystemCharacterSettings FindInEditor(out string problem) =>
+            SettingsAssetFinder.Find<BattleSystemCharacterSettings>(out problem);
+
         /// <summary>
-        /// Ассет настроек для редактора; <c>null</c> — ассета нет, в лог не пишет. Ничего не запоминает: ассет могли
-        /// перенести, а уже загруженный Unity отдаёт без чтения с диска
+        /// Пункты списка классов для инспекторов: годные строки настроек; нет ассета настроек — пусто, об этом скажет
+        /// самопроверка
         /// </summary>
-        internal static BattleSystemCharacterSettings FindInEditor() =>
-            Resources.Load<BattleSystemCharacterSettings>(ResourcePath);
+        public static IEnumerable<string> GetClassOptions()
+        {
+            var settings = FindInEditor(out _);
+            return settings == null ? Array.Empty<string>() : settings.SelectableClasses;
+        }
 
         /// <summary>Классы для списка выбора: годные строки в порядке списка, без пустых и повторов</summary>
         internal IEnumerable<string> SelectableClasses => classes.Where((_, index) => ClassProblem(index) == null);
@@ -54,7 +63,44 @@ namespace Vortex.BattleSystem.Examples.Character.Settings
                 issues.AddNested(nameof(growthFormula), growthFormula);
             else
                 issues.Add(Error(nameof(growthFormula), NoFormulaProblem));
+
+            for (var i = 0; i < innateTraits.Count; i++)
+                if (InnateTraitProblem(i) is { } problem)
+                    issues.Add(Error($"{nameof(innateTraits)}[{i}]", problem));
+            for (var i = 0; i < startBuffs.Count; i++)
+                if (StartBuffProblem(i) is { } problem)
+                    issues.Add(Error($"{nameof(startBuffs)}[{i}]", problem));
             return issues;
+        }
+
+        /// <summary>Чем негодна строка списка врождённых черт; <c>null</c> — годна</summary>
+        /// <remarks>Ищет в базе, загруженной в память: только что созданной черты в ней может ещё не быть</remarks>
+        private string InnateTraitProblem(int index)
+        {
+            var guid = innateTraits[index];
+            if (string.IsNullOrEmpty(guid))
+                return "Врождённая черта не выбрана.";
+            if (innateTraits.IndexOf(guid) < index)
+                return "Повтор врождённой черты: её действие удвоится.";
+            return Database.GetRecords<InnateTraitDefinition>().Any(trait => trait.GuidPreset == guid)
+                ? null
+                : $"Врождённой черты «{guid}» в Database нет. Запись удалена, это не врождённая черта или она не " +
+                  "одиночная; только что созданную база в памяти может ещё не видеть.";
+        }
+
+        /// <summary>Чем негодна строка списка стартовых баффов; <c>null</c> — годна</summary>
+        /// <remarks>Ищет в базе, загруженной в память: только что созданного баффа в ней может ещё не быть</remarks>
+        private string StartBuffProblem(int index)
+        {
+            var guid = startBuffs[index];
+            if (string.IsNullOrEmpty(guid))
+                return "Стартовый бафф не выбран.";
+            if (startBuffs.IndexOf(guid) < index)
+                return "Повтор стартового баффа.";
+            return Database.GetRecords<BuffDefinition>().Any(buff => buff.GuidPreset == guid)
+                ? null
+                : $"Баффа «{guid}» в Database нет. Запись удалена, это не бафф или он не одиночный; только что " +
+                  "созданный база в памяти может ещё не видеть.";
         }
 
         /// <summary>Чем негодна строка списка классов; <c>null</c> — годна</summary>

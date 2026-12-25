@@ -24,8 +24,7 @@ namespace Vortex.BattleSystem.Examples.DataTests.Parts
         /// <inheritdoc />
         public void Run(BattleCheckRun run)
         {
-            if (!run.TryLoadSettings<BattleSystemImpactRulesSettings>(BattleSystemImpactRulesSettings.ResourcePath,
-                    out var asset))
+            if (!run.TryLoadSettings<BattleSystemImpactRulesSettings>(out var asset))
                 return;
 
             const string expected = nameof(ResourceLimitValidator);

@@ -25,5 +25,8 @@ namespace Vortex.BattleSystem.Examples.Vocabulary
 
         /// <summary>Босс: добивание на пешку не действует. Признак пешки</summary>
         public const string Boss = "pawn.boss";
+
+        /// <summary>Мана за ход не восстанавливается. Признак пешки</summary>
+        public const string ManaRegenBlocked = "mana.regen.blocked";
     }
 }

@@ -5,6 +5,7 @@
         "ru.vortex.battle.examples.battle",
         "ru.vortex.battle.examples.character",
         "ru.vortex.battle.examples.characterbattle",
+        "ru.vortex.battle.impactrules",
         "ru.vortex.database",
         "ru.vortex.logger",
         "ru.vortex.system",

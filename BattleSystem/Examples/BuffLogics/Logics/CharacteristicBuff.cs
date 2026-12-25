@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.Scripting;
 using Sirenix.OdinInspector;
+using Vortex.BattleSystem.Examples.AbilityLogics.Model;
 using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
@@ -40,6 +41,9 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
         /// <summary>Описание с текущей настройкой</summary>
         public override string Description =>
             $"Характеристика «{GetTitle()}» {GetDirectionTitle(direction)} на силу баффа, ед.";
+
+        /// <summary>Характеристика — любая</summary>
+        public override BuffEffect Effect => BuffEffect.Characteristic;
 
         private protected override string ModifierKey => characteristicKey;
 

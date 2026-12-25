@@ -1,16 +1,20 @@
+using System;
 using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.Battle.Model;
+using Vortex.BattleSystem.Examples.Battle.Turns;
 using Vortex.BattleSystem.Examples.Pawn.Controllers;
+using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Pawn.Model.Enums;
 using Vortex.BattleSystem.Examples.TurnFlow.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
+using Vortex.BattleSystem.ImpactRules.Model;
 
 namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
 {
     /// <summary>
-    /// Правила очерёдности: какие пешки выбираемы и чей ход следующий. Чистые функции над индексом боя: ничего не
-    /// пишут.
+    /// Правила очерёдности: какие пешки выбираемы, чей ход следующий и чьи пойдут за ним. Чистые функции над индексом
+    /// боя: ничего не пишут.
     /// </summary>
     /// <remarks>
     /// Выбираемая — в индексе, не изгнана, готова и жива. Следующая ходящая — с наименьшим отсчётом; при равенстве —
@@ -145,6 +149,65 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
             }
 
             return next != null;
+        }
+
+        /// <summary>Новый отсчёт пешки ×100 по формуле темпа, от игровых значений её параметров</summary>
+        /// <param name="formula">Формула отсчёта из настроек боя</param>
+        /// <param name="pawn">Пешка</param>
+        /// <exception cref="InvalidOperationException">Формулы нет, или её ответ меньше 1</exception>
+        internal static long NewCountdown(CountdownFormula formula, BasePawn pawn)
+        {
+            if (formula == null)
+                throw new InvalidOperationException("Новый отсчёт: формула отсчёта не задана.");
+            var countdown = formula.Calculate(key => pawn.GetParameter(key).ValueInFrame());
+            if (countdown < 1)
+                throw new InvalidOperationException(
+                    $"Новый отсчёт пешки {pawn}: формула {formula.GetType().Name} дала {countdown} — меньше 1.");
+            return countdown * FixedPoint.Scale;
+        }
+
+        /// <summary>
+        /// Порядок следующих ходов при нынешних отсчётах, параметрах и живых: ходит наименьший отсчёт, на него сдвигаются
+        /// все, походившая получает новый. Пешка, которая ещё ждёт расстановки, стоит с новым отсчётом
+        /// </summary>
+        /// <param name="index">Основной индекс боя</param>
+        /// <param name="data">Состояние очереди ходов — только чтение</param>
+        /// <param name="formula">Формула отсчёта из настроек боя</param>
+        /// <param name="count">Сколько ходов, от 0</param>
+        /// <returns>Пешки по порядку ходов; выбираемых нет — пусто</returns>
+        /// <exception cref="InvalidOperationException">Формулы нет, или её ответ меньше 1</exception>
+        internal static ExamplePawn[] Forecast(BattleIndex index, TurnFlowData data, CountdownFormula formula, int count)
+        {
+            var queue = new List<BattlePawnEntry>();
+            CollectSelectable(index, queue);
+            if (queue.Count == 0)
+                return new ExamplePawn[0];
+
+            var renewed = new long[queue.Count];
+            var countdowns = new long[queue.Count];
+            for (var i = 0; i < queue.Count; i++)
+            {
+                renewed[i] = NewCountdown(formula, queue[i].Pawn);
+                countdowns[i] = data.IsCountdownSet && !data.PendingCountdownSet.Contains(queue[i])
+                    ? Countdown(queue[i])
+                    : renewed[i];
+            }
+
+            var turns = new ExamplePawn[count];
+            for (var turn = 0; turn < count; turn++)
+            {
+                var next = 0;
+                for (var i = 1; i < countdowns.Length; i++)
+                    if (countdowns[i] < countdowns[next])
+                        next = i;
+                var amount = Math.Max(countdowns[next], 0);
+                for (var i = 0; i < countdowns.Length; i++)
+                    countdowns[i] -= amount;
+                countdowns[next] = renewed[next];
+                turns[turn] = queue[next].Pawn;
+            }
+
+            return turns;
         }
     }
 

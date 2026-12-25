@@ -22,11 +22,14 @@ using Vortex.Unity.DatabaseSystem.Attributes;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
     /// <summary>
-    /// Наложение баффа на цели своего вида: без шанса, с одним броском за применение или с броском после каждого
-    /// попадания. На мёртвую цель бафф не ложится.
+    /// Наложение баффа на цели своего вида: в завершении — на каждую или только на задетую ударом — либо после каждого
+    /// попадания. На мёртвую цель бафф не ложится. Шанс задаёт <see cref="Chance"/>, а возможность цели увернуться —
+    /// <see cref="BuffDodge"/> в слотах прямо над ней; условий нет — ложится всегда.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
+    /// <item>Проверки идут на каждое наложение: в завершении — раз на цель, «после удара» — на каждый попавший удар.
+    /// Сначала уклонение цели, затем шанс; порядок самих условий не важен.</item>
     /// <item>Живость проверяется в момент решения. Цель, которую позже в той же волне убьёт чужая черта, бафф
     /// получит.</item>
     /// <item>В режиме «за удар» логика стоит в слотах ниже добивания того же вида цели: иначе бафф лёг бы на цель,
@@ -40,7 +43,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// </list>
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class ApplyBuff : SlotLogic, ITargetKindUser, IAnsweredKindsRequirement, IValueRequirement
+    public sealed partial class ApplyBuff : SlotLogic, ITargetKindUser, IAnsweredKindsRequirement, IValueRequirement,
+        IConditionUser, IAbilityValueSource
     {
         [SerializeReference, InlineProperty, Tooltip("На кого ложится бафф.")]
         private TargetKind targetKind;
@@ -52,25 +56,27 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
                                  "От 1; 0 — только если бафф силу не использует.")]
         private int strength;
 
-        [SerializeField, Tooltip("Когда ложится: всегда в завершении, один бросок за применение, если был хоть один " +
-                                 "удачный удар, или бросок после каждого удачного удара.")]
+        [SerializeField, Tooltip("Когда ложится: в завершении на каждую цель, в завершении один раз на цель, по которой " +
+                                 "был хоть один удачный удар, или после каждого удачного удара.")]
         private BuffApplyMode mode;
 
-        [SerializeField,
-         Range(LogicRequirementController.MinChancePercent, LogicRequirementController.MaxChancePercent),
-         Tooltip("Шанс наложить, целые проценты. В режиме без шанса не действует.")]
-        private int chancePercent = 100;
+        /// <summary>Какой бафф ложится — guid его записи</summary>
+        public string BuffId => buffId;
 
-        /// <summary>Предрасчёт и шаг наложения: «после удара» у шанса за удар, иначе завершение</summary>
+        /// <summary>Предрасчёт и шаг наложения: «после удара» или завершение</summary>
         IReadOnlyList<string> IAnsweredKindsRequirement.RequiredKinds => new[]
         {
             ExampleCallKinds.AbilityForecast,
-            mode == BuffApplyMode.ChancePerHit ? ExampleCallKinds.AfterHit : ExampleCallKinds.AbilityFinish
+            mode == BuffApplyMode.EachHit ? ExampleCallKinds.AfterHit : ExampleCallKinds.AbilityFinish
         };
 
-        /// <summary>
-        /// Бафф есть в Database, сила от 1, если она ему нужна; режим существует; шанс от 1 до 100, если он действует
-        /// </summary>
+        /// <summary>Шанс и уклонение цели</summary>
+        ConditionKinds IConditionUser.AllowedConditions => ConditionKinds.Chance | ConditionKinds.BuffDodge;
+
+        /// <summary>Ни одного</summary>
+        ConditionKinds IConditionUser.RequiredConditions => ConditionKinds.None;
+
+        /// <summary>Бафф есть в Database, сила от 1, если она ему нужна; режим существует</summary>
         void IValueRequirement.CheckValues(List<ValueProblem> problems)
         {
             var buff = FindBuff(buffId);
@@ -83,9 +89,15 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
                     $"Сила — {strength}, а баффу «{buff.Name}» она нужна: целое от 1. Направление задаёт сам бафф."));
             if (!Enum.IsDefined(typeof(BuffApplyMode), mode))
                 problems.Add(new ValueProblem(nameof(mode), $"Режима наложения {(int)mode} не существует."));
-            if (mode != BuffApplyMode.Always)
-                LogicRequirementController.CheckChance(problems, nameof(chancePercent), "Шанс наложить, %",
-                    chancePercent);
+        }
+
+        /// <summary>Числа логик баффа — каждое под именем своей логики</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values)
+        {
+            var hero = AbilitySlotsController.GetOwner(ability);
+            var slots = Database.GetRecord<BuffDefinition>(buffId).Behaviour.Slots;
+            foreach (var (source, effect) in AbilityValuesController.GetBuffSources(slots))
+                values.Add(new AbilityValue(source.GetType(), source.GetValue(hero, strength), effect));
         }
 
         /// <summary>Вид цели баффа</summary>
@@ -100,18 +112,15 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Цель — пешка образца</summary>
         public override Type TargetType => typeof(ExamplePawn);
 
-        /// <summary>Описание наложения с текущими режимом, шансом и силой</summary>
+        /// <summary>Описание наложения с текущими режимом и силой</summary>
         public override string Description => mode switch
         {
-            BuffApplyMode.Always => $"Завершение: бафф силой {strength} — на каждую живую цель.",
-            BuffApplyMode.ChancePerUse =>
-                $"Завершение: бафф силой {strength} с шансом {chancePercent} % — если по цели попал хоть один удар.",
-            BuffApplyMode.ChancePerHit =>
-                $"После каждого попадания: бафф силой {strength} с шансом {chancePercent} %.",
+            BuffApplyMode.Finish => $"Завершение: бафф силой {strength} — на каждую живую цель.",
+            BuffApplyMode.FinishIfHit =>
+                $"Завершение: бафф силой {strength} — если по цели попал хоть один удар.",
+            BuffApplyMode.EachHit => $"После каждого попадания: бафф силой {strength}.",
             _ => $"Режим {(int)mode} не существует."
         };
-
-        private int Chance => mode == BuffApplyMode.Always ? 100 : chancePercent;
 
         /// <summary>
         /// Запрос предрасчёта — назвать шанс по каждой живой допустимой цели; «после удара» — наложить на цель кадра;
@@ -130,9 +139,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
                     var data = AbilityJournal.GetPlacementData<ForecastData>(context.Metadata);
                     if (data.IsLaunch)
                         break;
+                    var conditions = GetConditions(AbilitySlotsController.GetExecutor(context.Metadata));
                     foreach (var allowed in TargetsController.GetLiving(data.Targets, this))
                         AbilityJournal.Write(context.Metadata, ExampleJournalTags.AbilityForecast, new ImpactNumber(
-                            targetKind.GetType(), allowed, ImpactNumberKeys.BuffChance, buffId, Chance));
+                            targetKind.GetType(), allowed, ImpactNumberKeys.BuffChance, buffId,
+                            GetLandingChance(conditions, allowed)));
                     break;
                 case ExampleCallKinds.AfterHit:
                     var hit = AbilityJournal.GetPlacementData<StepData>(context.Root.Metadata);
@@ -143,7 +154,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
                 case ExampleCallKinds.AbilityFinish:
                     var step = AbilityJournal.GetPlacementData<StepData>(context.Metadata);
                     foreach (var pawn in TargetsController.GetLiving(step.Targets, this))
-                        if (mode == BuffApplyMode.Always || WasStruck(step, pawn))
+                        if (mode == BuffApplyMode.Finish || WasStruck(step, pawn))
                             Apply(pawn, context.Metadata);
                     break;
                 default:
@@ -184,18 +195,40 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
             return false;
         }
 
-        /// <summary>Проверить шанс и наложить; в пробе — только событие</summary>
+        private LogicConditions GetConditions(TraitInstance ability) =>
+            AbilitySlotsController.GetConditions(ability, this);
+
+        /// <summary>Шанс цели увернуться от баффа, целые проценты; не уворачиваются — 0. Бывает ниже 0 и выше 100</summary>
+        private static int GetDodgeChance(LogicConditions conditions, ExamplePawn target) =>
+            conditions.BuffDodgeAdjustment is { } adjustment ? CombatMathBus.GetDodgeChance(target, adjustment) : 0;
+
+        /// <summary>
+        /// Шанс, что бафф ляжет, — для показа: цель не увернулась и шанс сработал. Дробный округляется вверх, чтобы
+        /// возможное наложение не выглядело невозможным
+        /// </summary>
+        private static int GetLandingChance(LogicConditions conditions, ExamplePawn target)
+        {
+            var hold = 100 - Math.Clamp(GetDodgeChance(conditions, target), 0, 100);
+            return (hold * conditions.ChancePercent + 99) / 100;
+        }
+
+        /// <summary>Проверить уклонение и шанс и наложить; в пробе — только событие</summary>
         private void Apply(ExamplePawn target, CallMetadata metadata)
         {
+            var ability = AbilitySlotsController.GetExecutor(metadata);
+            var conditions = GetConditions(ability);
             if (ImpactWaveBus.IsPreview)
             {
-                CombatMathBus.WriteChanceEvent(metadata, target, ImpactNumberKeys.BuffChance, Chance, buffId);
+                CombatMathBus.WriteChanceEvent(metadata, target, ImpactNumberKeys.BuffChance,
+                    GetLandingChance(conditions, target), buffId);
                 return;
             }
 
-            if (!CombatMathBus.RollChance(metadata, target, ImpactNumberKeys.BuffChance, Chance))
+            if (CombatMathBus.RollChance(metadata, target, ImpactNumberKeys.DodgeChance,
+                    GetDodgeChance(conditions, target)) ||
+                !CombatMathBus.RollChance(metadata, target, ImpactNumberKeys.BuffChance, conditions.ChancePercent))
                 return;
-            var hero = AbilitySlotsController.GetOwner(AbilitySlotsController.GetExecutor(metadata));
+            var hero = AbilitySlotsController.GetOwner(ability);
             if (target.AttachTrait(Database.GetRecord<BuffDefinition>(buffId), new BuffData(strength, hero)) == null)
                 throw new InvalidOperationException(
                     $"Бафф «{buffId}» на пешку {target}: наложение отклонено — причина в логе.");

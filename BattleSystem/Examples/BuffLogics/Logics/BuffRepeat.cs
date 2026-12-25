@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine.Scripting;
+using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Controllers;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.LogicBase.Logics;

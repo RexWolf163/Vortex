@@ -16,6 +16,9 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Model
         Shield = 2,
 
         /// <summary>Носитель — босс: добивание на него не действует</summary>
-        Boss = 3
+        Boss = 3,
+
+        /// <summary>Носителю не восстанавливается мана за ход</summary>
+        ManaRegenBlocked = 4
     }
 }

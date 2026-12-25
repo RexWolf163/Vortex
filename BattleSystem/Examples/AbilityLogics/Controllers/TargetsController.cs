@@ -73,7 +73,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// <param name="kinds">Виды цели без повторов</param>
         /// <param name="selected">Цели, которые передал вызывающий</param>
         /// <exception cref="ArgumentException">
-        /// На вид, который выбирает игрок, пришлась не одна цель, или переданная цель не подошла ни одному такому виду
+        /// На один выбор игрока пришлась не одна цель, или переданная цель не подошла ни одному виду, который выбирают
         /// </exception>
         internal static TargetsByKind Resolve(ExamplePawn hero, IReadOnlyList<TargetKind> kinds,
             IReadOnlyList<BasePawn> selected)
@@ -84,28 +84,24 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                 chosen.Add(pawn as ExamplePawn ?? throw new ArgumentException(
                     $"Цель запуска {pawn} — не пешка образца.", nameof(selected)));
 
-            var used = new List<ExamplePawn>(chosen.Count);
             var groups = new List<TargetGroup>(kinds.Count);
             foreach (var kind in kinds)
-            {
-                if (kind.Choice == TargetChoice.Random)
-                    continue;
-                var group = new TargetGroup(kind.GetType(), kind.Resolve(query, chosen));
-                groups.Add(group);
-                if (kind.Choice != TargetChoice.Player)
-                    continue;
-                if (group.Pawns.Count != 1)
-                    throw new ArgumentException($"Запуск способности {hero}: на вид цели {group.Kind.Name} передано " +
-                                                $"целей {group.Pawns.Count}, а нужна одна.", nameof(selected));
-                used.Add(group.Pawns[0]);
-            }
+                if (kind.Choice != TargetChoice.Random)
+                    groups.Add(new TargetGroup(kind.GetType(), kind.Resolve(query, chosen)));
+            var resolved = new TargetsByKind(groups);
 
+            foreach (var selection in GetSelections(resolved, kinds))
+                if (selection.Pawns.Count != 1)
+                    throw new ArgumentException(
+                        $"Запуск способности {hero}: на выбор {string.Join(" + ", GetNames(selection.Kinds))} передано " +
+                        $"целей {selection.Pawns.Count}, а нужна одна.", nameof(selected));
+            var used = GetPlayerChoice(kinds, resolved);
             foreach (var pawn in chosen)
                 if (!Contains(used, pawn))
                     throw new ArgumentException(
                         $"Запуск способности {hero}: цель {pawn} не подходит ни одному виду цели, который выбирают.",
                         nameof(selected));
-            return new TargetsByKind(groups);
+            return resolved;
         }
 
         /// <summary>Выбрать цели случайных видов броском боя</summary>
@@ -147,19 +143,19 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         /// <summary>Цели, которые выбрал игрок</summary>
         /// <param name="kinds">Виды цели без повторов</param>
         /// <param name="resolved">Цели, определённые при запуске</param>
-        /// <returns>Цели видов, которые выбирает игрок; таких видов нет — пусто</returns>
+        /// <returns>Цели видов, которые выбирает игрок, без повторов; таких видов нет — пусто</returns>
         internal static List<ExamplePawn> GetPlayerChoice(IReadOnlyList<TargetKind> kinds, TargetsByKind resolved)
         {
             var chosen = new List<ExamplePawn>();
             foreach (var kind in kinds)
                 if (kind.Choice == TargetChoice.Player)
-                    chosen.AddRange(GetPawns(resolved, kind.GetType()));
+                    AddMissing(chosen, GetPawns(resolved, kind.GetType()));
             return chosen;
         }
 
         /// <summary>
-        /// Сколько целей достанется каждому случайному виду — без броска: число от случая не зависит. Выбором игрока
-        /// считается первая допустимая цель каждого его вида
+        /// Сколько целей достанется каждому случайному виду — без броска: число от случая не зависит. За игрока берётся
+        /// первая допустимая цель каждого его выбора
         /// </summary>
         /// <param name="hero">Пешка-владелец способности</param>
         /// <param name="kinds">Виды цели без повторов</param>
@@ -169,15 +165,9 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             TargetsByKind allowed)
         {
             var chosen = new List<ExamplePawn>();
-            foreach (var kind in kinds)
-            {
-                if (kind.Choice != TargetChoice.Player)
-                    continue;
-                var pawns = GetPawns(allowed, kind.GetType());
-                if (pawns.Count > 0)
-                    chosen.Add(pawns[0]);
-            }
-
+            foreach (var selection in GetSelections(allowed, kinds))
+                if (selection.Pawns.Count > 0)
+                    chosen.Add(selection.Pawns[0]);
             return ResolveRandom(hero, kinds, chosen, PickFirst);
         }
 

@@ -11,10 +11,21 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
 {
     /// <summary>
     /// Общий ход цены: в кадре предрасчёта записать свою часть, в кадре «оплата» списать итог из ответа той же волны.
+    /// Для показа — итог из последнего предрасчёта.
     /// </summary>
-    public abstract partial class AbilityPrice : IAnsweredKindsRequirement
+    public abstract partial class AbilityPrice : IAnsweredKindsRequirement, IAbilityValueSource
     {
         IReadOnlyList<string> IAnsweredKindsRequirement.RequiredKinds => RequiredKinds;
+
+        /// <summary>
+        /// Итог цены из последнего предрасчёта; предрасчёта нет или отказ вынесен раньше цены — своя часть, без влияний
+        /// </summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values)
+        {
+            var line = FindLine(AbilityForecastController.Get(ability)?.Answer);
+            AbilityValuesController.AddWhole(values, this,
+                line?.Total ?? GetPart(ability, AbilitySlotsController.GetOwner(ability)).Sum);
+        }
 
         /// <summary>Предрасчёт и оплата; наследник добавляет свои виды</summary>
         private protected virtual IReadOnlyList<string> RequiredKinds =>
@@ -69,12 +80,20 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Abstractions
         private PriceLine GetLine(in CapsuleContext context)
         {
             var answer = AvailabilityController.FindAnswer(context.Root.Metadata);
-            if (answer is { IsAllowed: true })
-                foreach (var line in answer.Lines)
-                    if (string.Equals(line.Resource, Resource, StringComparison.Ordinal))
-                        return line;
-            throw new InvalidOperationException(
+            var line = answer is { IsAllowed: true } ? FindLine(answer) : null;
+            return line ?? throw new InvalidOperationException(
                 $"Оплата: в ответе волны нет разрешённой строки ресурса «{Resource}».");
+        }
+
+        /// <summary>Строка своего ресурса; ответа или строки в нём нет — null</summary>
+        private PriceLine FindLine(AvailabilityAnswer answer)
+        {
+            if (answer == null)
+                return null;
+            foreach (var line in answer.Lines)
+                if (string.Equals(line.Resource, Resource, StringComparison.Ordinal))
+                    return line;
+            return null;
         }
     }
 }

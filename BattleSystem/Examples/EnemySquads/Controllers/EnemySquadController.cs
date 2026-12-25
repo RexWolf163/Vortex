@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Abstractions;
 using Vortex.BattleSystem.Examples.Character.Controllers;
 using Vortex.BattleSystem.Examples.CharacterBattle;
 using Vortex.BattleSystem.Examples.EnemySquads.Settings;
+using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Core.LoggerSystem.Bus;
 using Vortex.Core.LoggerSystem.Model;
 
@@ -29,7 +29,7 @@ namespace Vortex.BattleSystem.Examples.EnemySquads.Controllers
         /// <c>null</c> — отряда с таким ключом нет, он пуст или кого-то из участников не создать: причина в логе.
         /// Пустой и неполной сторона не бывает
         /// </returns>
-        /// <exception cref="InvalidOperationException">Нет ассета настроек</exception>
+        /// <exception cref="InvalidOperationException">Нет ассета настроек или их несколько</exception>
         public static IReadOnlyList<IBattleParticipant> CreateSide(string key)
         {
             var squad = LoadSettings().Find(key);
@@ -64,13 +64,8 @@ namespace Vortex.BattleSystem.Examples.EnemySquads.Controllers
 
         private static BattleSystemEnemySquadsSettings LoadSettings()
         {
-            var settings =
-                Resources.Load<BattleSystemEnemySquadsSettings>(BattleSystemEnemySquadsSettings.ResourcePath);
-            if (settings != null)
-                return settings;
-
-            throw new InvalidOperationException("Ассет настроек отрядов противника не найден по пути Resources/" +
-                                                BattleSystemEnemySquadsSettings.ResourcePath + ".");
+            var settings = SettingsAssetFinder.Find<BattleSystemEnemySquadsSettings>(out var problem);
+            return settings != null ? settings : throw new InvalidOperationException(problem);
         }
 
         private static void Error(string message) => Log.Print(LogLevel.Error, message, Source);

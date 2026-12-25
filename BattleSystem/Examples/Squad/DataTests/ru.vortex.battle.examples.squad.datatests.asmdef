@@ -1,0 +1,33 @@
+{
+    "name": "ru.vortex.battle.examples.squad.datatests",
+    "rootNamespace": "Vortex.BattleSystem.Examples.Squad.DataTests",
+    "references": [
+        "ru.vortex.battle.examples.character",
+        "ru.vortex.battle.examples.squad",
+        "ru.vortex.database",
+        "ru.vortex.nani.quests",
+        "ru.vortex.sdk.game.quests",
+        "ru.vortex.system",
+        "ru.vortex.unity.database",
+        "ru.vortex.unity.datatests",
+        "ru.vortex.unity.extensions"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "USING_VORTEX_EXAMPLES_BATTLE",
+        "USING_VORTEX_BATTLE_IMPACTS",
+        "USING_VORTEX_QUESTS",
+        "USING_VORTEX_ITEMS",
+        "USING_VORTEX_SHOP",
+        "USING_NANINOVELL"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -57,10 +57,9 @@ namespace Vortex.BattleSystem.Examples.Character.Presets
 
         private void CheckClass(List<SelfCheckIssue> issues)
         {
-            var settings = BattleSystemCharacterSettings.FindInEditor();
+            var settings = BattleSystemCharacterSettings.FindInEditor(out var problem);
             if (settings == null)
-                issues.Add(new SelfCheckIssue(nameof(classKey), SelfCheckIssueKind.NoContext,
-                    BattleSystemCharacterSettings.NoAssetProblem));
+                issues.Add(new SelfCheckIssue(nameof(classKey), SelfCheckIssueKind.NoContext, problem));
             else if (string.IsNullOrEmpty(classKey))
                 issues.Add(Error(nameof(classKey), "Класс не выбран."));
             else if (!settings.HasClass(classKey))

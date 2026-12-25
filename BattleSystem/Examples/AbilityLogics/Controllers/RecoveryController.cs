@@ -34,6 +34,13 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         internal static long GetShare(ExamplePawn pawn, string maximumKey, int percent) =>
             RoundDown(checked(Math.Max(0, pawn.GetParameter(maximumKey).ValueInFrame()) * percent), 100);
 
+        /// <summary>Доля максимума параметра без баффов — от чистой характеристики пешки</summary>
+        /// <param name="pawn">Пешка</param>
+        /// <param name="maximumKey">Ключ параметра-максимума</param>
+        /// <param name="percent">Целые проценты от 0 до <see cref="MaxPercent"/></param>
+        internal static long GetPureShare(ExamplePawn pawn, string maximumKey, int percent) =>
+            RoundDown(checked(Math.Max(0, pawn.GetParameter(maximumKey).PureInFrame()) * percent), 100);
+
         /// <summary>
         /// Лечение героя от одного удара: доля снятого с каждой цели, вниз до целого по каждой. Сумма по случайному виду
         /// умножается на его долю и округляется один раз

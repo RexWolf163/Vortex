@@ -1,5 +1,6 @@
 using System;
 using Vortex.BattleSystem.Examples.Pawn.Model;
+using Vortex.BattleSystem.Examples.TurnFlow.Controllers;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Logics;
@@ -39,16 +40,9 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Logics
         protected override void ExecuteCapsule(in CapsuleContext context)
         {
             var data = TurnWaveJournal.Read<NewCountdownData>(context.Metadata);
-            if (data.Formula == null)
-                throw new InvalidOperationException("Новый отсчёт: формула отсчёта не задана.");
-
             var target = context.Target;
-            var countdown = data.Formula.Calculate(key => target.GetParameter(key).ValueInFrame());
-            if (countdown < 1)
-                throw new InvalidOperationException(
-                    $"Новый отсчёт пешки {target}: формула {data.Formula.GetType().Name} дала {countdown} — меньше 1.");
-
-            target.GetParameter(ExampleParameterKeys.Countdown).WriteValueTarget(countdown * FixedPoint.Scale, context);
+            target.GetParameter(ExampleParameterKeys.Countdown)
+                .WriteValueTarget(TurnQueueSelector.NewCountdown(data.Formula, target), context);
         }
     }
 

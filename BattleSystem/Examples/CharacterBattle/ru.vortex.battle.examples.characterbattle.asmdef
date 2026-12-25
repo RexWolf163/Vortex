@@ -6,7 +6,10 @@
         "ru.vortex.battle.examples.character",
         "ru.vortex.battle.examples.pawn",
         "ru.vortex.battle.examples.vocabulary",
-        "ru.vortex.database"
+        "ru.vortex.battle.impactrules",
+        "ru.vortex.database",
+        "ru.vortex.extensions",
+        "ru.vortex.system"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

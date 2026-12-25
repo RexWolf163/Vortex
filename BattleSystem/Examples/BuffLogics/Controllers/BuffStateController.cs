@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Vortex.BattleSystem.Examples.BuffLogics.Abstractions;
 using Vortex.BattleSystem.Examples.BuffLogics.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Abstractions;
@@ -12,8 +13,8 @@ using Vortex.Core.ImpactWaveSystem.Bus;
 namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
 {
     /// <summary>
-    /// Состояние баффа — остаток, сила и номер типа урона: запись, уменьшение и гашение. Какое число записать и когда
-    /// гасить, решает вызывающий.
+    /// Состояние баффа — остатки сроков, сила и номер типа урона: запись, уменьшение и гашение. Какое число записать и
+    /// когда гасить, решает вызывающий.
     /// </summary>
     /// <remarks>
     /// Поля хранят ×100. Остаток и номер типа передают сюда целыми, силу — уже ×100. Пишут только из капсулы. Отказ
@@ -24,31 +25,34 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
         /// <summary>Логики черты на время одного вопроса; между вопросами пуст</summary>
         private static readonly List<SlotLogic> LogicBuffer = new();
 
+        private static readonly BuffDuration[] NoDurations = new BuffDuration[0];
+
         /// <summary>
         /// Черта — бафф, который ещё не погашен. Баффом считается черта, чья логика отвечает на кадр «остаток баффа».
         /// Вопрос о любой черте пешки; о своём баффе — <see cref="IsExtinguished"/>
         /// </summary>
         /// <remarks>Призраков и отключённых не отсеивает — это дело вызывающего</remarks>
         /// <param name="trait">Черта</param>
-        /// <exception cref="InvalidOperationException">На кадр «остаток баффа» отвечает больше одной логики</exception>
+        /// <exception cref="InvalidOperationException">На кадр «остаток баффа» отвечает не срок</exception>
         internal static bool IsUnextinguishedBuff(TraitInstance trait) =>
-            FindRemainingLogic(trait) != null && !IsExtinguished(trait);
+            GetDurations(trait).Length > 0 && !IsExtinguished(trait);
 
-        /// <summary>
-        /// Логика черты, которая отвечает на кадр «остаток баффа»; null — такой нет, черта не бафф. Срок ли это, проверяет
-        /// вызывающий
-        /// </summary>
+        /// <summary>Сроки баффа — его логики, которые отвечают на кадр «остаток баффа»; не бафф — пусто</summary>
         /// <param name="trait">Черта, в том числе не бафф</param>
-        /// <exception cref="InvalidOperationException">На этот кадр отвечает больше одной логики</exception>
-        internal static SlotLogic FindRemainingLogic(TraitInstance trait)
+        /// <exception cref="InvalidOperationException">На этот кадр отвечает не срок</exception>
+        internal static BuffDuration[] GetDurations(TraitInstance trait)
         {
             try
             {
                 ((ILogicCarrier)trait).CollectLogics(ExampleCallKinds.BuffRemaining, LogicBuffer);
-                if (LogicBuffer.Count > 1)
-                    throw new InvalidOperationException(
-                        $"{trait}: на кадр «остаток баффа» отвечает логик: {LogicBuffer.Count}, а должна одна — срок.");
-                return LogicBuffer.Count == 0 ? null : LogicBuffer[0];
+                if (LogicBuffer.Count == 0)
+                    return NoDurations;
+                var durations = new BuffDuration[LogicBuffer.Count];
+                for (var i = 0; i < durations.Length; i++)
+                    durations[i] = LogicBuffer[i] as BuffDuration ?? throw new InvalidOperationException(
+                        $"{trait}: на кадр «остаток баффа» отвечает {LogicBuffer[i].GetType().Name}, а должен только " +
+                        $"срок ({nameof(BuffDuration)}).");
+                return durations;
             }
             finally
             {
@@ -67,16 +71,17 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
         internal static int GetDamageTypeNumber(TraitInstance buff) =>
             (int)(buff.GetValue(BuffFieldKeys.DamageType) / FixedPoint.Scale);
 
-        /// <summary>Записать остаток</summary>
+        /// <summary>Записать остаток срока</summary>
         /// <param name="buff">Бафф</param>
-        /// <param name="count">Концов хода или полученных ударов, целое от 1</param>
+        /// <param name="key">Поле, в котором срок хранит остаток</param>
+        /// <param name="count">Концов хода, получений урона или срабатываний, целое от 1</param>
         /// <param name="context">Вход капсулы</param>
         /// <exception cref="ArgumentOutOfRangeException">Меньше 1</exception>
         /// <exception cref="InvalidOperationException">Основа отклонила запись</exception>
-        internal static void SetRemaining(TraitInstance buff, int count, in CapsuleContext context)
+        internal static void SetRemaining(TraitInstance buff, string key, int count, in CapsuleContext context)
         {
             RequirePositive(buff, count, nameof(count), "остаток");
-            SetValue(buff, BuffFieldKeys.Remaining, count * FixedPoint.Scale, in context);
+            SetValue(buff, key, count * FixedPoint.Scale, in context);
         }
 
         /// <summary>Записать силу</summary>
@@ -105,17 +110,20 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Controllers
         }
 
         /// <summary>
-        /// Уменьшить остаток на 1; последнюю единицу снимает гашение с причиной «истёк». Погашенный — ничего
+        /// Уменьшить остаток срока на 1; на последней единице бафф гаснет с причиной «истёк». Погашенный — ничего
         /// </summary>
         /// <param name="buff">Бафф</param>
+        /// <param name="key">Поле, в котором срок хранит остаток</param>
         /// <param name="context">Вход капсулы</param>
         /// <exception cref="InvalidOperationException">Основа отклонила запись или снятие</exception>
-        internal static void Decrease(TraitInstance buff, in CapsuleContext context)
+        internal static void Decrease(TraitInstance buff, string key, in CapsuleContext context)
         {
-            if (buff.GetValue(BuffFieldKeys.Remaining) <= FixedPoint.Scale)
+            if (IsExtinguished(buff))
+                return;
+            if (buff.GetValue(key) <= FixedPoint.Scale)
                 Extinguish(buff, ExampleRemovalReasons.Expired, in context);
             else
-                AddValue(buff, BuffFieldKeys.Remaining, -FixedPoint.Scale, in context);
+                AddValue(buff, key, -FixedPoint.Scale, in context);
         }
 
         /// <summary>

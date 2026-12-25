@@ -26,8 +26,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         public const string ExecuteChance = "impact.chance.execute";
 
         /// <summary>
-        /// Шанс наложить бафф, целые проценты; у баффа без шанса — 100. Если баффу нужно попадание, это шанс одного броска
-        /// после попадания
+        /// Шанс наложить бафф, целые проценты, — уже с шансом цели увернуться от него; у баффа без условий — 100. Если
+        /// баффу нужно попадание, это шанс одного наложения после попадания
         /// </summary>
         public const string BuffChance = "impact.chance.buff";
 

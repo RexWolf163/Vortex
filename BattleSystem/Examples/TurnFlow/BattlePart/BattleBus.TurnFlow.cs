@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Turns;
 using Vortex.BattleSystem.Examples.Pawn.Model;
@@ -8,8 +9,9 @@ using Vortex.Core.LoggerSystem.Model;
 namespace Vortex.BattleSystem.Examples.Battle.Bus
 {
     /// <summary>
-    /// Часть шины боя от очереди ходов: текущий ход, события начала и конца хода, заявка конца хода, регистрация
-    /// обработчика ходов и формула отсчёта из настроек боя. Только передача в очередь ходов — правила хода у неё.
+    /// Часть шины боя от очереди ходов: текущий ход, события начала и конца хода, заявка конца хода, прогноз следующих
+    /// ходов, регистрация обработчика ходов и формула отсчёта из настроек боя. Только передача в очередь ходов —
+    /// правила хода у неё.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
@@ -84,6 +86,27 @@ namespace Vortex.BattleSystem.Examples.Battle.Bus
                 return _turnHandler.EndTurn(key);
             TurnError("Заявка конца хода отклонена: обработчик ходов не зарегистрирован.");
             return false;
+        }
+
+        /// <summary>
+        /// Прогноз следующих ходов: кто и в каком порядке пойдёт после текущего, если отсчёты, параметры и состав живых
+        /// останутся нынешними. Считается при каждом вызове теми же правилами, что и настоящая очередь; в бой ничего не
+        /// пишет. Без обработчика ходов — пусто с ошибкой в лог
+        /// </summary>
+        /// <remarks>
+        /// Ходящей в начале списка нет: её отсчёт уже новый, и она стоит на своём следующем месте. При поднятом признаке
+        /// превью параметры и живые — от пробы
+        /// </remarks>
+        /// <param name="count">Сколько ходов, от 0</param>
+        /// <returns>Пешки по порядку ходов, повторы — обычны; бой не в «бою» или ходить некому — пусто</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Число ходов меньше 0</exception>
+        /// <exception cref="InvalidOperationException">Формулы отсчёта нет, или её ответ меньше 1</exception>
+        public static IReadOnlyList<ExamplePawn> GetTurnForecast(int count)
+        {
+            if (_turnHandler != null)
+                return _turnHandler.GetForecast(count);
+            TurnError("Прогноз ходов пуст: обработчик ходов не зарегистрирован.");
+            return new ExamplePawn[0];
         }
 
         /// <summary>

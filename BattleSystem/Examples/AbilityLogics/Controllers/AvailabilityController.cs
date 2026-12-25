@@ -54,8 +54,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
         }
 
         /// <summary>
-        /// Почему способность нельзя запустить уже сейчас, ещё до волны предрасчёта: отказала проверка запуска, или виду
-        /// цели, который выбирает игрок, она никого не разрешила. Цены и запретов черт здесь ещё нет
+        /// Почему способность нельзя запустить уже сейчас, ещё до волны предрасчёта: отказала проверка запуска, или для
+        /// одного из выборов игрока она никого не разрешила. Цены и запретов черт здесь ещё нет
         /// </summary>
         /// <remarks>
         /// Проверка судит о пешках, а не о сочетании выбранных: сочетание запрещает черта в волне. Проверка, которая
@@ -78,27 +78,29 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
                 return answer.ReasonKey;
 
             narrowed = TargetsController.Narrow(selectable, answer.AllowedTargets);
-            foreach (var group in narrowed.Groups)
-                if (group.Pawns.Count == 0)
-                    return AbilityRefusalReasons.NoTarget;
-            return null;
+            var kinds = AbilitySlotsController.GetComposition(ability).TargetKinds;
+            return TargetsController.GetSelections(narrowed, kinds).TrueForAll(selection => selection.Pawns.Count > 0)
+                ? null
+                : AbilityRefusalReasons.NoTarget;
         }
 
         /// <summary>
         /// Почему запуск, принятый раньше, уже невозможен: пока его первый корень ждал очереди, герой мог пасть, а
-        /// выбранная цель — выпасть из своего вида. Решает проверка запуска самой способности
+        /// выбранная цель — выпасть из вида, за который её выбрали. Решают проверка запуска самой способности и виды цели
         /// </summary>
         /// <param name="ability">Способность</param>
         /// <param name="resolved">Цели, определённые при запуске</param>
         /// <returns>Ключ причины; null — запуск по-прежнему возможен</returns>
         internal static string FindLaunchRefusal(TraitInstance ability, TargetsByKind resolved)
         {
-            var chosen = TargetsController.GetPlayerChoice(AbilitySlotsController.GetComposition(ability).TargetKinds,
-                resolved);
+            var kinds = AbilitySlotsController.GetComposition(ability).TargetKinds;
+            var chosen = TargetsController.GetPlayerChoice(kinds, resolved);
             var answer = ability.CheckLaunch(chosen);
             if (!answer.IsAllowed)
                 return answer.ReasonKey;
-            return chosen.TrueForAll(pawn => TargetsController.Contains(answer.AllowedTargets, pawn))
+            var allowed = TargetsController.GetAllowed(AbilitySlotsController.GetOwner(ability), kinds);
+            return chosen.TrueForAll(pawn => TargetsController.Contains(answer.AllowedTargets, pawn) &&
+                                             TargetsController.IsStillAllowed(pawn, kinds, resolved, allowed))
                 ? null
                 : AbilityRefusalReasons.NoTarget;
         }

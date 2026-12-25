@@ -19,13 +19,19 @@ namespace Vortex.BattleSystem.Examples.BuffLogics.Logics
         /// <summary>Описание реакции</summary>
         public override string Description => "Начало хода носителя — кровотечение наносит урон.";
 
-        /// <summary>Поставить кадр «периодический урон»: ход начинает носитель</summary>
+        /// <summary>
+        /// Поставить кадр «периодический урон» и засчитать срабатывание, даже если защита погасит урон целиком: ход
+        /// начинает носитель
+        /// </summary>
         /// <param name="context">Вход реакции основы</param>
         /// <param name="own">Свой бафф</param>
         /// <param name="owner">Его носитель</param>
         /// <exception cref="InvalidOperationException">Основа отклонила дочерний кадр</exception>
         private protected override void RespondForOwner(in ReactionContext context, TraitInstance own,
-            ExamplePawn owner) =>
+            ExamplePawn owner)
+        {
             BuffFrameController.Place(in context, own, ExampleCallKinds.PeriodicDamage, null);
+            BuffFrameController.PlaceTriggered<Bleeding>(in context, own);
+        }
     }
 }

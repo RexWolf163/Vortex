@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using Vortex.BattleSystem.Examples.Battlefields.Model;
 using Vortex.BattleSystem.Examples.Battlefields.Settings;
+using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Core.AssetHandleSystem;
 using Vortex.Core.LoggerSystem.Bus;
 using Vortex.Core.LoggerSystem.Model;
@@ -28,7 +29,7 @@ namespace Vortex.BattleSystem.Examples.Battlefields.Controllers
         /// <c>null</c> — поля с таким ключом нет или способ загрузки не выбран: причина в логе. Указан ли в ссылке сам
         /// префаб, здесь не проверяется: это делает самопроверка настроек
         /// </returns>
-        /// <exception cref="InvalidOperationException">Нет ассета настроек</exception>
+        /// <exception cref="InvalidOperationException">Нет ассета настроек или их несколько</exception>
         public static AssetHandle<GameObject> GetPrefab(string key)
         {
             var battlefield = LoadSettings().Find(key);
@@ -45,13 +46,8 @@ namespace Vortex.BattleSystem.Examples.Battlefields.Controllers
 
         private static BattleSystemBattlefieldsSettings LoadSettings()
         {
-            var settings =
-                Resources.Load<BattleSystemBattlefieldsSettings>(BattleSystemBattlefieldsSettings.ResourcePath);
-            if (settings != null)
-                return settings;
-
-            throw new InvalidOperationException("Ассет настроек полей боя не найден по пути Resources/" +
-                                                BattleSystemBattlefieldsSettings.ResourcePath + ".");
+            var settings = SettingsAssetFinder.Find<BattleSystemBattlefieldsSettings>(out var problem);
+            return settings != null ? settings : throw new InvalidOperationException(problem);
         }
 
         private static void Error(string message) => Log.Print(LogLevel.Error, message, Source);

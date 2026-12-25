@@ -1,10 +1,10 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 using Vortex.BattleSystem.Examples.Battle.Settings;
 using Vortex.BattleSystem.Examples.Character.Presets;
 using Vortex.BattleSystem.Examples.EnemySquads.Model;
+using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Core.DatabaseSystem;
 using Vortex.Core.DatabaseSystem.Bus;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
@@ -23,9 +23,9 @@ namespace Vortex.BattleSystem.Examples.EnemySquads.Settings
             var issues = new List<SelfCheckIssue>();
             issues.AddResourcesDuplicates(this);
 
-            var battle = Resources.Load<BattleSystemBattleSettings>(BattleSystemBattleSettings.ResourcePath);
+            var battle = SettingsAssetFinder.Find<BattleSystemBattleSettings>(out var problem);
             if (battle == null)
-                issues.Add(NoContext("Настроек боя нет — предел числа участников не проверен."));
+                issues.Add(NoContext($"Предел числа участников не проверен. {problem}"));
             var database = Database.GetDriver() as IDriverEditor;
             if (database == null)
                 issues.Add(NoContext("База данных в редакторе недоступна — описания персонажей не проверены."));

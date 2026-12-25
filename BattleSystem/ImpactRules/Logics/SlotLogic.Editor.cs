@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using Sirenix.OdinInspector;
-using UnityEngine;
 using Vortex.BattleSystem.ImpactRules.Model;
 using Vortex.BattleSystem.ImpactRules.Settings;
 using Vortex.Unity.DataTestsSystem.SelfCheck;
@@ -21,8 +20,6 @@ namespace Vortex.BattleSystem.ImpactRules.Logics
 
         /// <summary>Имя сериализуемого поля «приоритет» — путь замечания для самопроверок других пакетов</summary>
         public const string PriorityField = nameof(priority);
-
-        private static BattleSystemImpactRulesSettings _editorSettings;
 
         /// <summary>Заголовок раскладушки логики в инспекторе — имя её типа</summary>
         protected string SlotTitle => GetType().Name;
@@ -153,16 +150,8 @@ namespace Vortex.BattleSystem.ImpactRules.Logics
         private static SelfCheckIssue Error(string field, string message) =>
             new(field, SelfCheckIssueKind.Error, message);
 
-        private static BattleSystemImpactRulesSettings EditorSettings
-        {
-            get
-            {
-                if (_editorSettings == null)
-                    _editorSettings =
-                        Resources.Load<BattleSystemImpactRulesSettings>(BattleSystemImpactRulesSettings.ResourcePath);
-                return _editorSettings;
-            }
-        }
+        private static BattleSystemImpactRulesSettings EditorSettings =>
+            SettingsAssetFinder.Find<BattleSystemImpactRulesSettings>(out _);
 
         private IEnumerable<ValueDropdownItem<int>> PriorityOptions()
         {

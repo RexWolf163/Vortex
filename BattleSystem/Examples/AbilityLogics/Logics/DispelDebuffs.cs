@@ -10,6 +10,7 @@ using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Logics;
 using Vortex.BattleSystem.Traits.Controllers;
+using Vortex.BattleSystem.Traits.Model;
 using Vortex.Core.ImpactWaveSystem.Bus;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
@@ -23,7 +24,7 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// не снимает — пишет событие с числом. Имя поля заморожено: на нём держатся данные пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed class DispelDebuffs : SupportLogic
+    public sealed class DispelDebuffs : SupportLogic, IAbilityValueSource
     {
         private const int MinCount = 1;
 
@@ -40,8 +41,13 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         private protected override void CheckValues(List<ValueProblem> problems) =>
             LogicRequirementController.CheckRange(problems, nameof(count), "Число дебаффов", count, MinCount);
 
+        /// <summary>Сколько дебаффов снимается с цели, если их хватает</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this, count);
+
         /// <summary>Сколько снимется с цели сейчас; снимать нечего — 0</summary>
-        private protected override long? GetForecast(ExamplePawn target) => GetDispelCount(target);
+        private protected override long? GetForecast(TraitInstance ability, ExamplePawn target) =>
+            GetDispelCount(target);
 
         /// <summary>Снять дебаффы; в пробе — событие с шансом 100, а если снимать нечего, ничего</summary>
         private protected override void Support(ExamplePawn target, in CapsuleContext context)

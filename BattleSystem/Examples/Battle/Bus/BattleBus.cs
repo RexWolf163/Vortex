@@ -53,6 +53,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Bus
         private static Action<BattleState, BattleState> _stateChanged;
         private static Action<object> _fact;
         private static Action<BasePawn> _exiled;
+        private static Action<ImpactRootLog> _observerRootCompleted;
         private static Action _idle;
 
         /// <summary>Модель боя только для чтения: этап, победитель, основной индекс, причина отказа</summary>
@@ -123,6 +124,22 @@ namespace Vortex.BattleSystem.Examples.Battle.Bus
         {
             add => _exiled += value;
             remove => _exiled -= value;
+        }
+
+        /// <summary>
+        /// Боевой корень от Наблюдателя завершён: журнал его кадров. Волны хода — его начало, конец, сдвиг времени, — у
+        /// которых нет применения способности: изменения здоровья по кадрам для них отдаёт только это событие
+        /// </summary>
+        /// <remarks>
+        /// Приходит на каждый корень один раз, до продолжения вызвавшего; значения параметров пешек уже опубликованы.
+        /// Корень превью события не даёт. Статус корня — в журнале. Исключение подписчика пишется в лог целиком,
+        /// остальные подписчики событие получают, а бой уходит в «Отказ». Операции боя из обработчика отклоняются.
+        /// Подписка из рассылки действует со следующей рассылки.
+        /// </remarks>
+        public static event Action<ImpactRootLog> OnObserverRootCompleted
+        {
+            add => _observerRootCompleted += value;
+            remove => _observerRootCompleted -= value;
         }
 
         /// <summary>
@@ -312,6 +329,13 @@ namespace Vortex.BattleSystem.Examples.Battle.Bus
         internal static Exception NotifyExiled(BasePawn pawn) =>
             Notify(_exiled, nameof(OnExiled), subscriber => ((Action<BasePawn>)subscriber)(pawn));
 
+        /// <summary>Разослать «корень от Наблюдателя завершён»; вызывает только постановка корня от Наблюдателя</summary>
+        /// <param name="log">Журнал корня</param>
+        /// <returns>Первое исключение подписчика; null — подписчики отработали без исключений</returns>
+        internal static Exception NotifyObserverRootCompleted(ImpactRootLog log) =>
+            Notify(_observerRootCompleted, nameof(OnObserverRootCompleted),
+                subscriber => ((Action<ImpactRootLog>)subscriber)(log));
+
         /// <summary>Разослать «простой, бой ещё ничего не принял»; вызывает только обработка простоя</summary>
         /// <returns>Первое исключение подписчика; null — подписчики отработали без исключений</returns>
         internal static Exception NotifyIdle() =>
@@ -361,6 +385,7 @@ namespace Vortex.BattleSystem.Examples.Battle.Bus
             _stateChanged = null;
             _fact = null;
             _exiled = null;
+            _observerRootCompleted = null;
             _idle = null;
             IsNotifying = false;
         }

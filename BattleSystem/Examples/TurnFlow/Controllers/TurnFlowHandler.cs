@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vortex.BattleSystem.Examples.Battle.Abstractions;
 using Vortex.BattleSystem.Examples.Battle.Bus;
 using Vortex.BattleSystem.Examples.Battle.Model.Enums;
@@ -10,7 +11,8 @@ using Vortex.BattleSystem.Examples.TurnFlow.Save;
 namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
 {
     /// <summary>
-    /// Обработчик ходов шины боя: текущий ход и заявка конца хода. Живёт всю сессию, не объект сцены.
+    /// Обработчик ходов шины боя: текущий ход, заявка конца хода и прогноз следующих ходов. Живёт всю сессию, не объект
+    /// сцены.
     /// </summary>
     /// <remarks>
     /// Ход виден, пока бой в «бою» и событие начала по нему поднято: в «управлении» (кроме восстановленного хода, чьё
@@ -37,6 +39,17 @@ namespace Vortex.BattleSystem.Examples.TurnFlow.Controllers
 
         /// <inheritdoc />
         public bool EndTurn(TurnKey key) => TurnFlowController.EndTurn(key);
+
+        /// <inheritdoc />
+        public IReadOnlyList<ExamplePawn> GetForecast(int count)
+        {
+            if (count < 0)
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Прогноз ходов: число ходов меньше 0.");
+            return BattleBus.Data.State == BattleState.Battle
+                ? TurnQueueSelector.Forecast(BattleBus.Data.Index, TurnFlowController.Data, BattleBus.CountdownFormula,
+                    count)
+                : new ExamplePawn[0];
+        }
 
         private static bool IsVisible
         {

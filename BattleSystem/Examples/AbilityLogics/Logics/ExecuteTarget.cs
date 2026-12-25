@@ -15,19 +15,19 @@ using Vortex.BattleSystem.ImpactRules.Logics;
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
     /// <summary>
-    /// Добивание: после удара живая цель, у которой здоровья осталось строго ниже порога, с заданным шансом гибнет. На
-    /// босса не действует.
+    /// Добивание: после удара живая цель, у которой здоровья осталось строго ниже порога, гибнет. На босса не действует.
+    /// Порог и шанс задают <see cref="HealthThreshold"/> и <see cref="Chance"/> в слотах прямо над ней; шанса нет —
+    /// добивает всегда.
     /// </summary>
     /// <remarks>
     /// В «снято» и в сводку ударов добивание не входит: вампиризм и мана за убийство его не видят. На запрос предрасчёта
     /// не отвечает: порог сверяется со здоровьем после удара, его знает только проба. Там при шансе меньше 100 —
     /// событие с шансом, при 100 — сразу гибель. Бафф «за удар» (<see cref="ApplyBuff"/>) того же вида цели стоит ниже
-    /// добивания: добитая цель баффа не получает; другой порядок состав способности не пропустит. Имена полей
-    /// заморожены: на них держатся данные пресетов.
+    /// добивания: добитая цель баффа не получает; другой порядок состав способности не пропустит. Имя поля заморожено: на
+    /// нём держатся данные пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class ExecuteTarget : SlotLogic, ITargetKindUser, IAnsweredKindsRequirement,
-        IValueRequirement
+    public sealed partial class ExecuteTarget : SlotLogic, ITargetKindUser, IAnsweredKindsRequirement, IConditionUser
     {
         /// <summary>«После удара»</summary>
         IReadOnlyList<string> IAnsweredKindsRequirement.RequiredKinds => new[] { ExampleCallKinds.AfterHit };
@@ -35,22 +35,11 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         [SerializeReference, InlineProperty, Tooltip("Кого добивает — вид цели удара.")]
         private TargetKind targetKind;
 
-        [SerializeField, Range(TargetStateController.MinThresholdPercent, TargetStateController.MaxThresholdPercent),
-         Tooltip("Порог здоровья цели, целые проценты максимума; действует строго ниже.")]
-        private int thresholdPercent = 10;
+        /// <summary>Порог здоровья цели и шанс</summary>
+        ConditionKinds IConditionUser.AllowedConditions => ConditionKinds.HealthThreshold | ConditionKinds.Chance;
 
-        [SerializeField,
-         Range(LogicRequirementController.MinChancePercent, LogicRequirementController.MaxChancePercent),
-         Tooltip("Шанс добить, целые проценты; 100 — всегда, без броска.")]
-        private int chancePercent = 100;
-
-        /// <summary>Порог и шанс от 1 до 100</summary>
-        void IValueRequirement.CheckValues(List<ValueProblem> problems)
-        {
-            LogicRequirementController.CheckRange(problems, nameof(thresholdPercent), "Порог здоровья, %",
-                thresholdPercent, TargetStateController.MinThresholdPercent, TargetStateController.MaxThresholdPercent);
-            LogicRequirementController.CheckChance(problems, nameof(chancePercent), "Шанс добить, %", chancePercent);
-        }
+        /// <summary>Порог здоровья цели: без него гибла бы любая задетая цель</summary>
+        ConditionKinds IConditionUser.RequiredConditions => ConditionKinds.HealthThreshold;
 
         /// <summary>Источник — пешка образца</summary>
         public override Type SourceType => typeof(ExamplePawn);
@@ -58,9 +47,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         /// <summary>Цель — пешка образца</summary>
         public override Type TargetType => typeof(ExamplePawn);
 
-        /// <summary>Описание добивания с текущими числами</summary>
-        public override string Description =>
-            $"После удара: здоровье цели ниже {thresholdPercent} % — с шансом {chancePercent} % гибнет; не босс.";
+        /// <summary>Описание добивания</summary>
+        public override string Description => "После удара: цель со здоровьем ниже порога гибнет; не босс.";
 
         /// <summary>Вид цели добивания</summary>
         public TargetKind TargetKind => targetKind;
@@ -77,14 +65,16 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 
             var target = (ExamplePawn)context.Target;
             var targets = AbilityJournal.GetPlacementData<StepData>(context.Root.Metadata).Targets;
-            if (HitController.IsStruck(this, targets, target) && CanExecute(target) && CombatMathBus.RollChance(context.Metadata, target,
-                    ImpactNumberKeys.ExecuteChance, chancePercent))
+            if (!HitController.IsStruck(this, targets, target))
+                return;
+
+            var ability = AbilitySlotsController.GetExecutor(context.Metadata);
+            var conditions = AbilitySlotsController.GetConditions(ability, this);
+            if (TargetStateController.IsHealthAllowed(target, conditions) &&
+                !TargetStateController.HasSign(target, ExampleModifierKeys.Boss) &&
+                CombatMathBus.RollChance(context.Metadata, target, ImpactNumberKeys.ExecuteChance,
+                    conditions.ChancePercent))
                 target.GetParameter(ExampleParameterKeys.Hp).WriteValueTarget(0, context);
         }
-
-        /// <summary>Живую цель можно добить: здоровье ниже порога, не босс</summary>
-        private bool CanExecute(ExamplePawn target) =>
-            TargetStateController.IsHealthBelow(target, thresholdPercent) &&
-            !TargetStateController.HasSign(target, ExampleModifierKeys.Boss);
     }
 }

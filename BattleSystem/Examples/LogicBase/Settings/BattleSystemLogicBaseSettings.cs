@@ -28,9 +28,6 @@ namespace Vortex.BattleSystem.Examples.LogicBase.Settings
         public IReadOnlyList<SelfCheckIssue> SelfCheck() => SelfCheckResourcesDuplicates.Check(this);
 #endif
 
-        /// <summary>Путь ассета внутри Resources</summary>
-        public const string ResourcePath = "Settings/" + nameof(BattleSystemLogicBaseSettings);
-
         /// <summary>Строгий режим по умолчанию: нарушение — яркий сбой в редакторе и на тестах</summary>
         internal const bool DefaultStrict = true;
 

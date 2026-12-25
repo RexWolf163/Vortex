@@ -21,9 +21,6 @@ namespace Vortex.BattleSystem.Examples.PlayerInventory.Settings
         menuName = "Vortex/Settings/Battle Player Inventory")]
     public sealed partial class BattleSystemPlayerInventorySettings : ScriptableObject, ICoreAsset
     {
-        /// <summary>Путь ассета внутри Resources</summary>
-        internal const string ResourcePath = "Settings/" + nameof(BattleSystemPlayerInventorySettings);
-
         [InfoBox("Ограничения и политика пачек действуют и на загруженную игру. Стартовое наполнение выдаётся один " +
                  "раз, при создании инвентаря, и кладётся без проверки ограничений.")]
         [SerializeField, InlineProperty, HideLabel]

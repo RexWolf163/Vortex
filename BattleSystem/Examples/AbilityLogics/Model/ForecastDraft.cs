@@ -11,19 +11,21 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
     /// </summary>
     internal sealed class ForecastDraft
     {
-        /// <summary>Черновик; числа копируются</summary>
+        /// <summary>Черновик; списки копируются</summary>
         /// <param name="ability">Способность</param>
         /// <param name="answer">Ответ о доступности с ценой</param>
-        /// <param name="selectableTargets">Кого может выбрать игрок, по видам цели</param>
+        /// <param name="selectableTargets">Кого может выбрать игрок, по выбору на сторону</param>
         /// <param name="numbers">Числа запроса</param>
         /// <exception cref="ArgumentNullException">Нет способности, ответа, целей или списка</exception>
         /// <exception cref="ArgumentException">Пустая строка в списке</exception>
-        internal ForecastDraft(TraitInstance ability, AvailabilityAnswer answer, TargetsByKind selectableTargets,
-            IReadOnlyList<ImpactNumber> numbers)
+        internal ForecastDraft(TraitInstance ability, AvailabilityAnswer answer,
+            IReadOnlyList<TargetSelection> selectableTargets, IReadOnlyList<ImpactNumber> numbers)
         {
             Ability = ability ?? throw new ArgumentNullException(nameof(ability));
             Answer = answer ?? throw new ArgumentNullException(nameof(answer));
-            SelectableTargets = selectableTargets ?? throw new ArgumentNullException(nameof(selectableTargets));
+            if (selectableTargets == null)
+                throw new ArgumentNullException(nameof(selectableTargets));
+            SelectableTargets = new ReadOnlyCollection<TargetSelection>(new List<TargetSelection>(selectableTargets));
             if (numbers == null)
                 throw new ArgumentNullException(nameof(numbers));
             var copy = new List<ImpactNumber>(numbers.Count);
@@ -38,8 +40,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Model
         /// <summary>Ответ о доступности с ценой</summary>
         internal AvailabilityAnswer Answer { get; }
 
-        /// <summary>Кого может выбрать игрок, по видам цели</summary>
-        internal TargetsByKind SelectableTargets { get; }
+        /// <summary>Кого может выбрать игрок, по выбору на сторону</summary>
+        internal IReadOnlyList<TargetSelection> SelectableTargets { get; }
 
         /// <summary>Числа запроса</summary>
         internal IReadOnlyList<ImpactNumber> Numbers { get; }

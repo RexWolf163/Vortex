@@ -91,14 +91,6 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Controllers
             problems.Add(new ValueProblem(field, $"{title}: {value}, а нужно {limit}."));
         }
 
-        /// <summary>Шанс логики в диапазоне; иначе — дописать расхождение</summary>
-        /// <param name="problems">Расхождения — дописываются в конец</param>
-        /// <param name="field">Имя сериализуемого поля</param>
-        /// <param name="title">Название шанса с большой буквы</param>
-        /// <param name="chancePercent">Шанс, целые проценты</param>
-        internal static void CheckChance(List<ValueProblem> problems, string field, string title, int chancePercent) =>
-            CheckRange(problems, field, title, chancePercent, MinChancePercent, MaxChancePercent);
-
         private static List<string> Compare(string title, IEnumerable<string> actual, IReadOnlyList<string> required)
         {
             var differences = new List<string>();

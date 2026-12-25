@@ -10,6 +10,7 @@ using Vortex.BattleSystem.Examples.Pawn.Model;
 using Vortex.BattleSystem.Examples.Vocabulary;
 using Vortex.BattleSystem.ImpactRules.Controllers;
 using Vortex.BattleSystem.ImpactRules.Logics;
+using Vortex.BattleSystem.Traits.Model;
 
 namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
 {
@@ -23,7 +24,8 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
     /// нём держатся данные пресетов.
     /// </remarks>
     [Serializable, Preserve]
-    public sealed partial class ManaOnKill : SlotLogic, IAnsweredKindsRequirement, IValueRequirement
+    public sealed partial class ManaOnKill : SlotLogic, IAnsweredKindsRequirement, IValueRequirement,
+        IAbilityValueSource
     {
         [SerializeField, Range(RecoveryController.MinPercent, RecoveryController.MaxPercent),
          Tooltip("Доля максимума маны героя, целые проценты.")]
@@ -36,6 +38,10 @@ namespace Vortex.BattleSystem.Examples.AbilityLogics.Logics
         void IValueRequirement.CheckValues(List<ValueProblem> problems) =>
             LogicRequirementController.CheckRange(problems, nameof(percent), "Доля максимума маны, %", percent,
                 RecoveryController.MinPercent, RecoveryController.MaxPercent);
+
+        /// <summary>Доля максимума маны</summary>
+        void IAbilityValueSource.CollectValues(TraitInstance ability, List<AbilityValue> values) =>
+            AbilityValuesController.AddWhole(values, this,percent);
 
         /// <summary>Источник — пешка образца</summary>
         public override Type SourceType => typeof(ExamplePawn);

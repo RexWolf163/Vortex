@@ -65,7 +65,7 @@ namespace Vortex.BattleSystem.Examples.Vocabulary
 
         /// <summary>
         /// Периодический урон: урон от баффа в начале хода пешки, на которой он лежит (кровотечение), дочерний кадр
-        /// начала хода. Ударом не считается: уклонения и крита нет, срок «в полученных ударах» он не уменьшает
+        /// начала хода. Ударом не считается: уклонения и крита нет. Срок «в получениях урона» уменьшает
         /// </summary>
         public const string PeriodicDamage = "example.damage.periodic";
 
@@ -74,5 +74,8 @@ namespace Vortex.BattleSystem.Examples.Vocabulary
         /// записывает характеристики и урезает ресурс до снизившегося максимума
         /// </summary>
         public const string CharacteristicRecalc = "example.characteristic.recalc";
+
+        /// <summary>Восстановление маны за ход: дочерний кадр начала хода, цель — пешка, которая ход начинает</summary>
+        public const string ManaRegen = "example.mana.regen";
     }
 }
